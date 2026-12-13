@@ -107,12 +107,16 @@ class RpgMakerAdapter implements EngineAdapter {
     }
     for (final group in grouped.entries) {
       final file = File(p.join(directoryUri, group.key));
-      if (createBackup) await file.copy('${file.path}.game-translator.bak');
+      final backup = File('${file.path}.game-translator.bak');
+      if (createBackup && !await backup.exists()) await file.copy(backup.path);
       final data = jsonDecode(await file.readAsString());
       for (final entry in group.value) {
         _setAtLocator(data, entry.locator, entry.target!);
       }
-      await file.writeAsString(const JsonEncoder.withIndent('  ').convert(data), flush: true);
+      final temp = File('${file.path}.game-translator.tmp');
+      await temp.writeAsString(const JsonEncoder.withIndent('  ').convert(data), flush: true);
+      jsonDecode(await temp.readAsString());
+      await temp.rename(file.path);
     }
   }
 
