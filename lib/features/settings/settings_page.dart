@@ -58,9 +58,22 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
   List<String> _parseKeys() => keys.text.split(RegExp(r'[,;\n]')).map((e) => e.trim()).where((e) => e.isNotEmpty).toList();
   AppSettings _current() => AppSettings(baseUrl: base.text.trim(), model: model.text.trim(), apiKeys: _parseKeys(), provider: provider, region: region.text.trim());
 
+  String? _validationError() {
+    if (_parseKeys().isEmpty) return '请至少填写一个 API Key';
+    if (provider == 'ai' &&
+        (base.text.trim().isEmpty || model.text.trim().isEmpty)) {
+      return '请填写 Base URL 和模型名称';
+    }
+    if (provider == 'bing_translate' && region.text.trim().isEmpty) {
+      return 'Microsoft Translator 必须填写 Azure 资源区域（Region）';
+    }
+    return null;
+  }
+
   Future<void> _save() async {
-    if (_parseKeys().isEmpty || (provider == 'ai' && (base.text.trim().isEmpty || model.text.trim().isEmpty))) {
-      setState(() { status = '请填写 Base URL、模型名称和至少一个 API Key'; statusOk = false; });
+    final validationError = _validationError();
+    if (validationError != null) {
+      setState(() { status = validationError; statusOk = false; });
       return;
     }
     setState(() { saving = true; status = null; });
@@ -72,9 +85,13 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
   }
 
   Future<void> _test() async {
+    final validationError = _validationError();
+    if (validationError != null) {
+      setState(() { status = validationError; statusOk = false; });
+      return;
+    }
     final config = _current();
-    if (config.apiKeys.isEmpty) { setState(() { status = '请先填写 API Key'; statusOk = false; }); return; }
-    setState(() { testing = true; status = '正在请求模型接口…'; statusOk = null; });
+    setState(() { testing = true; status = '正在请求翻译服务…'; statusOk = null; });
     try {
       final result = await LlmClient(config.toLlmConfig()).translateBatch(
         const [{'source': 'Hello'}], sourceLanguage: 'English', targetLanguage: '简体中文');
@@ -90,7 +107,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
 
   @override Widget build(BuildContext context) => ListView(padding: const EdgeInsets.all(20), children: [
     Text('设置', style: Theme.of(context).textTheme.headlineMedium?.copyWith(fontWeight: FontWeight.w800)),
-    const SizedBox(height: 6), const Text('配置 OpenAI 兼容接口与本地翻译偏好。'),
+    const SizedBox(height: 6), const Text('配置 AI / Google / Microsoft 翻译服务。翻译默认每批 30 条、最多并行 2 批；实际速度仍受网络、模型响应和服务商限流影响。'),
     const SizedBox(height: 22),
     Text('模型接口', style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
     const SizedBox(height: 12),
