@@ -187,7 +187,7 @@ class SafGameProjectService {
       if (relative.toLowerCase().endsWith('.wolf')) {
         final marker = File(p.join(workspace.path, '.game-translator', 'wolf-archives.txt'));
         await marker.parent.create(recursive: true);
-        await marker.writeAsString('${candidate.relativePath}\\n', mode: FileMode.append, flush: true);
+        await marker.writeAsString('${candidate.relativePath}\n', mode: FileMode.append, flush: true);
         copied++;
         onProgress?.call(ProjectImportProgress(
           stage: ProjectImportStage.copying,
