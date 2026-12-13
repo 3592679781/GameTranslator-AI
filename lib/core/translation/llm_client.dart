@@ -84,16 +84,53 @@ class LlmClient {
         'messages': [{'role': 'user', 'content': prompt}],
       },
     );
-    final content = response.data?['choices']?[0]?['message']?['content'] as String?;
-    if (content == null) throw const FormatException('模型未返回有效内容');
-    final cleaned = content
-        .replaceAll(RegExp(r'^\x60\x60\x60(?:json)?\s*|\s*\x60\x60\x60$', multiLine: true), '')
-        .trim();
-    final decoded = jsonDecode(cleaned);
-    if (decoded is! List ||
-        decoded.length != items.length ||
-        decoded.any((item) => item is! String)) {
-      throw const FormatException('模型返回条数或格式不正确');
+    final content = _extractMessageContent(response.data);
+    if (content == null || content.trim().isEmpty) {
+      throw const FormatException('模型未返回有效内容');
+    }
+    final decoded = _decodeTranslationArray(content);
+    if (decoded.length != items.length) {
+      throw FormatException('模型返回条数不正确：请求 ${items.length} 条，实际 ${decoded.length} 条');
+    }
+    return decoded;
+  }
+
+  /// OpenAI-compatible gateways may return plain text or an array of text
+  /// blocks. Normalize both without silently accepting missing content.
+  String? _extractMessageContent(Map<String, dynamic>? data) {
+    final choices = data?['choices'];
+    if (choices is! List || choices.isEmpty || choices.first is! Map) return null;
+    final message = (choices.first as Map)['message'];
+    if (message is! Map) return null;
+    final value = message['content'];
+    if (value is String) return value;
+    if (value is List) {
+      final parts = <String>[];
+      for (final part in value) {
+        if (part is Map && part['type'] == 'text' && part['text'] is String) {
+          parts.add(part['text'] as String);
+        }
+      }
+      return parts.isEmpty ? null : parts.join('\\n');
+    }
+    return null;
+  }
+
+  /// Accept JSON arrays wrapped in Markdown fences or brief gateway commentary.
+  List<String> _decodeTranslationArray(String content) {
+    var cleaned = content.trim();
+    cleaned = cleaned.replaceFirst(
+      RegExp(r'^\x60{3}(?:json)?\s*', caseSensitive: false), '',
+    );
+    cleaned = cleaned.replaceFirst(RegExp(r'\s*\x60{3}$'), '').trim();
+    final start = cleaned.indexOf('[');
+    final end = cleaned.lastIndexOf(']');
+    if (start < 0 || end < start) {
+      throw const FormatException('模型返回内容不是 JSON 数组');
+    }
+    final decoded = jsonDecode(cleaned.substring(start, end + 1));
+    if (decoded is! List || decoded.any((item) => item is! String)) {
+      throw const FormatException('模型返回格式不正确：数组元素必须全部为字符串');
     }
     return decoded.cast<String>();
   }
