@@ -20,7 +20,7 @@ void _tstr(List<int> out, String value) {
   out.add(0);
 }
 
-Uint8List _fixture({bool includeText = true}) {
+Uint8List _fixture({bool includeText = true, bool includeRoute = false}) {
   final out = <int>[];
   out.addAll(const [0, 0x57, 0, 0, 0x4f, 0x4c, 0, 0x46, 0x43, 0, 3]);
   _u4(out, 1); // one common event
@@ -39,7 +39,11 @@ Uint8List _fixture({bool includeText = true}) {
     _u1(out, 0); // branch depth
     _u1(out, 1); // one string
     _tstr(out, 'Hello WOLF');
-    _u1(out, 0); // no movement route
+    _u1(out, includeRoute ? 1 : 0); // movement route present
+    if (includeRoute) {
+      out.addAll(const [0, 0, 0, 0, 0, 0]); // route header flags
+      _u4(out, 0); // no route steps
+    }
   }
   out.addAll(const [1, 0, 0, 0, 0]);
   _tstr(out, 'memo');
@@ -96,23 +100,18 @@ void main() {
       expect(() => parser.parse(badMagic), throwsFormatException);
     });
 
-    test('rejects route-bearing commands until route parser is implemented', () {
-      final fixture = _fixture();
-      // The have_route byte is immediately after the single command's text.
-      // Locate the final "Hello WOLF" byte sequence and flip its following route flag.
-      final text = 'Hello WOLF'.codeUnits;
-      var at = -1;
-      for (var i = 0; i <= fixture.length - text.length; i++) {
-        var matches = true;
-        for (var j = 0; j < text.length; j++) {
-          if (fixture[i + j] != text[j]) matches = false;
-        }
-        if (matches) at = i;
-      }
-      expect(at, greaterThanOrEqualTo(0));
-      final routeFlag = at + text.length + 1;
-      final routed = Uint8List.fromList(fixture)..[routeFlag] = 1;
-      expect(() => parser.parse(routed), throwsFormatException);
+    test('parses a bounded empty movement route', () {
+      final parsed = parser.parse(_fixture(includeRoute: true));
+      expect(parsed.texts, hasLength(1));
+      expect(parsed.texts.single.source, 'Hello WOLF');
+    });
+
+    test('rejects a truncated movement route', () {
+      final fixture = _fixture(includeRoute: true);
+      expect(
+        () => parser.parse(Uint8List.fromList(fixture.sublist(0, fixture.length - 25))),
+        throwsFormatException,
+      );
     });
   });
 }
