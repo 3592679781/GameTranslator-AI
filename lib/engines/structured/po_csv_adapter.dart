@@ -40,7 +40,8 @@ abstract class _PoCsvAdapter implements EngineAdapter {
           lower.contains('/translation/') ||
           lower.contains('/locale/') ||
           lower.contains('/locales/') ||
-          lower.contains('/l10n/');
+          lower.contains('/l10n/') ||
+          (lower.endsWith('.csv') && p.split(path).length <= 2);
     }
     // Visionaire CSV/PO are exported translation-exchange files. Restrict
     // them to the project root or a shallow export folder to avoid parsing
@@ -219,6 +220,9 @@ abstract class _PoCsvAdapter implements EngineAdapter {
       final row = int.parse(match.group(1)!);
       final sourceCol = int.parse(match.group(2)!);
       final targetCol = int.parse(match.group(3)!);
+      if (targetCol == sourceCol) {
+        throw FormatException('CSV 缺少独立的目标语言列，拒绝覆盖原文: ${entry.locator}');
+      }
       if (row >= rows.length || sourceCol >= rows[row].length || targetCol >= rows[row].length) {
         throw FormatException('CSV 文件结构已变化，拒绝写回: ${entry.locator}');
       }
