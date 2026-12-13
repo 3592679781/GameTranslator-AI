@@ -25,3 +25,6 @@ Persistent glossary add/edit/delete, glossary injection into AI requests, manual
 Earlier M4-M6 commits passed Flutter analysis, unit tests, release APK build and artifact upload. The combined UI and task-history changes require the latest GitHub Actions run to pass Flutter analysis, unit tests, release APK build and artifact upload before the updated APK is considered deliverable. The release APK is not considered delivered until the latest commit's artifact is uploaded.
 
 The app version has been bumped to 0.2.0+2. Full real-device QA is still required for SAF, RPG Maker MV/MZ, Ren'Py and XUnity import/write-back, notification permission, screen-off operation, battery optimization behavior, and restore from backups.
+
+
+Latest update: project removal now clears the selected app workspace, extracted entries, and task logs while preserving the original game directory. Translation provider choices now include Google Cloud Translation Basic (first 500k chars/month free) and Microsoft Translator Azure F0 (2M chars/month free), in addition to AI model providers. These machine-translation providers do not consume the custom glossary/context prompt; AI providers remain the glossary-aware option. Credentials are user-supplied and stored via secure storage.

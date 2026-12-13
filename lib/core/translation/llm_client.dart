@@ -100,8 +100,8 @@ class LlmClient {
     String source,
     String target,
   ) async {
-    final from = _languageCode(source);
-    final to = _languageCode(target);
+    final from = _languageCode(source).replaceAll('zh-Hans', 'zh-CN').replaceAll('zh-Hant', 'zh-TW');
+    final to = _languageCode(target).replaceAll('zh-Hans', 'zh-CN').replaceAll('zh-Hant', 'zh-TW');
     if (to.isEmpty) throw ArgumentError('Google 翻译必须指定目标语言');
     final response = await _dio.post<Map<String, dynamic>>(
       'https://translation.googleapis.com/language/translate/v2',
