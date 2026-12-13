@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:dart_lz4/dart_lz4.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:game_translator_ai/engines/wolfrpg/wolf_rpg_adapter.dart';
 
@@ -23,7 +24,7 @@ void _tstr(List<int> out, String value) {
     ..add(0);
 }
 
-List<int> _commonEventFixture(List<String> messages) {
+List<int> _commonEventFixture(List<String> messages, {bool includeRouteExtension = false}) {
   final out = <int>[];
   out.addAll(const [0, 0x57, 0, 0, 0x4f, 0x4c, 0x55, 0x46, 0x43, 0, 3]);
   _u4(out, 1);
@@ -43,6 +44,7 @@ List<int> _commonEventFixture(List<String> messages) {
     _u1(out, 1);
     _tstr(out, message);
     _u1(out, 0);
+    if (includeRouteExtension) _u1(out, 0);
   }
   out.addAll(const [1, 0, 0, 0, 0]);
   _tstr(out, 'memo');
@@ -64,6 +66,17 @@ List<int> _commonEventFixture(List<String> messages) {
   _u4(out, 0);
   _u1(out, 0x92);
   _u1(out, 0x8f);
+  return out;
+}
+
+List<int> _compressedCommonEventFixture(List<String> messages) {
+  final original = _commonEventFixture(messages, includeRouteExtension: true);
+  final tail = original.sublist(12);
+  final compressed = lz4Compress(tail);
+  final out = <int>[...original.sublist(0, 12)];
+  _u4(out, tail.length);
+  _u4(out, compressed.length);
+  out.addAll(compressed);
   return out;
 }
 
@@ -127,6 +140,27 @@ void main() {
         'event:7/command:0/string:0',
         'event:7/command:1/string:0',
       ]);
+    });
+
+    test('extracts WOLF 3.5+ LZ4 CommonEvent text but refuses compressed write-back', () async {
+      final commonEvent = File('${basic.path}/CommonEvent.dat');
+      final original = _compressedCommonEventFixture(['Compressed hello']);
+      await commonEvent.writeAsBytes(original);
+      final adapter = WolfRpgAdapter();
+
+      final entries = await adapter.extract(root.path);
+      final eventEntry = entries.singleWhere((entry) => entry.file.endsWith('CommonEvent.dat'));
+      expect(eventEntry.source, 'Compressed hello');
+      await expectLater(
+        adapter.apply(root.path, [eventEntry.copyWith(target: '译文')], createBackup: true),
+        throwsA(isA<FormatException>().having(
+          (error) => error.message,
+          'message',
+          contains('尚未启用压缩文件写回'),
+        )),
+      );
+      expect(await commonEvent.readAsBytes(), original);
+      expect(await File('${commonEvent.path}.game-translator.bak').exists(), isFalse);
     });
 
     test('writes CommonEvent strings with backup, length updates and re-parse verification', () async {
