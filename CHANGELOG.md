@@ -1,8 +1,14 @@
 # Changelog
 
-## 0.1.0+1 — M1 foundation
-- Initial Flutter application shell and four main sections.
-- Shared translation entry and engine adapter interface.
-- First-pass RPG Maker, Ren'Py tl and XUnity file adapters.
-- OpenAI-compatible batch translation client and placeholder guard.
-- Drift schema and GitHub Actions Android APK workflow.
+## 0.2.0+2 — M4 to M7 development build
+
+- Expanded RPG Maker MV/MZ text extraction and guarded backup-first write-back.
+- Improved Ren'Py translation-pair parsing and line validation.
+- Improved XUnity translation cache import and language-folder export.
+- Added persistent glossary management and clipboard-based JSON/CSV transfer.
+- Added manual translation proofreading.
+- Added cooperative pause, resume and safe stop controls.
+- Added Android foreground translation notification with progress updates.
+- Added CI checks for analysis, tests, release APK build and artifact upload.
+
+This is a development build. Real-device compatibility testing with representative games is still required.
