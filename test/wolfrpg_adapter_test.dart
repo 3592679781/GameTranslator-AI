@@ -94,9 +94,11 @@ void main() {
     test('does not extract binary or Shift-JIS text as garbled UTF-8', () async {
       final binary = File('${data.path}/Legacy.txt');
       await binary.writeAsBytes([0x82, 0xA0, 0x82, 0xA2]);
+      await File('${data.path}/Readable.txt').writeAsString('valid UTF-8 line');
       final adapter = WolfRpgAdapter();
 
-      expect(await adapter.extract(root.path), isEmpty);
+      final entries = await adapter.extract(root.path);
+      expect(entries.map((entry) => entry.source), ['valid UTF-8 line']);
     });
   });
 }
