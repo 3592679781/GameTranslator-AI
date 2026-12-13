@@ -25,7 +25,7 @@ void _tstr(List<int> out, String value) {
 
 List<int> _commonEventFixture(List<String> messages) {
   final out = <int>[];
-  out.addAll(const [0, 0x57, 0, 0, 0x4f, 0x4c, 0, 0x46, 0x43, 0, 3]);
+  out.addAll(const [0, 0x57, 0, 0, 0x4f, 0x4c, 0x55, 0x46, 0x43, 0, 3]);
   _u4(out, 1);
   _u1(out, 0x8e);
   _u4(out, 7);
