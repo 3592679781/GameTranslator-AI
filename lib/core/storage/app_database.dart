@@ -1,0 +1,30 @@
+import 'dart:io';
+import 'package:drift/drift.dart';
+import 'package:drift/native.dart';
+import 'package:path/path.dart' as p;
+import 'package:path_provider/path_provider.dart';
+
+/// Drift-backed SQLite store. Tables are created explicitly to keep this starter
+/// independent of generated code; schema changes are versioned in this class.
+class AppDatabase extends GeneratedDatabase {
+  AppDatabase() : super(_openConnection());
+  @override int get schemaVersion => 1;
+  @override Iterable<TableInfo<Table, dynamic>> get allTables => const [];
+  @override List<DatabaseSchemaEntity> get allSchemaEntities => const [];
+
+  @override
+  MigrationStrategy get migration => MigrationStrategy(
+    onCreate: (m) async {
+      await customStatement('''CREATE TABLE projects(id TEXT PRIMARY KEY, name TEXT NOT NULL, engine TEXT NOT NULL, directory_uri TEXT NOT NULL, created_at INTEGER NOT NULL)''');
+      await customStatement('''CREATE TABLE entries(id TEXT PRIMARY KEY, project_id TEXT NOT NULL, file TEXT NOT NULL, locator TEXT NOT NULL, speaker TEXT, source TEXT NOT NULL, target TEXT, context TEXT, status TEXT NOT NULL, source_hash TEXT NOT NULL)''');
+      await customStatement('''CREATE TABLE glossary(id INTEGER PRIMARY KEY AUTOINCREMENT, project_id TEXT, source TEXT NOT NULL, target TEXT NOT NULL, note TEXT)''');
+      await customStatement('''CREATE TABLE cache(source_hash TEXT PRIMARY KEY, target TEXT NOT NULL, model TEXT NOT NULL, updated_at INTEGER NOT NULL)''');
+      await customStatement('''CREATE TABLE settings(key TEXT PRIMARY KEY, value TEXT NOT NULL)''');
+    },
+  );
+}
+
+LazyDatabase _openConnection() => LazyDatabase(() async {
+  final dir = await getApplicationDocumentsDirectory();
+  return NativeDatabase.createInBackground(File(p.join(dir.path, 'game_translator.sqlite')));
+});
