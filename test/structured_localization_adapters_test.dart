@@ -26,7 +26,7 @@ void main() {
       await adapter.apply(root.path, [
         entries.first.copyWith(target: '你好，玩家'),
       ], createBackup: true);
-      expect(await file.readAsString(), contains('WELCOME,Hello, player,你好，玩家'));
+      expect(await file.readAsString(), contains('WELCOME,"Hello, player",你好，玩家'));
       expect(await File('${file.path}.game-translator.bak').exists(), isTrue);
     });
 
