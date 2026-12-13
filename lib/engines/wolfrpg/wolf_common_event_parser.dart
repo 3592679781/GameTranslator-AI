@@ -14,6 +14,9 @@ class WolfCommonEventParser {
   static const int maxArrayItems = 1000000;
 
   WolfCommonEventParseResult parse(Uint8List bytes) {
+    if (bytes.length > maxFileBytes) {
+      throw const FormatException('CommonEvent.dat exceeds the 64 MiB input safety limit.');
+    }
     final container = _decodeContainer(bytes);
     return _parseUncompressed(
       container.bytes,
