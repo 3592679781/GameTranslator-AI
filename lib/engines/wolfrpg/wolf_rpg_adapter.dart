@@ -71,9 +71,10 @@ class WolfRpgAdapter implements EngineAdapter {
       if (!_isSupportedText(relative)) continue;
 
       final bytes = await entity.readAsBytes();
+      final hasBom = _hasUtf8Bom(bytes);
       String text;
       try {
-        text = utf8.decode(bytes, allowMalformed: false);
+        text = utf8.decode(hasBom ? bytes.sublist(3) : bytes, allowMalformed: false);
       } on FormatException {
         // Older WOLF projects commonly use Shift-JIS/CP932. Do not emit
         // corrupted text or attempt unsafe write-back without a codec.
@@ -124,7 +125,8 @@ class WolfRpgAdapter implements EngineAdapter {
       final file = File(p.join(root.path, relative));
       if (!await file.exists()) throw FileSystemException('待写回文件不存在', relative);
       final originalBytes = await file.readAsBytes();
-      final original = utf8.decode(originalBytes, allowMalformed: false);
+      final hasBom = _hasUtf8Bom(originalBytes);
+      final original = utf8.decode(hasBom ? originalBytes.sublist(3) : originalBytes, allowMalformed: false);
       final lines = _splitLines(original);
 
       for (final entry in group.value) {
@@ -146,13 +148,17 @@ class WolfRpgAdapter implements EngineAdapter {
         await backup.writeAsBytes(originalBytes, flush: true);
       }
       final temp = File('${file.path}.game-translator.tmp');
-      await temp.writeAsString(updated, encoding: utf8, flush: true);
+      final encoded = utf8.encode(updated);
+      await temp.writeAsBytes(hasBom ? [0xEF, 0xBB, 0xBF, ...encoded] : encoded, flush: true);
       // Re-open and compare the intended replacements before atomic rename.
       final check = await temp.readAsString(encoding: utf8);
       if (check != updated) throw const FormatException('WOLF RPG 临时文件校验失败。');
       await temp.rename(file.path);
     }
   }
+
+  bool _hasUtf8Bom(List<int> bytes) =>
+      bytes.length >= 3 && bytes[0] == 0xEF && bytes[1] == 0xBB && bytes[2] == 0xBF;
 
   List<_TextLine> _splitLines(String text) {
     final result = <_TextLine>[];
