@@ -8,6 +8,6 @@
 | M4 RPG Maker | MV/MZ JSON extraction expanded to maps, database/system files, MapInfos, Tilesets and Animations; event dialogue/scroll text, choices and actor text; locator-based writeback | Test representative MV and MZ games, plugin-specific fields and rollback on device |
 | M5 Ren'Py | Official old/new pair parsing, escaped strings, trailing comments and guarded line-based replacement | Triple-quoted/block parsing, RPA archive workflow and in-game validation |
 | M6 XUnity | Translation cache import, escaped key/value parsing, safe line replacement and standalone language-folder export | Substitution/preprocessor workflows and in-game AutoTranslator validation |
-| M7 Polish | Persistent glossary CRUD, glossary injection into AI prompts, manual translation proofreading, cooperative pause/resume/cancel | Foreground service, glossary CSV/JSON import/export, task logs, release signing/versioning and full device QA |
+| M7 Polish | Persistent glossary CRUD, glossary injection, manual proofreading, JSON/CSV clipboard import/export, cooperative pause/resume/cancel, Android foreground-service notification with progress updates | Task logs, release signing/versioning and full device QA |
 
 No milestone may write to a game directory without creating a backup first. A passing cloud build is not a substitute for testing against actual games on Android.
