@@ -11,6 +11,7 @@ import '../../engines/xunity/xunity_adapter.dart';
 import '../../engines/structured/po_csv_adapter.dart';
 import '../../engines/kag/kag_adapter.dart';
 import '../../engines/saki/saki_adapter.dart';
+import '../../engines/wolfrpg/wolf_rpg_adapter.dart';
 import '../models/entry.dart';
 
 
@@ -106,7 +107,7 @@ class GameProjectWorkspace {
 class SafGameProjectService {
   SafGameProjectService({Saf? saf}) : _saf = saf ?? Saf();
   final Saf _saf;
-  final List<EngineAdapter> _adapters = [RpgMakerAdapter(), RenpyAdapter(), XUnityAdapter(), GodotAdapter(), VisionaireAdapter(), TyranoScriptAdapter(), KirikiriAdapter(), SakiEngineAdapter()];
+  final List<EngineAdapter> _adapters = [RpgMakerAdapter(), RenpyAdapter(), XUnityAdapter(), GodotAdapter(), VisionaireAdapter(), TyranoScriptAdapter(), KirikiriAdapter(), SakiEngineAdapter(), WolfRpgAdapter()];
 
   Future<GameProjectWorkspace?> restoreLastProject() async {
     final prefs = await SharedPreferences.getInstance();
@@ -220,7 +221,7 @@ class SafGameProjectService {
       }
     }
     await workspace.delete(recursive: true);
-    throw const FormatException("未识别到支持的游戏目录。请确认选择的是游戏根目录，且包含 RPG Maker data、Ren'Py game/tl、Unity 标记文件或 XUnity 翻译目录。");
+    throw const FormatException("未识别到支持的游戏目录。请确认选择的是游戏根目录，且包含 RPG Maker data、Ren'Py game/tl、Unity 标记文件、XUnity 翻译目录或 WOLF RPG BasicData 数据目录。");
   }
 
   bool _isEngineFile(String relativePath) {
@@ -231,6 +232,11 @@ class SafGameProjectService {
     if (path.endsWith('.rpy') && (path.startsWith('game/tl/') || path.startsWith('game/'))) return true;
     if (path == 'project.godot' || path.endsWith('.ved')) return true;
     if (path.toLowerCase().endsWith('.ks') || path.toLowerCase().endsWith('.sks') || name.toLowerCase() == 'startup.tjs') return true;
+    final lowerPath = path.toLowerCase();
+    if ((lowerPath.startsWith('data/') || lowerPath.startsWith('basicdata/')) && lowerPath.endsWith('.txt')) return true;
+    if (lowerPath.contains('/basicdata/') || lowerPath.startsWith('basicdata/')) {
+      if (const {'game.dat', 'gamepro.dat', 'commonevent.dat'}.contains(name.toLowerCase())) return true;
+    }
     if ((path.endsWith('.csv') || path.endsWith('.po')) &&
         (path.contains('/translations/') || path.contains('/translation/') || path.contains('/locale/') ||
          path.contains('/locales/') || path.contains('/l10n/') ||
