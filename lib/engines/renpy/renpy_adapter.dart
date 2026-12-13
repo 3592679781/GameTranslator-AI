@@ -11,7 +11,7 @@ class RenpyAdapter implements EngineAdapter {
   String get id => 'renpy';
 
   @override
-  String get displayName => 'Ren\\'Py';
+  String get displayName => 'Ren\'Py';
 
   @override
   Future<bool> detect(String directoryUri) async =>
@@ -39,14 +39,14 @@ class RenpyAdapter implements EngineAdapter {
         if (keyword == 'old') {
           oldText = parsed;
         } else if (oldText != null) {
-          final locator = 'new:\${parsed.startLine + 1}-\${parsed.endLine + 1}';
+          final locator = 'new:${parsed.startLine + 1}-${parsed.endLine + 1}';
           final id = sha1.convert(utf8.encode('renpy|$relative|$locator')).toString();
           entries.add(TranslationEntry(
             id: id,
             file: relative,
             locator: locator,
             source: oldText.value,
-            context: 'Ren\\'Py translation strings',
+            context: 'Ren\'Py translation strings',
           ));
           oldText = null;
         }
@@ -57,10 +57,10 @@ class RenpyAdapter implements EngineAdapter {
   }
 
   String? _keyword(String line) =>
-      RegExp(r'^\\s*(old|new)\\s+').firstMatch(line)?.group(1);
+      RegExp(r'^\s*(old|new)\s+').firstMatch(line)?.group(1);
 
   _QuotedText? _readQuoted(List<String> lines, int start) {
-    final match = RegExp(r'^\\s*(old|new)\\s+').firstMatch(lines[start]);
+    final match = RegExp(r'^\s*(old|new)\s+').firstMatch(lines[start]);
     if (match == null) return null;
     final rest = lines[start].substring(match.end).trimLeft();
     final leading = lines[start].substring(match.end).length - rest.length;
@@ -95,7 +95,7 @@ class RenpyAdapter implements EngineAdapter {
       final current = lineIndex == start ? firstContent : lines[lineIndex];
       final close = _findClosing(current, delimiter);
       if (close >= 0) {
-        if (buffer.isNotEmpty) buffer.write('\\n');
+        if (buffer.isNotEmpty) buffer.write('\n');
         buffer.write(current.substring(0, close));
         return _QuotedText(
           value: _unescape(buffer.toString()),
@@ -106,7 +106,7 @@ class RenpyAdapter implements EngineAdapter {
           delimiter: delimiter,
         );
       }
-      if (buffer.isNotEmpty) buffer.write('\\n');
+      if (buffer.isNotEmpty) buffer.write('\n');
       buffer.write(current);
     }
     return null;
@@ -116,7 +116,7 @@ class RenpyAdapter implements EngineAdapter {
     for (var i = 0; i <= value.length - delimiter.length; i++) {
       if (!value.startsWith(delimiter, i)) continue;
       var slashes = 0;
-      for (var j = i - 1; j >= 0 && value[j] == r'\\'; j--) {
+      for (var j = i - 1; j >= 0 && value[j] == r'\' ; j--) {
         slashes++;
       }
       if (slashes.isEven) return i;
@@ -125,24 +125,24 @@ class RenpyAdapter implements EngineAdapter {
   }
 
   String _unescape(String value) => value
-      .replaceAll(r'\\n', '\\n')
-      .replaceAll(r'\\r', '\\r')
-      .replaceAll(r'\\t', '\\t')
-      .replaceAll(r'\\"', '"')
-      .replaceAll(r"\\'", "'")
-      .replaceAll(r'\\\\', '\\\\');
+      .replaceAll(r'\n', '\n')
+      .replaceAll(r'\r', '\r')
+      .replaceAll(r'\t', '\t')
+      .replaceAll(r'\"', '"')
+      .replaceAll(r"\'", "'")
+      .replaceAll(r'\\', r'\');
 
   String _escape(String value, String delimiter) {
-    var result = value.replaceAll(r'\\', r'\\\\');
+    var result = value.replaceAll(r'\', r'\\');
     if (delimiter.length == 1) {
       result = result
-          .replaceAll('\\n', r'\\n')
-          .replaceAll('\\r', r'\\r')
-          .replaceAll('\\t', r'\\t');
-      if (delimiter == '"') result = result.replaceAll('"', r'\\"');
-      if (delimiter == "'") result = result.replaceAll("'", r"\\'");
+          .replaceAll('\n', r'\n')
+          .replaceAll('\r', r'\r')
+          .replaceAll('\t', r'\t');
+      if (delimiter == '"') result = result.replaceAll('"', r'\"');
+      if (delimiter == "'") result = result.replaceAll("'", r"\'");
     } else {
-      result = result.replaceAll(delimiter, '\\\\$delimiter');
+      result = result.replaceAll(delimiter, '\\$delimiter');
     }
     return result;
   }
@@ -160,33 +160,33 @@ class RenpyAdapter implements EngineAdapter {
 
     for (final group in grouped.entries) {
       final file = File(p.join(directoryUri, group.key));
-      if (!await file.exists()) throw FileSystemException('Ren\\'Py 文件不存在', file.path);
-      final backup = File('\${file.path}.game-translator.bak');
+      if (!await file.exists()) throw FileSystemException('Ren\'Py 文件不存在', file.path);
+      final backup = File('${file.path}.game-translator.bak');
       if (createBackup && !await backup.exists()) await file.copy(backup.path);
       final lines = await file.readAsLines();
 
       for (final entry in group.value) {
-        final match = RegExp(r'^new:(\\d+)-(\\d+)$').firstMatch(entry.locator);
-        if (match == null) throw FormatException('无效的 Ren\\'Py 定位符: \${entry.locator}');
+        final match = RegExp(r'^new:(\d+)-(\d+)$').firstMatch(entry.locator);
+        if (match == null) throw FormatException('无效的 Ren\'Py 定位符: ${entry.locator}');
         final start = int.parse(match.group(1)!) - 1;
         final end = int.parse(match.group(2)!) - 1;
         if (start < 0 || end < start || end >= lines.length) {
-          throw FormatException('Ren\\'Py 行号越界: \${entry.locator}');
+          throw FormatException('Ren\'Py 行号越界: ${entry.locator}');
         }
         final parsed = _readQuoted(lines, start);
         if (parsed == null || parsed.endLine != end || _keyword(lines[start]) != 'new') {
-          throw FormatException('Ren\\'Py 文件结构已变化，请重新提取: \${entry.locator}');
+          throw FormatException('Ren\'Py 文件结构已变化，请重新提取: ${entry.locator}');
         }
 
         final escaped = _escape(entry.target!, parsed.delimiter);
         final replacement = parsed.delimiter.length == 1
-            ? ['\${parsed.prefix}$escaped\${parsed.delimiter}\${parsed.suffix}']
-            : ('\${parsed.prefix}$escaped\${parsed.delimiter}\${parsed.suffix}').split('\\n');
+            ? ['${parsed.prefix}$escaped${parsed.delimiter}${parsed.suffix}']
+            : ('${parsed.prefix}$escaped${parsed.delimiter}${parsed.suffix}').split('\n');
         lines.replaceRange(start, end + 1, replacement);
       }
 
-      final temp = File('\${file.path}.game-translator.tmp');
-      await temp.writeAsString('\${lines.join('\\n')}\\n', encoding: utf8, flush: true);
+      final temp = File('${file.path}.game-translator.tmp');
+      await temp.writeAsString('${lines.join('\n')}\n', encoding: utf8, flush: true);
       await temp.readAsLines();
       await temp.rename(file.path);
     }
