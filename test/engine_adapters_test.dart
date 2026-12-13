@@ -134,6 +134,88 @@ void main() {
       expect(await adapter.extract(root.path), hasLength(2));
     });
 
+    test('RenPy ignores old/new-looking text inside Python translation blocks', () async {
+      final dir = Directory('${root.path}/game/tl/chinese');
+      await dir.create(recursive: true);
+      final file = File('${dir.path}/python.rpy');
+      await file.writeAsString(
+        'translate chinese python:\n'
+        '    script = """\n'
+        '    old "not dialogue"\n'
+        '    new "not dialogue"\n'
+        '    """\n'
+        'translate chinese strings:\n'
+        '    old "Real text"\n'
+        '    new "Real text"\n',
+      );
+      final entries = await RenpyAdapter().extract(root.path);
+      expect(entries, hasLength(1));
+      expect(entries.single.source, 'Real text');
+    });
+
+    test('RenPy preserves CRLF and absence of trailing newline', () async {
+      final dir = Directory('${root.path}/game/tl/chinese');
+      await dir.create(recursive: true);
+      final file = File('${dir.path}/line-endings.rpy');
+      const original =
+          'translate chinese strings:\r\n'
+          '    old "Hello"\r\n'
+          '    new "Hello"';
+      await file.writeAsString(original);
+      final adapter = RenpyAdapter();
+      final entries = await adapter.extract(root.path);
+      await adapter.apply(
+        root.path,
+        [entries.single.copyWith(target: '你好')],
+        createBackup: true,
+      );
+      expect(
+        await file.readAsString(),
+        'translate chinese strings:\r\n'
+        '    old "Hello"\r\n'
+        '    new "你好"',
+      );
+      expect(await File('${file.path}.game-translator.bak').readAsString(), original);
+    });
+
+    test('RenPy preflights every file before replacing any file', () async {
+      final dir = Directory('${root.path}/game/tl/chinese');
+      await dir.create(recursive: true);
+      final first = File('${dir.path}/a.rpy');
+      final second = File('${dir.path}/b.rpy');
+      await first.writeAsString(
+        'translate chinese strings:\n'
+        '    old "First"\n'
+        '    new "First"\n',
+      );
+      await second.writeAsString(
+        'translate chinese strings:\n'
+        '    old "Second"\n'
+        '    new "Second"\n',
+      );
+      final adapter = RenpyAdapter();
+      final entries = await adapter.extract(root.path);
+      final firstOriginal = await first.readAsString();
+      await second.writeAsString(
+        'translate chinese strings:\n'
+        '    old "Second"\n'
+        '    new "Changed outside app"\n',
+      );
+      final secondChanged = await second.readAsString();
+      await expectLater(
+        adapter.apply(
+          root.path,
+          entries.map((entry) => entry.copyWith(target: '译文')).toList(),
+          createBackup: true,
+        ),
+        throwsA(isA<FormatException>()),
+      );
+      expect(await first.readAsString(), firstOriginal);
+      expect(await second.readAsString(), secondChanged);
+      expect(await File('${first.path}.game-translator.bak').exists(), isFalse);
+      expect(await File('${first.path}.game-translator.tmp').exists(), isFalse);
+    });
+
     test('UnityCrashHandler64 marker identifies a Unity game without claiming XUnity text exists', () async {
       await File('${root.path}/UnityCrashHandler64.exe').writeAsBytes([0, 1, 2, 3]);
       final adapter = XUnityAdapter();
