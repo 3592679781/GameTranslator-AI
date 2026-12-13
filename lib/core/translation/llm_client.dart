@@ -45,10 +45,15 @@ class LlmClient {
     required String targetLanguage,
     Map<String, String> glossary = const {},
   }) async {
-    if (config.apiKeys.isEmpty) {
+    if (config.provider != 'mymemory' && config.apiKeys.isEmpty) {
       throw StateError('请先配置对应翻译服务的 API Key');
     }
-    final key = config.apiKeys[_keyIndex++ % config.apiKeys.length];
+    final key = config.apiKeys.isEmpty
+        ? ''
+        : config.apiKeys[_keyIndex++ % config.apiKeys.length];
+    if (config.provider == 'mymemory') {
+      return _myMemoryTranslate(items, sourceLanguage, targetLanguage);
+    }
     if (config.provider == 'google_translate') {
       return _googleTranslate(items, key, sourceLanguage, targetLanguage);
     }
@@ -109,6 +114,38 @@ class LlmClient {
       'हिन्दी': 'hi',
     };
     return codes[language] ?? language;
+  }
+
+  Future<List<String>> _myMemoryTranslate(
+    List<Map<String, String>> items,
+    String source,
+    String target,
+  ) async {
+    final from = _languageCode(source).replaceAll('zh-Hans', 'zh-CN').replaceAll('zh-Hant', 'zh-TW');
+    final to = _languageCode(target).replaceAll('zh-Hans', 'zh-CN').replaceAll('zh-Hant', 'zh-TW');
+    if (from.isEmpty || to.isEmpty) {
+      throw ArgumentError('MyMemory 必须指定源语言和目标语言');
+    }
+    // MyMemory is a small free fallback (anonymous quota is limited).
+    // Keep each request short and preserve the original item order.
+    final results = await Future.wait(items.map((item) async {
+      final response = await _dio.get<Map<String, dynamic>>(
+        'https://api.mymemory.translated.net/get',
+        queryParameters: {
+          'q': item['source'] ?? '',
+          'langpair': '$from|$to',
+        },
+      );
+      final data = response.data;
+      final translated = data?['responseData'] is Map
+          ? (data!['responseData'] as Map)['translatedText']
+          : null;
+      if (translated is! String || translated.isEmpty) {
+        throw const FormatException('MyMemory 未返回译文');
+      }
+      return _decodeHtmlEntities(translated);
+    }));
+    return results;
   }
 
   Future<List<String>> _googleTranslate(
