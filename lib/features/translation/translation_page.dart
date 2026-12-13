@@ -39,12 +39,15 @@ class _TranslationPageState extends ConsumerState<TranslationPage> {
       final settings = await ref.read(settingsRepositoryProvider).load();
       if (settings.apiKeys.isEmpty) throw StateError('请先在「设置」页面配置 API Key');
       final repository = ref.read(entryRepositoryProvider);
+      final glossaryTerms = await ref.read(glossaryRepositoryProvider).load();
+      final glossary = {for (final term in glossaryTerms) term.source: term.target};
       final projectId = repository.projectIdFor(project.rootUri);
       final service = TranslationService(LlmClient(settings.toLlmConfig()));
       final result = await service.translate(
         entries: session.entries,
         sourceLanguage: sourceLanguage.text.trim().isEmpty ? 'auto' : sourceLanguage.text.trim(),
         targetLanguage: targetLanguage.text.trim().isEmpty ? '简体中文' : targetLanguage.text.trim(),
+        glossary: glossary,
         onProgress: (done, count) { if (mounted) setState(() { completed = done; total = count; }); },
         onBatchCompleted: (updated) async {
           ref.read(projectSessionProvider.notifier).updateEntries(updated);
