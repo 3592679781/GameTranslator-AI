@@ -17,6 +17,8 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
   bool loading = true;
   bool saving = false;
   bool testing = false;
+  bool pullingModels = false;
+  List<String> remoteModels = [];
   String? status;
   bool? statusOk;
   String selectedPreset = 'openrouter';
@@ -38,7 +40,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     if (preset == null) return;
     setState(() {
       selectedPreset = preset;
-      provider = (preset == 'google_translate' || preset == 'bing_translate') ? preset : 'ai';
+      provider = (preset == 'google_translate' || preset == 'bing_translate' || preset == 'mymemory') ? preset : 'ai';
       if (preset == 'openrouter') {
         base.text = 'https://openrouter.ai/api/v1';
         model.text = 'openrouter/free';
@@ -50,7 +52,16 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
         model.text = 'Microsoft Translator';
       } else if (preset == 'gemini') {
         base.text = 'https://generativelanguage.googleapis.com/v1beta/openai';
-        model.text = 'gemini-3.5-flash-lite';
+        model.text = 'gemini-2.5-flash';
+      } else if (preset == 'groq') {
+        base.text = 'https://api.groq.com/openai/v1';
+        model.text = 'openai/gpt-oss-20b';
+      } else if (preset == 'cerebras') {
+        base.text = 'https://api.cerebras.ai/v1';
+        model.text = 'gpt-oss-120b';
+      } else if (preset == 'mymemory') {
+        base.text = 'https://api.mymemory.translated.net';
+        model.text = 'MyMemory (free, limited)';
       }
     });
   }
@@ -59,7 +70,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
   AppSettings _current() => AppSettings(baseUrl: base.text.trim(), model: model.text.trim(), apiKeys: _parseKeys(), provider: provider, region: region.text.trim());
 
   String? _validationError() {
-    if (_parseKeys().isEmpty) return '请至少填写一个 API Key';
+    if (provider != 'mymemory' && _parseKeys().isEmpty) return '请至少填写一个 API Key';
     if (provider == 'ai' &&
         (base.text.trim().isEmpty || model.text.trim().isEmpty)) {
       return '请填写 Base URL 和模型名称';
@@ -68,6 +79,50 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
       return 'Microsoft Translator 必须填写 Azure 资源区域（Region）';
     }
     return null;
+  }
+
+  Future<void> _pullModels() async {
+    if (provider != 'ai') return;
+    if (base.text.trim().isEmpty || _parseKeys().isEmpty) {
+      setState(() { status = '请先填写 Base URL 和 API Key，再拉取模型'; statusOk = false; });
+      return;
+    }
+    setState(() { pullingModels = true; status = '正在从服务商远端获取模型列表…'; statusOk = null; });
+    try {
+      final client = LlmClient(_current().toLlmConfig());
+      final models = await client.fetchModels();
+      if (!mounted) return;
+      setState(() { remoteModels = models; status = '成功获取 ${models.length} 个模型，请选择使用'; statusOk = true; });
+      final selected = await showModalBottomSheet<String>(
+        context: context,
+        isScrollControlled: true,
+        builder: (context) => SafeArea(
+          child: SizedBox(
+            height: MediaQuery.of(context).size.height * 0.7,
+            child: Column(children: [
+              const ListTile(title: Text('远端模型列表'), subtitle: Text('模型由当前服务商实时返回')),
+              Expanded(child: ListView.builder(
+                itemCount: models.length,
+                itemBuilder: (context, index) => ListTile(
+                  title: Text(models[index]),
+                  trailing: models[index] == model.text ? const Icon(Icons.check) : null,
+                  onTap: () => Navigator.pop(context, models[index]),
+                ),
+              )),
+            ]),
+          ),
+        ),
+      );
+      if (selected != null && mounted) setState(() { model.text = selected; status = '已选择模型：$selected，请安全保存'; statusOk = true; });
+    } on DioException catch (error) {
+      final code = error.response?.statusCode;
+      final body = error.response?.data?.toString() ?? error.message ?? '网络请求失败';
+      if (mounted) setState(() { status = code == 401 || code == 403 ? '模型列表获取失败：API Key 无效或无权访问（HTTP $code）' : '模型列表获取失败：$body'; statusOk = false; });
+    } catch (error) {
+      if (mounted) setState(() { status = '模型列表获取失败：$error'; statusOk = false; });
+    } finally {
+      if (mounted) setState(() => pullingModels = false);
+    }
   }
 
   Future<void> _save() async {
@@ -115,16 +170,19 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
       value: selectedPreset,
       decoration: const InputDecoration(labelText: '快速选择接口方案'),
       items: const [
-        DropdownMenuItem(value: 'openrouter', child: Text('OpenRouter · 免费模型自动路由')),
+        DropdownMenuItem(value: 'openrouter', child: Text('OpenRouter · 免费模型路由（限额依模型）')),
         DropdownMenuItem(value: 'gemini', child: Text('Google Gemini · 免费层')),
+        DropdownMenuItem(value: 'groq', child: Text('Groq · 免费开发者额度')),
+        DropdownMenuItem(value: 'cerebras', child: Text('Cerebras · 免费开发者额度')),
         DropdownMenuItem(value: 'google_translate', child: Text('Google Cloud Translation · 每月前 50 万字符免费')),
         DropdownMenuItem(value: 'bing_translate', child: Text('Microsoft Translator · F0 每月 200 万字符免费')),
+        DropdownMenuItem(value: 'mymemory', child: Text('MyMemory · 免 Key 免费额度（有限）')),
         DropdownMenuItem(value: 'custom', child: Text('自定义 OpenAI 兼容接口')),
       ],
       onChanged: loading || saving ? null : _applyPreset,
     ),
     const SizedBox(height: 8),
-    Text(provider == 'google_translate' ? '需要 Google Cloud 项目和 API Key；每月前 50 万字符免费，超出部分按量计费。标准机器翻译不支持注入游戏术语表。' : provider == 'bing_translate' ? '需要 Azure Translator F0 Key；每月免费 200 万字符，需填写资源区域。标准机器翻译不支持注入游戏术语表。' : 'AI 免费方案仍需自行申请 API Key；免费额度、可用模型和速率限制由服务商决定。AI 模型可使用游戏术语表。', style: const TextStyle(fontSize: 12)),
+    Text(provider == 'google_translate' ? '需要 Google Cloud 项目和 API Key；每月前 50 万字符免费，超出部分按量计费。标准机器翻译不支持注入游戏术语表。' : provider == 'bing_translate' ? '需要 Azure Translator F0 Key；每月免费 200 万字符，需填写资源区域。标准机器翻译不支持注入游戏术语表。' : provider == 'mymemory' ? '免 API Key 的社区翻译记忆服务，匿名额度较低（约 5,000 字符/天），速度和可用性不保证；适合作为备用。' : 'AI 免费方案仍需自行申请 API Key；免费额度、可用模型和速率限制由服务商决定。AI 模型可使用游戏术语表。', style: const TextStyle(fontSize: 12)),
     const SizedBox(height: 12),
     if (provider == 'bing_translate') ...[
       TextField(controller: region, enabled: !loading && !saving, decoration: const InputDecoration(labelText: 'Azure 资源区域（Region）', hintText: '例如 eastasia')),
@@ -134,7 +192,15 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     if (provider == 'ai' || provider == 'custom') ...[
       const SizedBox(height: 12), TextField(controller: model, enabled: !loading && !saving, decoration: const InputDecoration(labelText: '模型名称')),
     ],
-    const SizedBox(height: 12), TextField(controller: keys, enabled: !loading && !saving, obscureText: true, maxLines: 1, decoration: const InputDecoration(labelText: 'API Key（多个 Key 用逗号分隔）', hintText: 'sk-…')),
+    const SizedBox(height: 12), if (provider != 'mymemory') TextField(controller: keys, enabled: !loading && !saving, obscureText: true, maxLines: 1, decoration: const InputDecoration(labelText: 'API Key（多个 Key 用逗号分隔）', hintText: 'sk-…')),
+    if (provider == 'ai') ...[
+      const SizedBox(height: 8),
+      OutlinedButton.icon(
+        onPressed: loading || saving || testing || pullingModels ? null : _pullModels,
+        icon: pullingModels ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.cloud_download_outlined),
+        label: Text(pullingModels ? '正在拉取模型…' : '远端拉取模型列表'),
+      ),
+    ],
     const SizedBox(height: 6), const Text('测试接口会实际发起一次翻译请求。免费额度和超额计费由服务商决定。', style: TextStyle(fontSize: 12)),
     const SizedBox(height: 12),
     Row(children: [Expanded(child: OutlinedButton(onPressed: loading || saving || testing ? null : _test, child: Text(testing ? '测试中…' : '测试接口'))), const SizedBox(width: 10), Expanded(child: FilledButton(onPressed: loading || saving ? null : _save, child: Text(saving ? '保存中…' : '安全保存')))]),
