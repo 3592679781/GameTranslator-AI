@@ -166,12 +166,12 @@ class SakiEngineAdapter implements EngineAdapter {
         final file = File(p.join(directoryUri, group.key));
         if (!await file.exists()) throw FileSystemException('SKS 文件不存在', group.key);
         final original = await file.readAsString();
-        final lines = original.split('\\n');
+        final lines = original.split('\n');
         final seen = <String>{};
         final edits = <int, List<({int start, int end, String replacement})>>{};
         for (final entry in group.value) {
           if (!seen.add(entry.locator)) throw FormatException('SKS 定位符重复，拒绝写回: ${entry.locator}');
-          final locator = RegExp(r'^sks:(\\d+):(\\d+)$').firstMatch(entry.locator);
+          final locator = RegExp(r'^sks:(\d+):(\d+)$').firstMatch(entry.locator);
           if (locator == null) throw FormatException('SKS 定位信息无效: ${entry.locator}');
           final lineIndex = int.parse(locator.group(1)!) - 1;
           final quoteIndex = int.parse(locator.group(2)!);
@@ -205,7 +205,7 @@ class SakiEngineAdapter implements EngineAdapter {
           }
           lines[lineEdits.key] = line;
         }
-        final updated = lines.join('\\n');
+        final updated = lines.join('\n');
         if (updated == original) continue;
         final temp = File(file.path + '.game-translator.tmp');
         if (await temp.exists()) await temp.delete();
