@@ -15,6 +15,8 @@ class _TranslationPageState extends ConsumerState<TranslationPage> {
   final sourceLanguage = TextEditingController(text: 'English');
   final targetLanguage = TextEditingController(text: '简体中文');
   bool running = false;
+  bool paused = false;
+  TranslationTaskControl? _control;
   bool writingBack = false;
   int completed = 0;
   int total = 0;
@@ -30,7 +32,9 @@ class _TranslationPageState extends ConsumerState<TranslationPage> {
       setState(() { message = '请先在「项目」页面导入游戏并提取文本'; messageOk = false; });
       return;
     }
-    setState(() { running = true; completed = session.entries.where((e) => e.target?.isNotEmpty == true).length; total = session.entries.length; message = '正在准备翻译…'; messageOk = null; });
+    final control = TranslationTaskControl();
+    _control = control;
+    setState(() { running = true; paused = false; completed = session.entries.where((e) => e.target?.isNotEmpty == true).length; total = session.entries.length; message = '正在准备翻译…'; messageOk = null; });
     try {
       final settings = await ref.read(settingsRepositoryProvider).load();
       if (settings.apiKeys.isEmpty) throw StateError('请先在「设置」页面配置 API Key');
@@ -46,12 +50,13 @@ class _TranslationPageState extends ConsumerState<TranslationPage> {
           ref.read(projectSessionProvider.notifier).updateEntries(updated);
           await repository.saveEntries(projectId, updated);
         },
+        control: control,
       );
       ref.read(projectSessionProvider.notifier).updateEntries(result);
       if (mounted) setState(() { message = '翻译完成：${result.where((e) => e.target?.isNotEmpty == true).length} / ${result.length} 条'; messageOk = true; });
     } catch (error) {
       if (mounted) setState(() { message = '翻译中断：$error。已完成批次已保存，可再次开始续翻。'; messageOk = false; });
-    } finally { if (mounted) setState(() => running = false); }
+    } finally { _control = null; if (mounted) setState(() { running = false; paused = false; }); }
   }
 
   Future<void> _writeBack() async {
@@ -91,6 +96,19 @@ class _TranslationPageState extends ConsumerState<TranslationPage> {
         Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [const Text('翻译进度'), Text('$translated / ${entries.length} 条')]),
         const SizedBox(height: 8), LinearProgressIndicator(value: running ? (total == 0 ? null : completed / total) : (entries.isEmpty ? 0 : translated / entries.length)),
         const SizedBox(height: 14), SizedBox(width: double.infinity, child: FilledButton.icon(onPressed: running || writingBack ? null : _start, icon: Icon(running ? Icons.hourglass_top : Icons.play_arrow), label: Text(running ? '翻译进行中…' : translated > 0 ? '继续 / 翻译剩余条目' : '开始 AI 翻译'))),
+        if (running) ...[
+          const SizedBox(height: 8),
+          SizedBox(width: double.infinity, child: OutlinedButton.icon(
+            onPressed: _control == null ? null : () {
+              setState(() {
+                if (paused) { _control!.resume(); paused = false; }
+                else { _control!.pause(); paused = true; }
+              });
+            },
+            icon: Icon(paused ? Icons.play_arrow : Icons.pause),
+            label: Text(paused ? '继续翻译' : '暂停翻译（完成当前批次后暂停）'),
+          )),
+        ],
         if (translated > 0) ...[const SizedBox(height: 8), SizedBox(width: double.infinity, child: OutlinedButton.icon(onPressed: running || writingBack ? null : _writeBack, icon: Icon(writingBack ? Icons.hourglass_top : Icons.save_alt), label: Text(writingBack ? '正在写回…' : '备份并写回游戏文件')))],
         if (message != null) Padding(padding: const EdgeInsets.only(top: 10), child: Text(message!, style: Theme.of(context).textTheme.bodySmall?.copyWith(color: messageOk == false ? Theme.of(context).colorScheme.error : messageOk == true ? Colors.green : Theme.of(context).colorScheme.onSurfaceVariant))),
       ]))),
