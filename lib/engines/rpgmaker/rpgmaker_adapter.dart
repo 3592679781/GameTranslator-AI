@@ -150,9 +150,9 @@ class RpgMakerAdapter implements EngineAdapter {
         jsonDecode(updated);
         final temp = File('${file.path}.game-translator.tmp');
         if (await temp.exists()) await temp.delete();
+        prepared.add((file: file, original: original, updated: updated, temp: temp));
         await temp.writeAsString(updated, encoding: utf8, flush: true);
         jsonDecode(await temp.readAsString(encoding: utf8));
-        prepared.add((file: file, original: original, updated: updated, temp: temp));
       }
 
       // Backups are created only after all files have passed validation and
