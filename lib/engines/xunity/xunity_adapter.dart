@@ -16,11 +16,17 @@ class XUnityAdapter implements EngineAdapter {
   ];
 
   @override
-  Future<bool> detect(String directoryUri) async =>
-      await File(p.join(directoryUri, 'UnityCrashHandler64.exe')).exists() ||
-      await File(p.join(directoryUri, 'UnityPlayer.dll')).exists() ||
-      await File(p.join(directoryUri, 'GameAssembly.dll')).exists() ||
-      await _translationRoots(directoryUri).any((root) => root.exists());
+  Future<bool> detect(String directoryUri) async {
+    if (await File(p.join(directoryUri, 'UnityCrashHandler64.exe')).exists() ||
+        await File(p.join(directoryUri, 'UnityPlayer.dll')).exists() ||
+        await File(p.join(directoryUri, 'GameAssembly.dll')).exists()) {
+      return true;
+    }
+    for (final root in _translationRoots(directoryUri)) {
+      if (await root.exists()) return true;
+    }
+    return false;
+  }
 
   @override
   Future<List<TranslationEntry>> extract(String directoryUri) async {
