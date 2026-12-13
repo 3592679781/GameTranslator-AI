@@ -168,7 +168,7 @@ class _ProjectCursor {
   }
 
   String readString({bool allowEmbeddedNul = false}) {
-    final length = readCount(maxStringBytes, 'string byte');
+    final length = readCount(WolfDatabaseProjectParser.maxStringBytes, 'string byte');
     if (length == 0) {
       throw const FormatException('Invalid empty-length WOLF database .project string.');
     }
@@ -194,12 +194,12 @@ class _ProjectCursor {
   }
 
   List<String> readStringArray() {
-    final count = readCount(maxArrayItems, 'string-array');
+    final count = readCount(WolfDatabaseProjectParser.maxArrayItems, 'string-array');
     return List<String>.generate(count, (_) => readString(), growable: false);
   }
 
   List<List<String>> readNestedStringArray() {
-    final count = readCount(maxProperties, 'nested string-array');
+    final count = readCount(WolfDatabaseProjectParser.maxProperties, 'nested string-array');
     return List<List<String>>.generate(
       count,
       (_) => List<String>.unmodifiable(readStringArray()),
@@ -208,7 +208,7 @@ class _ProjectCursor {
   }
 
   List<int> readU4Array() {
-    final count = readCount(maxArrayItems, 'integer-array');
+    final count = readCount(WolfDatabaseProjectParser.maxArrayItems, 'integer-array');
     if (count > remaining ~/ 4) {
       throw FormatException(
         'Truncated WOLF database .project integer array at byte $offset.',
@@ -218,7 +218,7 @@ class _ProjectCursor {
   }
 
   List<List<int>> readNestedU4Array() {
-    final count = readCount(maxProperties, 'nested integer-array');
+    final count = readCount(WolfDatabaseProjectParser.maxProperties, 'nested integer-array');
     return List<List<int>>.generate(
       count,
       (_) => List<int>.unmodifiable(readU4Array()),
@@ -227,7 +227,7 @@ class _ProjectCursor {
   }
 
   List<int> readS4Array() {
-    final count = readCount(maxArrayItems, 'default-value');
+    final count = readCount(WolfDatabaseProjectParser.maxArrayItems, 'default-value');
     if (count > remaining ~/ 4) {
       throw FormatException(
         'Truncated WOLF database .project default-value array at byte $offset.',
