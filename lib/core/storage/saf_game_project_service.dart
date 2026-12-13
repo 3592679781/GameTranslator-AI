@@ -226,7 +226,7 @@ class SafGameProjectService {
     if (path.endsWith('.json') &&
         (path.contains('/data/') || path.startsWith('data/') || path.contains('/www/data/'))) return true;
     if (path.endsWith('.rpy') && (path.startsWith('game/tl/') || path.startsWith('game/'))) return true;
-    if (name.toLowerCase() == 'unitycrashhandler64.exe') return true;
+    if (const {'unitycrashhandler64.exe', 'unityplayer.dll', 'gameassembly.dll'}.contains(name.toLowerCase())) return true;
     if (path.endsWith('.txt') &&
         (path.contains('BepInEx/Translation/') || path.contains('BepInEx/config/Translation/') ||
          path.contains('AutoTranslator/Translation/') || path.startsWith('Translation/')) &&
