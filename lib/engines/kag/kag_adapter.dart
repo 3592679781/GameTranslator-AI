@@ -58,7 +58,7 @@ abstract class _KagAdapter implements EngineAdapter {
           inScript = true;
           continue;
         }
-        if (RegExp(r'^\[(endscript|endscript)\]').hasMatch(lower) ||
+        if (RegExp(r'^\[(endscript)\]').hasMatch(lower) ||
             RegExp(r'^@endscript\b').hasMatch(lower)) {
           inScript = false;
           continue;
