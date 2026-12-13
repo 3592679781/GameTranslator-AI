@@ -60,7 +60,7 @@ class ForegroundTranslationService {
     if (!await FlutterForegroundTask.isRunningService) return;
     final result = await FlutterForegroundTask.stopService();
     if (result is ServiceRequestFailure) {
-      throw StateError('后台服务停止失败：\${result.error}');
+      throw StateError('后台服务停止失败：${result.error}');
     }
   }
 }
