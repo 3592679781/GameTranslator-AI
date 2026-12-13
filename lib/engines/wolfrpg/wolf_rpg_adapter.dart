@@ -138,7 +138,7 @@ class WolfRpgAdapter implements EngineAdapter {
     }
     if (unsupportedCommonEvents.isNotEmpty) {
       throw FormatException(
-        '发现暂不支持的 WOLF CommonEvent.dat 格式：${unsupportedCommonEvents.join('；')}。当前仅支持旧版未压缩 UTF-8 文件；3.5+ LZ4、Shift-JIS/CP932 和新版路线扩展暂不支持。',
+        '发现无法解析的 WOLF CommonEvent.dat：${unsupportedCommonEvents.join('；')}。当前支持已验证结构的旧版未压缩 UTF-8 文件，以及受限只读解析的 3.5+ LZ4 文件；若仍失败，可能是未知版本、路线扩展或非 UTF-8 编码。',
       );
     }
     if (result.isEmpty) {
