@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/storage/storage_providers.dart';
+import '../../core/models/entry.dart';
 import '../../core/translation/llm_client.dart';
 import '../../core/translation/translation_service.dart';
 import '../projects/project_session.dart';
@@ -60,6 +61,36 @@ class _TranslationPageState extends ConsumerState<TranslationPage> {
     } catch (error) {
       if (mounted) setState(() { message = '翻译中断：$error。已完成批次已保存，可再次开始续翻。'; messageOk = false; });
     } finally { _control = null; if (mounted) setState(() { running = false; paused = false; }); }
+  }
+
+  Future<void> _editTranslation(TranslationEntry entry) async {
+    final controller = TextEditingController(text: entry.target ?? '');
+    final approved = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('校对译文'),
+        content: TextField(controller: controller, autofocus: true, minLines: 2, maxLines: 8),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('取消')),
+          FilledButton(onPressed: () => Navigator.pop(dialogContext, true), child: const Text('保存')),
+        ],
+      ),
+    );
+    if (approved == true) {
+      final session = ref.read(projectSessionProvider);
+      final updated = [...session.entries];
+      final index = updated.indexWhere((item) => item.id == entry.id);
+      if (index >= 0) {
+        updated[index] = entry.copyWith(target: controller.text, status: EntryStatus.edited);
+        ref.read(projectSessionProvider.notifier).updateEntries(updated);
+        final project = session.project;
+        if (project != null) {
+          final repository = ref.read(entryRepositoryProvider);
+          await repository.saveEntries(repository.projectIdFor(project.rootUri), updated);
+        }
+      }
+    }
+    controller.dispose();
   }
 
   Future<void> _writeBack() async {
@@ -122,7 +153,11 @@ class _TranslationPageState extends ConsumerState<TranslationPage> {
       else ...entries.take(8).map((entry) => Card(child: Padding(padding: const EdgeInsets.all(12), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Text(entry.speaker?.isNotEmpty == true ? entry.speaker! : entry.file.split('/').last, style: Theme.of(context).textTheme.labelSmall?.copyWith(color: Theme.of(context).colorScheme.primary)),
         const SizedBox(height: 5), Text(entry.source),
-        const Divider(height: 16), Text(entry.target ?? '等待翻译…', style: TextStyle(color: entry.target == null ? Theme.of(context).colorScheme.onSurfaceVariant : null)),
+        const Divider(height: 16),
+        Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Expanded(child: Text(entry.target ?? '等待翻译…', style: TextStyle(color: entry.target == null ? Theme.of(context).colorScheme.onSurfaceVariant : null))),
+          IconButton(tooltip: '校对译文', onPressed: () => _editTranslation(entry), icon: const Icon(Icons.edit_note)),
+        ]),
       ])))),
     ]);
   }
