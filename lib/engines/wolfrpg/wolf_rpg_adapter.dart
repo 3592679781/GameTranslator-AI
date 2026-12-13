@@ -40,6 +40,10 @@ class WolfRpgAdapter implements EngineAdapter {
       File(p.join(data.path, 'BasicData', 'Game.dat')),
       File(p.join(data.path, 'BasicData', 'GamePro.dat')),
       File(p.join(data.path, 'BasicData', 'CommonEvent.dat')),
+      File(p.join(data.path, 'BasicData', 'DataBase.dat')),
+      File(p.join(data.path, 'BasicData', 'CDataBase.dat')),
+      File(p.join(data.path, 'BasicData', 'SysDatabase.dat')),
+      File(p.join(data.path, 'BasicData', 'UserDatabase.dat')),
       File(p.join(root.path, 'BasicData', 'Game.dat')),
     ];
     for (final marker in markers) {
@@ -92,6 +96,23 @@ class WolfRpgAdapter implements EngineAdapter {
           source: value,
           context: 'WOLF RPG loose UTF-8 text resource',
         ));
+      }
+    }
+    if (result.isEmpty) {
+      final nativeFiles = <String>[];
+      await for (final entity in root.list(recursive: true, followLinks: false)) {
+        if (entity is! File) continue;
+        final relative = p.relative(entity.path, from: root.path).replaceAll('\\\\', '/');
+        final lower = relative.toLowerCase();
+        if ((lower.contains('/basicdata/') && (lower.endsWith('.dat') || lower.endsWith('.project'))) ||
+            (lower.contains('/mapdata/') && lower.endsWith('.mps'))) {
+          nativeFiles.add(relative);
+        }
+      }
+      if (nativeFiles.isNotEmpty) {
+        throw FormatException(
+          '已识别 WOLF RPG 原生数据文件（${nativeFiles.length} 个），但当前版本尚未启用 .dat/.mps 二进制文本解析；不会把二进制内容误当作文本。请等待原生解析器版本。',
+        );
       }
     }
     return result;
