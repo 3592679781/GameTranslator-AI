@@ -2,25 +2,103 @@ import 'dart:convert';
 import 'package:dio/dio.dart';
 
 class LlmConfig {
-  const LlmConfig({required this.baseUrl, required this.model, required this.apiKeys, this.provider = 'ai', this.region = ''});
+  const LlmConfig({
+    required this.baseUrl,
+    required this.model,
+    required this.apiKeys,
+    this.provider = 'ai',
+    this.region = '',
+  });
   final String baseUrl;
   final String model;
   final List<String> apiKeys;
   final String provider;
   final String region;
+}
+
+class LlmClient {
+  LlmClient(this.config, {Dio? dio}) : _dio = dio ?? Dio();
+  final LlmConfig config;
+  final Dio _dio;
+  int _keyIndex = 0;
+
+  Future<List<String>> translateBatch(
+    List<Map<String, String>> items, {
+    required String sourceLanguage,
+    required String targetLanguage,
+    Map<String, String> glossary = const {},
+  }) async {
+    if (config.apiKeys.isEmpty) {
+      throw StateError('请先配置对应翻译服务的 API Key');
+    }
+    final key = config.apiKeys[_keyIndex++ % config.apiKeys.length];
+    if (config.provider == 'google_translate') {
+      return _googleTranslate(items, key, sourceLanguage, targetLanguage);
+    }
+    if (config.provider == 'bing_translate') {
+      return _bingTranslate(items, key, sourceLanguage, targetLanguage);
+    }
+
+    final prompt = '''你是专业游戏本地化译者。将以下 $sourceLanguage 文本翻译为 $targetLanguage。
+保留所有 ⟦数字⟧ 占位符，不要翻译或改写。结合 speaker/context 判断语气。
+术语表（必须优先遵守固定译法）：${jsonEncode(glossary)}
+成人向游戏文本请按原文语义和角色语气翻译，不擅自删改、净化或扩写；同意、拒绝、非自愿等关键语义必须准确保留。
+只返回 JSON 数组，数组长度必须与输入一致，每项仅包含字符串。输入：${jsonEncode(items)}''';
+    final response = await _dio.post<Map<String, dynamic>>(
+      '${config.baseUrl.replaceFirst(RegExp(r'/+$'), '')}/chat/completions',
+      options: Options(headers: {
+        'Authorization': 'Bearer $key',
+        'Content-Type': 'application/json',
+      }),
+      data: {
+        'model': config.model,
+        'temperature': 0.2,
+        'messages': [{'role': 'user', 'content': prompt}],
+      },
+    );
+    final content = response.data?['choices']?[0]?['message']?['content'] as String?;
+    if (content == null) throw const FormatException('模型未返回有效内容');
+    final cleaned = content
+        .replaceAll(RegExp(r'^\x60\x60\x60(?:json)?\s*|\s*\x60\x60\x60$', multiLine: true), '')
+        .trim();
+    final decoded = jsonDecode(cleaned);
+    if (decoded is! List ||
+        decoded.length != items.length ||
+        decoded.any((item) => item is! String)) {
+      throw const FormatException('模型返回条数或格式不正确');
+    }
+    return decoded.cast<String>();
+  }
+
   String _languageCode(String language) {
     const codes = {
-      'auto': '', 'English': 'en', '简体中文': 'zh-CN', '繁體中文': 'zh-TW',
-      '日本語': 'ja', '한국어': 'ko', 'Français': 'fr', 'Deutsch': 'de',
-      'Español': 'es', 'Português (Brasil)': 'pt', 'Русский': 'ru',
-      'Italiano': 'it', 'ไทย': 'th', 'Tiếng Việt': 'vi',
-      'Bahasa Indonesia': 'id', 'Türkçe': 'tr', 'العربية': 'ar', 'हिन्दी': 'hi',
+      'auto': '',
+      'English': 'en',
+      '简体中文': 'zh-Hans',
+      '繁體中文': 'zh-Hant',
+      '日本語': 'ja',
+      '한국어': 'ko',
+      'Français': 'fr',
+      'Deutsch': 'de',
+      'Español': 'es',
+      'Português (Brasil)': 'pt',
+      'Русский': 'ru',
+      'Italiano': 'it',
+      'ไทย': 'th',
+      'Tiếng Việt': 'vi',
+      'Bahasa Indonesia': 'id',
+      'Türkçe': 'tr',
+      'العربية': 'ar',
+      'हिन्दी': 'hi',
     };
     return codes[language] ?? language;
   }
 
   Future<List<String>> _googleTranslate(
-    List<Map<String, String>> items, String key, String source, String target,
+    List<Map<String, String>> items,
+    String key,
+    String source,
+    String target,
   ) async {
     final from = _languageCode(source);
     final to = _languageCode(target);
@@ -48,17 +126,25 @@ class LlmConfig {
   }
 
   Future<List<String>> _bingTranslate(
-    List<Map<String, String>> items, String key, String source, String target,
+    List<Map<String, String>> items,
+    String key,
+    String source,
+    String target,
   ) async {
     final from = _languageCode(source);
     final to = _languageCode(target);
     if (to.isEmpty) throw ArgumentError('必应翻译必须指定目标语言');
     final response = await _dio.post<List<dynamic>>(
       'https://api.cognitive.microsofttranslator.com/translate',
-      queryParameters: {'api-version': '3.0', 'to': to, if (from.isNotEmpty) 'from': from},
+      queryParameters: {
+        'api-version': '3.0',
+        'to': to,
+        if (from.isNotEmpty) 'from': from,
+      },
       options: Options(headers: {
         'Ocp-Apim-Subscription-Key': key,
-        if (config.region.trim().isNotEmpty) 'Ocp-Apim-Subscription-Region': config.region.trim(),
+        if (config.region.trim().isNotEmpty)
+          'Ocp-Apim-Subscription-Region': config.region.trim(),
         'Content-Type': 'application/json',
       }),
       data: items.map((item) => {'Text': item['source'] ?? ''}).toList(),
@@ -69,7 +155,9 @@ class LlmConfig {
     }
     return results.map((item) {
       final translations = item is Map ? item['translations'] : null;
-      if (translations is! List || translations.isEmpty || translations.first is! Map ||
+      if (translations is! List ||
+          translations.isEmpty ||
+          translations.first is! Map ||
           translations.first['text'] is! String) {
         throw const FormatException('Microsoft Translator 返回格式不正确');
       }
@@ -78,44 +166,10 @@ class LlmConfig {
   }
 
   String _decodeHtmlEntities(String value) => value
-      .replaceAll('&amp;', '&').replaceAll('&lt;', '<')
-      .replaceAll('&gt;', '>').replaceAll('&quot;', '"')
-      .replaceAll('&#39;', "'").replaceAll('&#x27;', "'");
-
-}
-
-class LlmClient {
-  LlmClient(this.config, {Dio? dio}) : _dio = dio ?? Dio();
-  final LlmConfig config;
-  final Dio _dio;
-  int _keyIndex = 0;
-
-  Future<List<String>> translateBatch(List<Map<String, String>> items, {
-    required String sourceLanguage,
-    required String targetLanguage,
-    Map<String, String> glossary = const {},
-  }) async {
-    if (config.apiKeys.isEmpty) throw StateError('请先配置对应翻译服务的 API Key');
-    final key = config.apiKeys[_keyIndex++ % config.apiKeys.length];
-    if (config.provider == 'google_translate') return _googleTranslate(items, key, sourceLanguage, targetLanguage);
-    if (config.provider == 'bing_translate') return _bingTranslate(items, key, sourceLanguage, targetLanguage);
-    final prompt = '''你是专业游戏本地化译者。将以下 $sourceLanguage 文本翻译为 $targetLanguage。
-保留所有 ⟦数字⟧ 占位符，不要翻译或改写。结合 speaker/context 判断语气。
-术语表（必须优先遵守固定译法）：${jsonEncode(glossary)}
-成人向游戏文本请按原文语义和角色语气翻译，不擅自删改、净化或扩写；同意、拒绝、非自愿等关键语义必须准确保留。
-只返回 JSON 数组，数组长度必须与输入一致，每项仅包含字符串。输入：${jsonEncode(items)}''';
-    final response = await _dio.post<Map<String, dynamic>>(
-      '${config.baseUrl.replaceFirst(RegExp(r'/+$'), '')}/chat/completions',
-      options: Options(headers: {'Authorization': 'Bearer $key', 'Content-Type': 'application/json'}),
-      data: {'model': config.model, 'temperature': 0.2, 'messages': [{'role': 'user', 'content': prompt}]},
-    );
-    final content = response.data?['choices']?[0]?['message']?['content'] as String?;
-    if (content == null) throw const FormatException('模型未返回有效内容');
-    final cleaned = content.replaceAll(RegExp(r'^\x60\x60\x60(?:json)?\s*|\s*\x60\x60\x60$', multiLine: true), '').trim();
-    final decoded = jsonDecode(cleaned);
-    if (decoded is! List || decoded.length != items.length || decoded.any((e) => e is! String)) {
-      throw const FormatException('模型返回条数或格式不正确');
-    }
-    return decoded.cast<String>();
-  }
+      .replaceAll('&amp;', '&')
+      .replaceAll('&lt;', '<')
+      .replaceAll('&gt;', '>')
+      .replaceAll('&quot;', '"')
+      .replaceAll('&#39;', "'")
+      .replaceAll('&#x27;', "'");
 }
