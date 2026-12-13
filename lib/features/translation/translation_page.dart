@@ -2,7 +2,6 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/storage/storage_providers.dart';
-import '../../core/storage/task_log_repository.dart';
 import '../../core/background/foreground_translation_service.dart';
 import '../../core/models/entry.dart';
 import '../../core/translation/llm_client.dart';
