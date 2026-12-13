@@ -20,7 +20,7 @@ class WolfCommonEventParser {
     cursor.expectBytes(const [0x00, 0x57, 0x00, 0x00, 0x4f, 0x4c], 'WOLF magic');
     final versionHeader = cursor.readU1();
     if (versionHeader != 0x00 && versionHeader != 0x55) {
-      throw FormatException('Unsupported WOLF version header: 0x\${versionHeader.toRadixString(16)}');
+      throw FormatException('Unsupported WOLF version header: 0x${versionHeader.toRadixString(16)}');
     }
     cursor.expectBytes(const [0x46, 0x43, 0x00], 'CommonEvent marker');
     final version = cursor.readU1();
@@ -113,10 +113,10 @@ class WolfCommonEventParser {
 
     final footer = cursor.readU1();
     if (footer != 0x8f && footer != 0x90 && footer != 0x91) {
-      throw FormatException('Unexpected CommonEvent.dat footer: 0x\${footer.toRadixString(16)}');
+      throw FormatException('Unexpected CommonEvent.dat footer: 0x${footer.toRadixString(16)}');
     }
     if (!cursor.isAtEnd) {
-      throw FormatException('Unexpected trailing bytes in CommonEvent.dat (\${cursor.remaining} bytes).');
+      throw FormatException('Unexpected trailing bytes in CommonEvent.dat (${cursor.remaining} bytes).');
     }
     return WolfCommonEventParseResult(
       versionHeader: versionHeader,
@@ -189,7 +189,7 @@ class _WolfCursor {
   void expectU1(int expected, String label) {
     final actual = readU1();
     if (actual != expected) {
-      throw FormatException('Invalid $label at byte \${offset - 1}: expected 0x\${expected.toRadixString(16)}, got 0x\${actual.toRadixString(16)}.');
+      throw FormatException('Invalid $label at byte ${offset - 1}: expected 0x${expected.toRadixString(16)}, got 0x${actual.toRadixString(16)}.');
     }
   }
 
@@ -214,7 +214,7 @@ class _WolfCursor {
     try {
       return utf8.decode(raw.sublist(0, end), allowMalformed: false);
     } on FormatException {
-      throw FormatException('Invalid UTF-8 WOLF string near byte \${offset - length}. Shift-JIS/CP932 is not supported by this parser.');
+      throw FormatException('Invalid UTF-8 WOLF string near byte ${offset - length}. Shift-JIS/CP932 is not supported by this parser.');
     }
   }
 
