@@ -14,8 +14,6 @@ void _u4(List<int> out, int value) {
     ..add((value >> 24) & 0xff);
 }
 
-void _s4(List<int> out, int value) => _u4(out, value);
-
 void _str(List<int> out, String value) {
   final encoded = utf8.encode(value);
   _u4(out, encoded.length + 1);
