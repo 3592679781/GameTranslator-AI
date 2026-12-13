@@ -243,7 +243,7 @@ abstract class _PoCsvAdapter implements EngineAdapter {
       if (!seenLocators.add(entry.locator)) {
         throw FormatException('CSV 定位符重复，拒绝写回: ${entry.locator}');
       }
-      final match = RegExp(r'^csv:(\\d+):(\\d+):(\\d+)$').firstMatch(entry.locator);
+      final match = RegExp(r'^csv:(\d+):(\d+):(\d+)$').firstMatch(entry.locator);
       if (match == null) throw FormatException('CSV 定位信息无效: ${entry.locator}');
       final row = int.parse(match.group(1)!);
       final sourceCol = int.parse(match.group(2)!);
@@ -264,7 +264,7 @@ abstract class _PoCsvAdapter implements EngineAdapter {
     for (final update in updates) {
       rows[update.row][update.targetColumn] = update.target;
     }
-    return rows.map((row) => _encodeCsvRow(row, delimiter)).join('\\n') + '\\n';
+    return rows.map((row) => _encodeCsvRow(row, delimiter)).join('\n') + '\n';
   }
 
   String _applyPo(String file, String text, List<TranslationEntry> entries) {
@@ -277,7 +277,7 @@ abstract class _PoCsvAdapter implements EngineAdapter {
       if (!seenLocators.add(entry.locator)) {
         throw FormatException('PO 定位符重复，拒绝写回: ${entry.locator}');
       }
-      final match = RegExp(r'^po:(\\d+)$').firstMatch(entry.locator);
+      final match = RegExp(r'^po:(\d+)$').firstMatch(entry.locator);
       if (match == null) throw FormatException('PO 定位信息无效: ${entry.locator}');
       final start = int.parse(match.group(1)!) - 1;
       if (start < 0 || start >= lines.length) throw FormatException('PO 行号越界: ${entry.locator}');
@@ -349,7 +349,7 @@ abstract class _PoCsvAdapter implements EngineAdapter {
         ['${update.indent}msgstr ${jsonEncode(update.target)}'],
       );
     }
-    return lines.join('\\n') + '\\n';
+    return lines.join('\n') + '\n';
   }
 
   String _detectDelimiter(String text) {
