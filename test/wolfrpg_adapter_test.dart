@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:dart_lz4/dart_lz4.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -72,7 +73,7 @@ List<int> _commonEventFixture(List<String> messages, {bool includeRouteExtension
 List<int> _compressedCommonEventFixture(List<String> messages) {
   final original = _commonEventFixture(messages, includeRouteExtension: true);
   final tail = original.sublist(12);
-  final compressed = lz4Compress(tail);
+  final compressed = lz4Compress(Uint8List.fromList(tail));
   final out = <int>[...original.sublist(0, 12)];
   _u4(out, tail.length);
   _u4(out, compressed.length);
