@@ -43,7 +43,7 @@ jobs:
                   android:foregroundServiceType="dataSync"
                   android:exported="false" />
           """
-          text = text.replace('</application>', service + '\\n</application>', 1)
+          text = text.replace('</application>', service + '\n</application>', 1)
           text = text.replace('android:label="game_translator_ai"', 'android:label="GameTranslator AI"')
           manifest.write_text(text)
           gradle = Path('build_app/android/app/build.gradle.kts')
