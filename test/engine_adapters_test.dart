@@ -175,6 +175,26 @@ void main() {
       expect(await File('${file.path}.game-translator.bak').exists(), isTrue);
     });
 
+    test('RPG Maker MZ extracts and writes Show Text speaker name', () async {
+      final data = Directory('${root.path}/data');
+      await data.create();
+      final file = File('${data.path}/Map001.json');
+      await file.writeAsString(jsonEncode({
+        'events': [null, {'pages': [{'list': [
+          {'code': 101, 'parameters': ['Actor1', 0, 0, 2, 'Captain']},
+          {'code': 401, 'parameters': ['Welcome aboard.']},
+        ]}]}],
+      }));
+      final adapter = RpgMakerAdapter();
+      final entries = await adapter.extract(root.path);
+      final speaker = entries.singleWhere((entry) => entry.source == 'Captain');
+      await adapter.apply(root.path, [speaker.copyWith(target: '船长')], createBackup: true);
+      final updated = await adapter.extract(root.path);
+      expect(updated.map((entry) => entry.source), contains('船长'));
+      expect(await file.readAsString(), contains('船长'));
+      expect(await File('${file.path}.game-translator.bak').exists(), isTrue);
+    });
+
     test('RPG Maker extracts MapInfos and scroll text command 405', () async {
       final data = Directory(root.path + '/data');
       await data.create();
