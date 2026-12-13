@@ -213,7 +213,7 @@ abstract class _PoCsvAdapter implements EngineAdapter {
       if (group.key.toLowerCase().endsWith('.po')) {
         updated = _applyPo(group.key, original, group.value);
       } else {
-        updated = _applyCsv(group.key, original, group.value);
+        updated = _applyCsv(group.key, original, group.value, targetLanguage);
       }
       if (updated == original) continue;
       final backup = File('${file.path}.game-translator.bak');
@@ -230,15 +230,20 @@ abstract class _PoCsvAdapter implements EngineAdapter {
     }
   }
 
-  String _applyCsv(String file, String text, List<TranslationEntry> entries) {
+  String _applyCsv(String file, String text, List<TranslationEntry> entries, String? targetLanguage) {
     final delimiter = _detectDelimiter(text);
     final rows = _parseCsv(text, delimiter);
+    final header = rows.first.map((v) => v.trim().toLowerCase()).toList();
+    final keyColumn = header.indexWhere((v) => const {'keys','key','id','msgid','identifier'}.contains(v));
+    final key = keyColumn < 0 ? 0 : keyColumn;
     for (final entry in entries) {
       final match = RegExp(r'^csv:(\d+):(\d+):(\d+)$').firstMatch(entry.locator);
       if (match == null) throw FormatException('CSV 定位信息无效: ${entry.locator}');
       final row = int.parse(match.group(1)!);
       final sourceCol = int.parse(match.group(2)!);
-      final targetCol = int.parse(match.group(3)!);
+      final targetCol = targetLanguage == null || targetLanguage.trim().isEmpty
+          ? int.parse(match.group(3)!)
+          : _targetColumn(header, key, sourceCol, targetLanguage);
       if (targetCol == sourceCol) {
         throw FormatException('CSV 缺少独立的目标语言列，拒绝覆盖原文: ${entry.locator}');
       }
