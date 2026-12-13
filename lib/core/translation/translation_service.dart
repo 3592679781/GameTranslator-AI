@@ -83,6 +83,7 @@ class TranslationService {
       );
 
       final failures = <_BatchResult>[];
+      final newlyTranslated = <TranslationEntry>[];
       for (final result in results) {
         if (result.error != null) {
           failures.add(result);
@@ -94,14 +95,16 @@ class TranslationService {
             target: result.translations![i],
             status: EntryStatus.translated,
           );
+          newlyTranslated.add(output[index]);
           completed++;
         }
       }
 
-      // Persist successful batches even if a parallel sibling failed.
+      // Persist only this wave's new translations, not the entire project.
+      // This avoids rewriting thousands of unchanged rows after every request.
       onProgress?.call(completed, output.length);
-      if (results.any((result) => result.error == null)) {
-        await onBatchCompleted?.call(List.unmodifiable(output));
+      if (newlyTranslated.isNotEmpty) {
+        await onBatchCompleted?.call(List.unmodifiable(newlyTranslated));
       }
       if (failures.isNotEmpty) {
         final failure = failures.first;
