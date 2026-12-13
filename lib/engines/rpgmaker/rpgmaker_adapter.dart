@@ -175,7 +175,7 @@ class RpgMakerAdapter implements EngineAdapter {
       }
       lines.add(command['parameters'][0] as String);
     }
-    return lines.join('\\n');
+    return lines.join('\n');
   }
 
   void _setAtLocator(dynamic root, String locator, String value) {
