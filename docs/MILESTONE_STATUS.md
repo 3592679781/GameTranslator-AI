@@ -1,27 +1,27 @@
 # Milestone delivery status — 2026-12-13
 
 ## M1 — Foundation
-Committed Flutter application structure, shared translation model, LLM client, placeholder guard, SQLite schema and CI workflow.
+Flutter application shell, unified translation model, LLM client, placeholder guard, SQLite schema and GitHub Actions pipeline are committed.
 
 ## M2 — Android storage
-Committed SAF directory-tree import, persisted URI grants, selective copy into app-private storage, and backup-first write-back. Real-device verification remains outstanding.
+SAF directory-tree import, persisted URI grants, app-private workspace and backup-first write-back are committed. Device-level URI permission persistence and real game-folder tests remain.
 
 ## M3 — Translation workflow
-Committed secure API settings, connection test, batch translation, placeholder protection, retry/backoff and batch persistence. A cooperative pause/resume/cancel controller is now available between batches. Foreground-service continuity remains outstanding.
+API settings, batch translation, placeholder protection, retry/backoff, batch persistence and continue-from-saved-results are committed. Pause/resume/cancel works cooperatively between batches; completed batches are saved before the next checkpoint.
 
-## M4 — RPG Maker
-Expanded supported JSON files to include MapInfos, Tilesets and Animations in addition to maps, common events, troops, actors, classes, items, weapons, armors, skills, states, enemies and System. Event extraction covers 401 dialogue, 405 scrolling text, 102 choices and actor name/nickname/profile commands. Locator-based write-back remains backup-first. Cloud analysis and tests passed on commit 2ab34d8215635b7acb1c5af8c13441abed2ad977; additional later commits are being verified.
+## M4 — RPG Maker MV/MZ
+Extraction covers map/event JSON, database/system JSON, MapInfos, Tilesets and Animations; event commands include dialogue (401), scrolling text (405), choices (102), and actor name/nickname/profile commands (320/324/325). Write-back validates locators, creates a one-time backup, writes a temporary JSON file and validates it before atomic replacement. Representative MV/MZ games and plugin-specific schemas still require device testing.
 
 ## M5 — Ren'Py
-Improved official old/new translation-pair parsing, trailing-comment tolerance, block-boundary reset and guarded replacement when the target line has changed. Triple-quoted strings and RPA archives are not yet implemented.
+Official old/new translation string pairs support single-quoted and triple-quoted strings, escaped characters, trailing comments and multiline text. Write-back revalidates the new-string locator, preserves trailing comments, creates a one-time backup and uses a temporary file before replacement. This does not yet parse arbitrary dialogue ASTs or RPA archives.
 
-## M6 — XUnity
-Added escaped equals handling, validation of line locators, cache import and standalone translation export to BepInEx/Translation/<language>/Text. Substitution and preprocessor file semantics remain future work.
+## M6 — XUnity.AutoTranslator
+Imports translation cache text files, handles escaped equals in keys and values, validates line locators, preserves keys during replacement, and exports a standalone language-folder text file. Substitution/preprocessor semantics are intentionally excluded from ordinary cache import.
 
 ## M7 — Polish
-Added persistent glossary CRUD, automatic glossary injection into translation prompts, manual translation proofreading with persistence, and cooperative pause/resume controls. Background foreground-service operation, CSV/JSON glossary import/export, task logs, release signing and full device QA remain.
+Persistent glossary add/edit/delete, glossary injection into AI requests, manual proofreading, clipboard-based JSON/CSV import/export, cooperative pause/resume/stop, and Android foreground-service notification/progress updates are committed. The foreground service keeps the Android process in foreground while the translation loop runs in the UI isolate; completed batches remain persisted in SQLite. Force-stopping the app still terminates work, and Android may impose foreground-service time limits.
 
-## Verification
-The M4-M6 commit above passed Flutter analysis and unit tests in GitHub Actions; its release APK build was still running at the time of this update. A later M7 build is queued for verification. The previously delivered APK is an earlier baseline and does not contain these later milestone changes until a new artifact is successfully built and uploaded.
+## Verification and release
+Earlier M4-M6 commits passed Flutter analysis, unit tests, release APK build and artifact upload. The current M7 branch has passed analysis and unit tests in an intermediate foreground-service build; the final version containing the later glossary transfer and Ren'Py multiline changes is awaiting CI. The release APK is not considered delivered until the latest commit's artifact is uploaded.
 
-Real-device testing is still required for RPG Maker MV/MZ, Ren'Py and XUnity game compatibility, SAF permission persistence, write-back/restore, long-running translation and Android background restrictions.
+The app version has been bumped to 0.2.0+2. Full real-device QA is still required for SAF, RPG Maker MV/MZ, Ren'Py and XUnity import/write-back, notification permission, screen-off operation, battery optimization behavior, and restore from backups.
