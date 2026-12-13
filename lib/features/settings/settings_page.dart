@@ -11,14 +11,15 @@ class SettingsPage extends ConsumerStatefulWidget {
   @override ConsumerState<SettingsPage> createState() => _SettingsPageState();
 }
 class _SettingsPageState extends ConsumerState<SettingsPage> {
-  final base = TextEditingController(text: 'https://api.openai.com/v1');
-  final model = TextEditingController(text: 'gpt-4o-mini');
+  final base = TextEditingController(text: 'https://openrouter.ai/api/v1');
+  final model = TextEditingController(text: 'openrouter/free');
   final keys = TextEditingController();
   bool loading = true;
   bool saving = false;
   bool testing = false;
   String? status;
   bool? statusOk;
+  String selectedPreset = 'openrouter';
 
   @override void initState() {
     super.initState();
@@ -28,9 +29,23 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     try {
       final settings = await ref.read(settingsRepositoryProvider).load();
       if (!mounted) return;
-      setState(() { base.text = settings.baseUrl; model.text = settings.model; keys.text = settings.apiKeys.join('\n'); loading = false; });
+      setState(() { base.text = settings.baseUrl; model.text = settings.model; keys.text = settings.apiKeys.join('\n'); selectedPreset = base.text.contains('generativelanguage.googleapis.com') ? 'gemini' : base.text.contains('openrouter.ai') ? 'openrouter' : 'custom'; loading = false; });
     } catch (error) { if (mounted) setState(() { loading = false; status = '读取设置失败：$error'; statusOk = false; }); }
   }
+  void _applyPreset(String? preset) {
+    if (preset == null) return;
+    setState(() {
+      selectedPreset = preset;
+      if (preset == 'openrouter') {
+        base.text = 'https://openrouter.ai/api/v1';
+        model.text = 'openrouter/free';
+      } else if (preset == 'gemini') {
+        base.text = 'https://generativelanguage.googleapis.com/v1beta/openai';
+        model.text = 'gemini-3.5-flash-lite';
+      }
+    });
+  }
+
   List<String> _parseKeys() => keys.text.split(RegExp(r'[,;\n]')).map((e) => e.trim()).where((e) => e.isNotEmpty).toList();
   AppSettings _current() => AppSettings(baseUrl: base.text.trim(), model: model.text.trim(), apiKeys: _parseKeys());
 
@@ -70,10 +85,23 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     const SizedBox(height: 22),
     Text('模型接口', style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
     const SizedBox(height: 12),
+    DropdownButtonFormField<String>(
+      value: selectedPreset,
+      decoration: const InputDecoration(labelText: '快速选择接口方案'),
+      items: const [
+        DropdownMenuItem(value: 'openrouter', child: Text('OpenRouter · 免费模型自动路由')),
+        DropdownMenuItem(value: 'gemini', child: Text('Google Gemini · 免费层')),
+        DropdownMenuItem(value: 'custom', child: Text('自定义 OpenAI 兼容接口')),
+      ],
+      onChanged: loading || saving ? null : _applyPreset,
+    ),
+    const SizedBox(height: 8),
+    const Text('免费方案仍需自行申请 API Key；免费额度、可用模型和速率限制由服务商决定。Gemini 免费层的输入内容可能用于改进 Google 产品。成人向文本能否处理取决于具体模型及服务商内容政策。', style: TextStyle(fontSize: 12)),
+    const SizedBox(height: 12),
     TextField(controller: base, enabled: !loading && !saving, keyboardType: TextInputType.url, decoration: const InputDecoration(labelText: 'Base URL', hintText: 'https://api.example.com/v1')),
     const SizedBox(height: 12), TextField(controller: model, enabled: !loading && !saving, decoration: const InputDecoration(labelText: '模型名称')),
     const SizedBox(height: 12), TextField(controller: keys, enabled: !loading && !saving, obscureText: true, maxLines: 1, decoration: const InputDecoration(labelText: 'API Key（多个 Key 用逗号分隔）', hintText: 'sk-…')),
-    const SizedBox(height: 6), const Text('测试接口会实际调用一次模型，可能产生少量 API 费用。', style: TextStyle(fontSize: 12)),
+    const SizedBox(height: 6), const Text('测试接口会实际调用一次模型。免费模型通常不计费但有额度限制；自定义付费模型可能产生费用。', style: TextStyle(fontSize: 12)),
     const SizedBox(height: 12),
     Row(children: [Expanded(child: OutlinedButton(onPressed: loading || saving || testing ? null : _test, child: Text(testing ? '测试中…' : '测试接口'))), const SizedBox(width: 10), Expanded(child: FilledButton(onPressed: loading || saving ? null : _save, child: Text(saving ? '保存中…' : '安全保存')))]),
     if (status != null) Padding(padding: const EdgeInsets.only(top: 12), child: Text(status!, style: Theme.of(context).textTheme.bodySmall?.copyWith(color: statusOk == false ? Theme.of(context).colorScheme.error : statusOk == true ? Colors.green : Theme.of(context).colorScheme.onSurfaceVariant))),

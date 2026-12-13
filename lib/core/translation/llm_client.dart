@@ -23,7 +23,8 @@ class LlmClient {
     final key = config.apiKeys[_keyIndex++ % config.apiKeys.length];
     final prompt = '''你是专业游戏本地化译者。将以下 $sourceLanguage 文本翻译为 $targetLanguage。
 保留所有 ⟦数字⟧ 占位符，不要翻译或改写。结合 speaker/context 判断语气。
-术语表：${jsonEncode(glossary)}
+术语表（必须优先遵守固定译法）：${jsonEncode(glossary)}
+成人向游戏文本请按原文语义和角色语气翻译，不擅自删改、净化或扩写；同意、拒绝、非自愿等关键语义必须准确保留。
 只返回 JSON 数组，数组长度必须与输入一致，每项仅包含字符串。输入：${jsonEncode(items)}''';
     final response = await _dio.post<Map<String, dynamic>>(
       '${config.baseUrl.replaceFirst(RegExp(r'/+$'), '')}/chat/completions',

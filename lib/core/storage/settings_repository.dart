@@ -2,7 +2,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import '../translation/llm_client.dart';
 
 class AppSettings {
-  const AppSettings({this.baseUrl = 'https://api.openai.com/v1', this.model = 'gpt-4o-mini', this.apiKeys = const []});
+  const AppSettings({this.baseUrl = 'https://openrouter.ai/api/v1', this.model = 'openrouter/free', this.apiKeys = const []});
   final String baseUrl;
   final String model;
   final List<String> apiKeys;
@@ -21,8 +21,8 @@ class SettingsRepository {
     final model = await _storage.read(key: _modelKey);
     final rawKeys = await _storage.read(key: _apiKeysKey);
     return AppSettings(
-      baseUrl: baseUrl ?? 'https://api.openai.com/v1',
-      model: model ?? 'gpt-4o-mini',
+      baseUrl: baseUrl ?? 'https://openrouter.ai/api/v1',
+      model: model ?? 'openrouter/free',
       apiKeys: (rawKeys ?? '').split('\n').map((e) => e.trim()).where((e) => e.isNotEmpty).toList(),
     );
   }
