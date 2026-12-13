@@ -58,5 +58,61 @@ void main() {
       ], createBackup: true, targetLanguage: '英语');
       expect(await file.readAsString(), contains('"欢迎来到游戏。 /en Welcome to the game./"'));
     });
+
+    test('updates multiple quoted strings on one line from right to left', () async {
+      final file = File('${scripts.path}/same-line.sks');
+      await file.writeAsString('yk happy "First" "Second"\\r\\n');
+      final adapter = SakiEngineAdapter();
+      final entries = await adapter.extract(root.path);
+      expect(entries.map((entry) => entry.source), ['First', 'Second']);
+      await adapter.apply(root.path, [
+        entries[0].copyWith(target: '第一条翻译长度远远超过原文'),
+        entries[1].copyWith(target: '第二条'),
+      ], createBackup: true, targetLanguage: '日语');
+      final result = await file.readAsString();
+      expect(result, contains('"First /jp 第一条翻译长度远远超过原文/" "Second /jp 第二条/"'));
+      expect(result, endsWith('\\r\\n'));
+      expect(await File('${file.path}.game-translator.bak').readAsString(), 'yk happy "First" "Second"\\r\\n');
+    });
+
+    test('rejects duplicate SKS locators before creating a backup', () async {
+      final file = File('${scripts.path}/duplicate.sks');
+      await file.writeAsString('yk happy "Hello"\\n');
+      final adapter = SakiEngineAdapter();
+      final entry = (await adapter.extract(root.path)).single;
+      await expectLater(
+        adapter.apply(root.path, [
+          entry.copyWith(target: '你好'),
+          entry.copyWith(target: '再见'),
+        ], createBackup: true, targetLanguage: '日语'),
+        throwsA(isA<FormatException>()),
+      );
+      expect(await file.readAsString(), 'yk happy "Hello"\\n');
+      expect(await File('${file.path}.game-translator.bak').exists(), isFalse);
+    });
+
+    test('preflights every SKS file before replacing any file', () async {
+      final first = File('${scripts.path}/a.sks');
+      final second = File('${scripts.path}/b.sks');
+      await first.writeAsString('yk happy "First"\\n');
+      await second.writeAsString('yk happy "Second"\\n');
+      final adapter = SakiEngineAdapter();
+      final entries = await adapter.extract(root.path);
+      final firstEntry = entries.singleWhere((entry) => entry.source == 'First');
+      final secondEntry = entries.singleWhere((entry) => entry.source == 'Second');
+      await second.writeAsString('yk happy "Changed externally"\\n');
+      final before = await first.readAsString();
+      await expectLater(
+        adapter.apply(root.path, [
+          firstEntry.copyWith(target: '第一'),
+          secondEntry.copyWith(target: '第二'),
+        ], createBackup: true, targetLanguage: '日语'),
+        throwsA(isA<FormatException>()),
+      );
+      expect(await first.readAsString(), before);
+      expect(await File('${first.path}.game-translator.bak').exists(), isFalse);
+      expect(await File('${first.path}.game-translator.tmp').exists(), isFalse);
+    });
+
   });
 }
