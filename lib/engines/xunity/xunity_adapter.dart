@@ -43,7 +43,8 @@ class XUnityAdapter implements EngineAdapter {
     for (final e in entries.where((e) => e.target?.isNotEmpty == true)) { grouped.putIfAbsent(e.file, () => []).add(e); }
     for (final group in grouped.entries) {
       final file = File(p.join(directoryUri, group.key));
-      if (createBackup) await file.copy('${file.path}.game-translator.bak');
+      final backup = File('${file.path}.game-translator.bak');
+      if (createBackup && !await backup.exists()) await file.copy(backup.path);
       final lines = await file.readAsLines();
       for (final e in group.value) {
         final index = int.parse(e.locator.substring(5))-1;
@@ -52,7 +53,10 @@ class XUnityAdapter implements EngineAdapter {
         if (split <= 0) throw FormatException('XUnity 行格式已变化: ${e.locator}');
         lines[index] = '${lines[index].substring(0, split + 1)}${_encode(e.target!)}';
       }
-      await file.writeAsString('${lines.join('\n')}\n', encoding: utf8);
+      final temp = File('${file.path}.game-translator.tmp');
+      await temp.writeAsString('${lines.join('\n')}\n', encoding: utf8, flush: true);
+      await temp.readAsLines();
+      await temp.rename(file.path);
     }
   }
 
