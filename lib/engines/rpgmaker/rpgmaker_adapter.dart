@@ -79,7 +79,7 @@ class RpgMakerAdapter implements EngineAdapter {
               }
             }
           }
-        } else if (child is Map && (child['code'] == 320 || child['code'] == 324 || child['code'] == 325') && child['parameters'] is List) {
+        } else if (child is Map && (child['code'] == 320 || child['code'] == 324 || child['code'] == 325) && child['parameters'] is List) {
           final parameters = child['parameters'] as List;
           if (parameters.length > 1 && parameters[1] is String && (parameters[1] as String).trim().isNotEmpty) {
             out.add(_entry(file, '$childPath.parameters[1]', parameters[1] as String));
