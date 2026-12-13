@@ -152,46 +152,76 @@ class SakiEngineAdapter implements EngineAdapter {
       {required bool createBackup, String? targetLanguage}) async {
     final grouped = <String, List<TranslationEntry>>{};
     for (final entry in entries.where((e) => e.target?.isNotEmpty == true)) {
-      grouped.putIfAbsent(entry.file, () => []).add(entry);
+      final normalized = p.normalize(entry.file);
+      if (p.isAbsolute(normalized) || p.split(normalized).contains('..')) {
+        throw FormatException('SKS 文件路径越界，拒绝写回: ${entry.file}');
+      }
+      grouped.putIfAbsent(normalized, () => []).add(entry);
     }
     final defaultLanguage = await _defaultLanguage(directoryUri);
     final targetTag = _targetTag(targetLanguage, defaultLanguage);
-    for (final group in grouped.entries) {
-      final file = File(p.join(directoryUri, group.key));
-      if (!await file.exists()) throw FileSystemException('SKS 文件不存在', group.key);
-      final original = await file.readAsString();
-      final lines = original.split('\n');
-      for (final entry in group.value) {
-        final match = RegExp(r'^sks:(\d+):(\d+)$').firstMatch(entry.locator);
-        if (match == null) throw FormatException('SKS 定位信息无效: ${entry.locator}');
-        final lineIndex = int.parse(match.group(1)!) - 1;
-        final quoteIndex = int.parse(match.group(2)!);
-        if (lineIndex < 0 || lineIndex >= lines.length) throw FormatException('SKS 行号越界: ${entry.locator}');
-        final rawLine = lines[lineIndex];
-        final quoted = _quotedStrings(rawLine);
-        if (quoteIndex < 0 || quoteIndex >= quoted.length) throw FormatException('SKS 字符串位置已变化: ${entry.locator}');
-        final matchQuote = quoted[quoteIndex];
-        final currentRaw = _decodeQuoted(matchQuote.group(0)!);
-        final metadata = jsonDecode(entry.context ?? '{}') as Map<String, dynamic>;
-        if (currentRaw != metadata['raw'] || entry.source.isEmpty) {
-          throw FormatException('SKS 原文已变化，拒绝覆盖: ${entry.locator}');
+    final prepared = <({File file, String original, String updated, File temp})>[];
+    try {
+      for (final group in grouped.entries) {
+        final file = File(p.join(directoryUri, group.key));
+        if (!await file.exists()) throw FileSystemException('SKS 文件不存在', group.key);
+        final original = await file.readAsString();
+        final lines = original.split('\\n');
+        final seen = <String>{};
+        final edits = <int, List<({int start, int end, String replacement})>>{};
+        for (final entry in group.value) {
+          if (!seen.add(entry.locator)) throw FormatException('SKS 定位符重复，拒绝写回: ${entry.locator}');
+          final locator = RegExp(r'^sks:(\\d+):(\\d+)$').firstMatch(entry.locator);
+          if (locator == null) throw FormatException('SKS 定位信息无效: ${entry.locator}');
+          final lineIndex = int.parse(locator.group(1)!) - 1;
+          final quoteIndex = int.parse(locator.group(2)!);
+          if (lineIndex < 0 || lineIndex >= lines.length) throw FormatException('SKS 行号越界: ${entry.locator}');
+          final rawLine = lines[lineIndex];
+          final quoted = _quotedStrings(rawLine);
+          if (quoteIndex < 0 || quoteIndex >= quoted.length) throw FormatException('SKS 字符串位置已变化: ${entry.locator}');
+          final matchQuote = quoted[quoteIndex];
+          final currentRaw = _decodeQuoted(matchQuote.group(0)!);
+          final metadata = jsonDecode(entry.context ?? '{}') as Map<String, dynamic>;
+          if (currentRaw == null || currentRaw != metadata['raw']) {
+            throw FormatException('SKS 原文已变化，拒绝覆盖: ${entry.locator}');
+          }
+          final sourceLanguage = metadata['sourceLanguage'] as String? ?? defaultLanguage;
+          final segments = _languageSegments(currentRaw);
+          final selected = segments.isEmpty ? currentRaw : (_firstSegment(segments, sourceLanguage) ?? segments.first).text;
+          if (selected != entry.source) throw FormatException('SKS 源语言片段已变化，拒绝覆盖: ${entry.locator}');
+          final updatedRaw = _updateLanguage(currentRaw, sourceLanguage, targetTag, entry.target!);
+          edits.putIfAbsent(lineIndex, () => []).add((
+            start: matchQuote.start, end: matchQuote.end, replacement: jsonEncode(updatedRaw),
+          ));
         }
-        final updatedRaw = _updateLanguage(
-          currentRaw!, metadata['sourceLanguage'] as String? ?? defaultLanguage,
-          targetTag, entry.target!,
-        );
-        final updatedQuote = jsonEncode(updatedRaw);
-        lines[lineIndex] = rawLine.substring(0, matchQuote.start) +
-            updatedQuote + rawLine.substring(matchQuote.end);
+        for (final lineEdits in edits.entries) {
+          final sorted = [...lineEdits.value]..sort((a, b) => b.start.compareTo(a.start));
+          var line = lines[lineEdits.key];
+          var previousStart = line.length + 1;
+          for (final edit in sorted) {
+            if (edit.end > previousStart) throw FormatException('SKS 字符串定位区间重叠: ${group.key}');
+            line = line.substring(0, edit.start) + edit.replacement + line.substring(edit.end);
+            previousStart = edit.start;
+          }
+          lines[lineEdits.key] = line;
+        }
+        final updated = lines.join('\\n');
+        if (updated == original) continue;
+        final temp = File(file.path + '.game-translator.tmp');
+        if (await temp.exists()) await temp.delete();
+        prepared.add((file: file, original: original, updated: updated, temp: temp));
+        await temp.writeAsString(updated, flush: true);
+        if (await temp.readAsString() != updated) throw const FormatException('SKS 临时文件校验失败。');
       }
-      final updated = lines.join('\n');
-      if (updated == original) continue;
-      final backup = File('${file.path}.game-translator.bak');
-      if (createBackup && !await backup.exists()) await file.copy(backup.path);
-      final temp = File('${file.path}.game-translator.tmp');
-      await temp.writeAsString(updated, flush: true);
-      await temp.readAsString();
-      await temp.rename(file.path);
+      if (createBackup) {
+        for (final item in prepared) {
+          final backup = File(item.file.path + '.game-translator.bak');
+          if (!await backup.exists()) await backup.writeAsString(item.original, flush: true);
+        }
+      }
+      for (final item in prepared) { await item.temp.rename(item.file.path); }
+    } finally {
+      for (final item in prepared) { if (await item.temp.exists()) await item.temp.delete(); }
     }
   }
 }
