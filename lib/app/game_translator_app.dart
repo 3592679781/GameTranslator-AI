@@ -1,0 +1,70 @@
+import 'package:flutter/material.dart';
+import '../features/glossary/glossary_page.dart';
+import '../features/projects/projects_page.dart';
+import '../features/settings/settings_page.dart';
+import '../features/translation/translation_page.dart';
+
+class GameTranslatorApp extends StatelessWidget {
+  const GameTranslatorApp({super.key});
+
+  @override
+  Widget build(BuildContext context) => MaterialApp(
+        title: 'GameTranslator AI',
+        debugShowCheckedModeBanner: false,
+        themeMode: ThemeMode.system,
+        theme: _theme(Brightness.light),
+        darkTheme: _theme(Brightness.dark),
+        home: const AppShell(),
+      );
+
+  ThemeData _theme(Brightness brightness) {
+    final dark = brightness == Brightness.dark;
+    final scheme = ColorScheme.fromSeed(
+      seedColor: const Color(0xFF7C6CF2),
+      brightness: brightness,
+      surface: dark ? const Color(0xFF111318) : const Color(0xFFF8F8FA),
+    );
+    return ThemeData(
+      useMaterial3: true,
+      brightness: brightness,
+      colorScheme: scheme,
+      scaffoldBackgroundColor: scheme.surface,
+      cardTheme: CardThemeData(
+        elevation: 0,
+        color: dark ? const Color(0xFF1A1D24) : Colors.white,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(18),
+          side: BorderSide(color: scheme.outlineVariant.withValues(alpha: .5)),
+        ),
+      ),
+      inputDecorationTheme: InputDecorationTheme(
+        filled: true,
+        fillColor: dark ? const Color(0xFF20232B) : const Color(0xFFF0F0F4),
+        border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide.none),
+      ),
+    );
+  }
+}
+
+class AppShell extends StatefulWidget {
+  const AppShell({super.key});
+  @override
+  State<AppShell> createState() => _AppShellState();
+}
+
+class _AppShellState extends State<AppShell> {
+  int index = 0;
+  static const pages = [ProjectsPage(), TranslationPage(), GlossaryPage(), SettingsPage()];
+  static const labels = ['项目', '翻译', '术语表', '设置'];
+  static const icons = [Icons.folder_outlined, Icons.translate, Icons.menu_book_outlined, Icons.tune];
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+        body: SafeArea(child: IndexedStack(index: index, children: pages)),
+        bottomNavigationBar: NavigationBar(
+          selectedIndex: index,
+          onDestinationSelected: (value) => setState(() => index = value),
+          destinations: List.generate(4, (i) => NavigationDestination(icon: Icon(icons[i]), label: labels[i])),
+        ),
+      );
+}
