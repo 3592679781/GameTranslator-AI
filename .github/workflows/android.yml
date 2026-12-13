@@ -23,14 +23,27 @@ jobs:
           rm -rf build_app/lib build_app/test
           cp -R lib build_app/lib
           cp -R test build_app/test
-      - name: Add network permission
+      - name: Add Android network and foreground-service permissions
         run: |
           python3 - <<'PYCODE'
           from pathlib import Path
           manifest = Path('build_app/android/app/src/main/AndroidManifest.xml')
           text = manifest.read_text()
           marker = '<manifest xmlns:android="http://schemas.android.com/apk/res/android">'
-          text = text.replace(marker, marker + '\n    <uses-permission android:name="android.permission.INTERNET"/>', 1)
+          permissions = """
+              <uses-permission android:name="android.permission.INTERNET"/>
+              <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
+              <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC"/>
+              <uses-permission android:name="android.permission.WAKE_LOCK"/>
+          """
+          text = text.replace(marker, marker + permissions, 1)
+          service = """
+              <service
+                  android:name="com.pravera.flutter_foreground_task.service.ForegroundService"
+                  android:foregroundServiceType="dataSync"
+                  android:exported="false" />
+          """
+          text = text.replace('</application>', service + '\\n</application>', 1)
           text = text.replace('android:label="game_translator_ai"', 'android:label="GameTranslator AI"')
           manifest.write_text(text)
           gradle = Path('build_app/android/app/build.gradle.kts')
