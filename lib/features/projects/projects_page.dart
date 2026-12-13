@@ -17,6 +17,7 @@ class _ProjectsPageState extends ConsumerState<ProjectsPage> {
   List<TranslationEntry> entries = [];
   bool busy = false;
   String? message;
+  ProjectImportProgress? importProgress;
 
   @override
   void initState() {
@@ -36,22 +37,40 @@ class _ProjectsPageState extends ConsumerState<ProjectsPage> {
     }));
   }
 
+
   Future<void> _chooseFolder() async {
-    setState(() { busy = true; message = null; });
+    setState(() {
+      busy = true;
+      message = null;
+      importProgress = const ProjectImportProgress(
+        stage: ProjectImportStage.selecting, completed: 0, total: 0,
+      );
+    });
     try {
-      final result = await ref.read(safGameProjectServiceProvider).pickAndImport();
+      final result = await ref.read(safGameProjectServiceProvider).pickAndImport(
+        onProgress: (progress) {
+          if (mounted) setState(() => importProgress = progress);
+        },
+      );
       if (!mounted) return;
-      setState(() { project = result; entries = []; message = result == null ? '已取消选择' : '已导入 ${result.fileCount} 个候选文本文件'; });
+      setState(() {
+        project = result;
+        entries = [];
+        message = result == null ? '已取消选择' : '已读取 ${result.fileCount} 个候选文本文件';
+        if (result == null) importProgress = null;
+      });
       ref.read(projectSessionProvider.notifier).setProject(result);
     } catch (error) {
-      if (mounted) setState(() => message = error.toString());
-    } finally { if (mounted) setState(() => busy = false); }
+      if (mounted) setState(() => message = '导入失败：$error');
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
   }
 
   Future<void> _extract() async {
     final current = project;
     if (current == null) return;
-    setState(() { busy = true; message = null; });
+    setState(() { busy = true; message = null; importProgress = null; });
     try {
       final found = await ref.read(safGameProjectServiceProvider).extract(current);
       if (!mounted) return;
@@ -64,6 +83,31 @@ class _ProjectsPageState extends ConsumerState<ProjectsPage> {
     } finally { if (mounted) setState(() => busy = false); }
   }
 
+
+  Widget _buildImportProgress(BuildContext context) {
+    final progress = importProgress!;
+    final colors = Theme.of(context).colorScheme;
+    return Padding(
+      padding: const EdgeInsets.only(top: 14),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(child: Text(progress.title, style: const TextStyle(fontWeight: FontWeight.w600))),
+              if (progress.stage == ProjectImportStage.copying || progress.stage == ProjectImportStage.complete)
+                Text('${progress.completed} / ${progress.total}', style: Theme.of(context).textTheme.labelMedium),
+            ],
+          ),
+          const SizedBox(height: 8),
+          LinearProgressIndicator(value: progress.value, minHeight: 6),
+          const SizedBox(height: 6),
+          Text(progress.detail, style: Theme.of(context).textTheme.bodySmall?.copyWith(color: colors.onSurfaceVariant)),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) => CustomScrollView(slivers: [
     SliverPadding(padding: const EdgeInsets.fromLTRB(20, 20, 20, 12), sliver: SliverToBoxAdapter(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -73,7 +117,8 @@ class _ProjectsPageState extends ConsumerState<ProjectsPage> {
       Card(child: Padding(padding: const EdgeInsets.all(18), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Row(children: [const Icon(Icons.add_to_drive_outlined), const SizedBox(width: 10), Text('导入游戏项目', style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700))]),
         const SizedBox(height: 8), const Text('通过 Android SAF 授权游戏目录，授权可复用。注意：部分 Android 版本禁止选择 Android/data 和 Android/obb。'),
-        const SizedBox(height: 16), SizedBox(width: double.infinity, child: FilledButton.icon(onPressed: busy ? null : _chooseFolder, icon: const Icon(Icons.folder_open), label: Text(busy ? '处理中…' : '选择游戏文件夹'))),
+        const SizedBox(height: 16), SizedBox(width: double.infinity, child: FilledButton.icon(onPressed: busy ? null : _chooseFolder, icon: const Icon(Icons.folder_open), label: Text(busy ? '正在读取游戏文件…' : '选择游戏文件夹'))),
+        if (importProgress != null) _buildImportProgress(context),
         if (project != null) ...[
           const Divider(height: 24),
           Text(project!.name, style: const TextStyle(fontWeight: FontWeight.w700)),

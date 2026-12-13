@@ -10,6 +10,70 @@ import '../../engines/renpy/renpy_adapter.dart';
 import '../../engines/xunity/xunity_adapter.dart';
 import '../models/entry.dart';
 
+
+enum ProjectImportStage { selecting, scanning, copying, detecting, complete }
+
+class ProjectImportProgress {
+  const ProjectImportProgress({
+    required this.stage,
+    required this.completed,
+    required this.total,
+    this.currentFile,
+  });
+
+  final ProjectImportStage stage;
+  final int completed;
+  final int total;
+  final String? currentFile;
+
+  double? get value {
+    switch (stage) {
+      case ProjectImportStage.selecting:
+      case ProjectImportStage.scanning:
+      case ProjectImportStage.detecting:
+        return null;
+      case ProjectImportStage.copying:
+        return total == 0 ? 0 : completed / total;
+      case ProjectImportStage.complete:
+        return 1;
+    }
+  }
+
+  String get title {
+    switch (stage) {
+      case ProjectImportStage.selecting:
+        return '等待选择游戏文件夹';
+      case ProjectImportStage.scanning:
+        return '正在扫描游戏文件';
+      case ProjectImportStage.copying:
+        return '正在读取游戏文件';
+      case ProjectImportStage.detecting:
+        return '正在识别游戏引擎';
+      case ProjectImportStage.complete:
+        return '游戏文件读取完成';
+    }
+  }
+
+  String get detail {
+    switch (stage) {
+      case ProjectImportStage.selecting:
+        return '请选择游戏根目录，保持应用在前台。';
+      case ProjectImportStage.scanning:
+        return '已发现 $completed 个候选文本文件';
+      case ProjectImportStage.copying:
+        return currentFile == null
+            ? '已读取 $completed / $total 个文件'
+            : '当前文件：$currentFile（$completed / $total）';
+      case ProjectImportStage.detecting:
+        return '已读取 $completed 个文件，正在检查项目结构。';
+      case ProjectImportStage.complete:
+        return '共读取 $completed 个候选文本文件。';
+    }
+  }
+}
+
+typedef ProjectImportProgressCallback = void Function(ProjectImportProgress progress);
+
 class GameProjectWorkspace {
   const GameProjectWorkspace({
     required this.name,
@@ -50,39 +114,94 @@ class SafGameProjectService {
     await prefs.setStringList('last_project_v1', [project.name, project.rootUri, project.localPath, project.engineId, project.engineName, project.fileCount.toString()]);
   }
 
-  Future<GameProjectWorkspace?> pickAndImport() async {
+
+  Future<GameProjectWorkspace?> pickAndImport({
+    ProjectImportProgressCallback? onProgress,
+  }) async {
+    onProgress?.call(const ProjectImportProgress(
+      stage: ProjectImportStage.selecting, completed: 0, total: 0,
+    ));
     final root = await _saf.pickDirectory(writePermission: true, persistablePermission: true);
     if (root == null) return null;
+
     final temp = await getApplicationDocumentsDirectory();
     final safeName = root.name.replaceAll(RegExp(r'[^A-Za-z0-9_-]'), '_');
     final workspace = Directory(p.join(temp.path, 'game_translator', '${safeName}_${DateTime.now().millisecondsSinceEpoch}'));
     await workspace.create(recursive: true);
-    var copied = 0;
+
+    // Count supported files first so the actual read phase can show a real
+    // determinate progress value instead of a decorative spinner.
+    onProgress?.call(const ProjectImportProgress(
+      stage: ProjectImportStage.scanning, completed: 0, total: 0,
+    ));
+    final candidates = <({dynamic item, String relativePath})>[];
     await for (final item in _saf.walk(root.uri)) {
       if (item.file.isDir || !_isEngineFile(item.relativePath)) continue;
-      final relative = p.normalize(item.relativePath);
+      candidates.add((item: item, relativePath: item.relativePath));
+      onProgress?.call(ProjectImportProgress(
+        stage: ProjectImportStage.scanning,
+        completed: candidates.length,
+        total: 0,
+        currentFile: p.basename(item.relativePath),
+      ));
+    }
+
+    var copied = 0;
+    onProgress?.call(ProjectImportProgress(
+      stage: ProjectImportStage.copying, completed: 0, total: candidates.length,
+    ));
+    for (final candidate in candidates) {
+      final item = candidate.item;
+      final relative = p.normalize(candidate.relativePath);
       if (p.isAbsolute(relative) || relative == '..' || relative.startsWith('..${p.separator}')) continue;
+
+      onProgress?.call(ProjectImportProgress(
+        stage: ProjectImportStage.copying,
+        completed: copied,
+        total: candidates.length,
+        currentFile: p.basename(candidate.relativePath.replaceAll('\\', '/')),
+      ));
+
       final destination = File(p.join(workspace.path, relative));
       await destination.parent.create(recursive: true);
       final sink = destination.openWrite();
       try {
-        await for (final chunk in await _saf.readFileStream(item.file.uri)) { sink.add(chunk); }
+        await for (final chunk in await _saf.readFileStream(item.file.uri)) {
+          sink.add(chunk);
+        }
         await sink.flush();
       } finally {
         await sink.close();
       }
       copied++;
+      onProgress?.call(ProjectImportProgress(
+        stage: ProjectImportStage.copying,
+        completed: copied,
+        total: candidates.length,
+        currentFile: p.basename(candidate.relativePath.replaceAll('\\', '/')),
+      ));
     }
+
+    onProgress?.call(ProjectImportProgress(
+      stage: ProjectImportStage.detecting,
+      completed: copied,
+      total: candidates.length,
+    ));
     for (final adapter in _adapters) {
       if (await adapter.detect(workspace.path)) {
         final project = GameProjectWorkspace(name: root.name, rootUri: root.uri, localPath: workspace.path,
           engineId: adapter.id, engineName: adapter.displayName, fileCount: copied);
         await _saveProject(project);
+        onProgress?.call(ProjectImportProgress(
+          stage: ProjectImportStage.complete,
+          completed: copied,
+          total: candidates.length,
+        ));
         return project;
       }
     }
     await workspace.delete(recursive: true);
-    throw const FormatException('未识别到支持的游戏目录。请确认选择的是游戏根目录，且包含 RPG Maker data、Ren\'Py game/tl 或 BepInEx/Translation。');
+    throw const FormatException('未识别到支持的游戏目录。请确认选择的是游戏根目录，且包含 RPG Maker data、Ren\\'Py game/tl 或 BepInEx/Translation。');
   }
 
   bool _isEngineFile(String relativePath) {

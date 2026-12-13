@@ -15,8 +15,39 @@ class TranslationPage extends ConsumerStatefulWidget {
 }
 
 class _TranslationPageState extends ConsumerState<TranslationPage> {
-  final sourceLanguage = TextEditingController(text: 'English');
-  final targetLanguage = TextEditingController(text: '简体中文');
+
+  static const String _customLanguage = '__custom_language__';
+  static const List<String> _commonLanguages = [
+    'English',
+    '简体中文',
+    '繁體中文',
+    '日本語',
+    '한국어',
+    'Français',
+    'Deutsch',
+    'Español',
+    'Português (Brasil)',
+    'Русский',
+    'Italiano',
+    'ไทย',
+    'Tiếng Việt',
+    'Bahasa Indonesia',
+    'Türkçe',
+    'العربية',
+    'हिन्दी',
+  ];
+  static const List<String> _sourceLanguageOptions = [
+    'auto',
+    ..._commonLanguages,
+    _customLanguage,
+  ];
+  static const List<String> _targetLanguageOptions = [
+    ..._commonLanguages,
+    _customLanguage,
+  ];
+
+  String sourceLanguage = 'English';
+  String targetLanguage = '简体中文';
   bool running = false;
   bool paused = false;
   TranslationTaskControl? _control;
@@ -26,7 +57,107 @@ class _TranslationPageState extends ConsumerState<TranslationPage> {
   String? message;
   bool? messageOk;
 
-  @override void dispose() { sourceLanguage.dispose(); targetLanguage.dispose(); super.dispose(); }
+  String _languageLabel(String value) {
+    if (value == 'auto') return '自动检测';
+    if (value == _customLanguage) return '其他 / 自定义…';
+    return value;
+  }
+
+  Future<void> _editCustomLanguage({
+    required String title,
+    required String currentValue,
+    required ValueChanged<String> onSaved,
+  }) async {
+    final controller = TextEditingController(
+      text: (_commonLanguages.contains(currentValue) || currentValue == 'auto') ? '' : currentValue,
+    );
+    final result = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text(title),
+        content: TextField(
+          controller: controller,
+          autofocus: true,
+          textInputAction: TextInputAction.done,
+          decoration: const InputDecoration(
+            labelText: '语言名称',
+            hintText: '例如：波兰语、乌克兰语',
+          ),
+          onSubmitted: (value) => Navigator.pop(dialogContext, value),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, controller.text),
+            child: const Text('确定'),
+          ),
+        ],
+      ),
+    );
+    controller.dispose();
+    if (result != null && result.trim().isNotEmpty) {
+      onSaved(result.trim());
+    }
+  }
+
+  Widget _languagePicker({
+    required String label,
+    required String currentValue,
+    required List<String> options,
+    required ValueChanged<String> onSelected,
+  }) {
+    final selectedValue = options.contains(currentValue)
+        ? currentValue
+        : _customLanguage;
+    final selectedLabel = selectedValue == _customLanguage
+        ? '自定义：$currentValue'
+        : _languageLabel(selectedValue);
+
+    return Expanded(
+      child: InputDecorator(
+        decoration: InputDecoration(
+          labelText: label,
+          border: const OutlineInputBorder(),
+          contentPadding: const EdgeInsets.fromLTRB(10, 5, 8, 5),
+        ),
+        child: DropdownButtonHideUnderline(
+          child: DropdownButton<String>(
+            value: selectedValue,
+            isExpanded: true,
+            selectedItemBuilder: (context) => options.map((option) {
+              return Align(
+                alignment: Alignment.centerLeft,
+                child: Text(
+                  option == _customLanguage ? selectedLabel : _languageLabel(option),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              );
+            }).toList(),
+            items: options.map((option) => DropdownMenuItem<String>(
+              value: option,
+              child: Text(_languageLabel(option), maxLines: 1, overflow: TextOverflow.ellipsis),
+            )).toList(),
+            onChanged: running ? null : (value) {
+              if (value == null) return;
+              if (value == _customLanguage) {
+                unawaited(_editCustomLanguage(
+                  title: '设置$label',
+                  currentValue: currentValue,
+                  onSaved: onSelected,
+                ));
+              } else {
+                onSelected(value);
+              }
+            },
+          ),
+        ),
+      ),
+    );
+  }
 
   Future<void> _start() async {
     final session = ref.read(projectSessionProvider);
@@ -51,8 +182,8 @@ class _TranslationPageState extends ConsumerState<TranslationPage> {
       final service = TranslationService(LlmClient(settings.toLlmConfig()));
       final result = await service.translate(
         entries: session.entries,
-        sourceLanguage: sourceLanguage.text.trim().isEmpty ? 'auto' : sourceLanguage.text.trim(),
-        targetLanguage: targetLanguage.text.trim().isEmpty ? '简体中文' : targetLanguage.text.trim(),
+        sourceLanguage: sourceLanguage.trim().isEmpty ? 'auto' : sourceLanguage.trim(),
+        targetLanguage: targetLanguage.trim().isEmpty ? '简体中文' : targetLanguage.trim(),
         glossary: glossary,
         onProgress: (done, count) {
           if (mounted) setState(() { completed = done; total = count; });
@@ -139,7 +270,21 @@ class _TranslationPageState extends ConsumerState<TranslationPage> {
         Row(children: [const Icon(Icons.folder_open_outlined), const SizedBox(width: 8), Expanded(child: Text(session.project?.name ?? '尚未选择项目', style: const TextStyle(fontWeight: FontWeight.w700))) ]),
         const SizedBox(height: 5), Text(session.project?.engineName ?? '先到「项目」页面选择游戏文件夹', style: Theme.of(context).textTheme.bodySmall),
         const SizedBox(height: 14),
-        Row(children: [Expanded(child: TextField(controller: sourceLanguage, enabled: !running, decoration: const InputDecoration(labelText: '原文语言'))), const SizedBox(width: 10), Expanded(child: TextField(controller: targetLanguage, enabled: !running, decoration: const InputDecoration(labelText: '目标语言')))]),
+        Row(children: [
+          _languagePicker(
+            label: '原文语言',
+            currentValue: sourceLanguage,
+            options: _sourceLanguageOptions,
+            onSelected: (value) => setState(() => sourceLanguage = value),
+          ),
+          const SizedBox(width: 10),
+          _languagePicker(
+            label: '目标语言',
+            currentValue: targetLanguage,
+            options: _targetLanguageOptions,
+            onSelected: (value) => setState(() => targetLanguage = value),
+          ),
+        ]),
         const SizedBox(height: 14),
         Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [const Text('翻译进度'), Text('$translated / ${entries.length} 条')]),
         const SizedBox(height: 8), LinearProgressIndicator(value: running ? (total == 0 ? null : completed / total) : (entries.isEmpty ? 0 : translated / entries.length)),

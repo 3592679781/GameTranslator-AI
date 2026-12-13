@@ -4,7 +4,7 @@
 Flutter application shell, unified translation model, LLM client, placeholder guard, SQLite schema and GitHub Actions pipeline are committed.
 
 ## M2 — Android storage
-SAF directory-tree import, persisted URI grants, app-private workspace and backup-first write-back are committed. Device-level URI permission persistence and real game-folder tests remain.
+SAF directory-tree import, persisted URI grants, app-private workspace and backup-first write-back are committed. Project import reports scanning, file-copy/read and engine-detection stages, with a determinate file counter during the copy stage. Device-level URI permission persistence and real game-folder tests remain.
 
 ## M3 — Translation workflow
 API settings, batch translation, placeholder protection, retry/backoff, batch persistence and continue-from-saved-results are committed. Pause/resume/cancel works cooperatively between batches; completed batches are saved before the next checkpoint.
@@ -19,9 +19,9 @@ Official old/new translation string pairs support single-quoted and triple-quote
 Imports translation cache text files, handles escaped equals in keys and values, validates line locators, preserves keys during replacement, and exports a standalone language-folder text file. Substitution/preprocessor semantics are intentionally excluded from ordinary cache import.
 
 ## M7 — Polish
-Persistent glossary add/edit/delete, glossary injection into AI requests, manual proofreading, clipboard-based JSON/CSV import/export, cooperative pause/resume/stop, and Android foreground-service notification/progress updates are committed. The foreground service keeps the Android process in foreground while the translation loop runs in the UI isolate; completed batches remain persisted in SQLite. Force-stopping the app still terminates work, and Android may impose foreground-service time limits.
+Persistent glossary add/edit/delete, glossary injection into AI requests, manual proofreading, clipboard-based JSON/CSV import/export, cooperative pause/resume/stop, and Android foreground-service notification/progress updates, built-in language presets, automatic source-language detection, custom language entry, and project import progress reporting are committed. The foreground service keeps the Android process in foreground while the translation loop runs in the UI isolate; completed batches remain persisted in SQLite. Force-stopping the app still terminates work, and Android may impose foreground-service time limits.
 
 ## Verification and release
-Earlier M4-M6 commits passed Flutter analysis, unit tests, release APK build and artifact upload. The current M7 branch has passed analysis and unit tests in an intermediate foreground-service build; the final version containing the later glossary transfer and Ren'Py multiline changes is awaiting CI. The release APK is not considered delivered until the latest commit's artifact is uploaded.
+Earlier M4-M6 commits passed Flutter analysis, unit tests, release APK build and artifact upload. The latest UI changes require the current GitHub Actions run to pass Flutter analysis, unit tests, release APK build and artifact upload before the updated APK is considered deliverable. The release APK is not considered delivered until the latest commit's artifact is uploaded.
 
 The app version has been bumped to 0.2.0+2. Full real-device QA is still required for SAF, RPG Maker MV/MZ, Ren'Py and XUnity import/write-back, notification permission, screen-off operation, battery optimization behavior, and restore from backups.
