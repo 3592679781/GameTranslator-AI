@@ -17,7 +17,14 @@ class LlmConfig {
 }
 
 class LlmClient {
-  LlmClient(this.config, {Dio? dio}) : _dio = dio ?? Dio();
+  LlmClient(this.config, {Dio? dio})
+      : _dio = dio ??
+            Dio(BaseOptions(
+              connectTimeout: const Duration(seconds: 15),
+              sendTimeout: const Duration(seconds: 30),
+              receiveTimeout: const Duration(seconds: 90),
+              headers: const {'Accept': 'application/json'},
+            ));
   final LlmConfig config;
   final Dio _dio;
   int _keyIndex = 0;
