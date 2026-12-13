@@ -81,6 +81,59 @@ void main() {
       expect(await File('${file.path}.game-translator.bak').exists(), isTrue);
     });
 
+    test('RenPy refuses changed target text without replacing the file', () async {
+      final dir = Directory('${root.path}/game/tl/chinese');
+      await dir.create(recursive: true);
+      final file = File('${dir.path}/script.rpy');
+      await file.writeAsString(
+        'translate chinese strings:\\n'
+        '    old "Hello"\\n'
+        '    new "Hello"\\n',
+      );
+      final adapter = RenpyAdapter();
+      final entries = await adapter.extract(root.path);
+      await file.writeAsString(
+        'translate chinese strings:\\n'
+        '    old "Hello"\\n'
+        '    new "Changed by another editor"\\n',
+      );
+      final changed = await file.readAsString();
+      await expectLater(
+        adapter.apply(root.path, [entries.single.copyWith(target: '你好')], createBackup: true),
+        throwsA(isA<FormatException>()),
+      );
+      expect(await file.readAsString(), changed);
+      expect(await File('${file.path}.game-translator.bak').exists(), isFalse);
+    });
+
+    test('RenPy applies multiple multiline replacements from bottom to top', () async {
+      final dir = Directory('${root.path}/game/tl/chinese');
+      await dir.create(recursive: true);
+      final file = File('${dir.path}/multi.rpy');
+      await file.writeAsString(
+        'translate chinese strings:\\n'
+        '    old """First\\n'
+        'line"""\\n'
+        '    new """First\\n'
+        'line"""\\n'
+        '    old """Second\\n'
+        'line"""\\n'
+        '    new """Second\\n'
+        'line"""\\n',
+      );
+      final adapter = RenpyAdapter();
+      final entries = await adapter.extract(root.path);
+      expect(entries, hasLength(2));
+      await adapter.apply(root.path, [
+        entries[0].copyWith(target: '第一条\\n内容\\n增加一行'),
+        entries[1].copyWith(target: '第二条'),
+      ], createBackup: true);
+      final result = await file.readAsString();
+      expect(result, contains('new """第一条\\n内容\\n增加一行"""'));
+      expect(result, contains('new """第二条"""'));
+      expect(await adapter.extract(root.path), hasLength(2));
+    });
+
     test('UnityCrashHandler64 marker identifies a Unity game without claiming XUnity text exists', () async {
       await File('${root.path}/UnityCrashHandler64.exe').writeAsBytes([0, 1, 2, 3]);
       final adapter = XUnityAdapter();
