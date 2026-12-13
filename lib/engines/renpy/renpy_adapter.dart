@@ -33,9 +33,9 @@ class RenpyAdapter implements EngineAdapter {
       for (var i = 0; i < lines.length; i++) {
         // Translation pairs are only valid inside generated translate blocks.
         // Python blocks can contain triple-quoted strings that resemble pairs.
-        if (RegExp(r'^translate\\s+.+:').hasMatch(lines[i])) {
+        if (RegExp(r'^translate\s+.+:').hasMatch(lines[i])) {
           oldText = null;
-          inTranslationBlock = !RegExp(r'\\bpython:').hasMatch(lines[i]);
+          inTranslationBlock = !RegExp(r'\bpython:').hasMatch(lines[i]);
           continue;
         }
         if (!inTranslationBlock) continue;
