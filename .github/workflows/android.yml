@@ -1,0 +1,59 @@
+name: Android APK
+on:
+  push:
+    branches: [main, master]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - name: Generate Android host project
+        run: flutter create --platforms=android --org com.gametranslator --project-name game_translator_ai build_app
+      - name: Copy application source
+        run: |
+          cp pubspec.yaml build_app/pubspec.yaml
+          cp analysis_options.yaml build_app/analysis_options.yaml
+          rm -rf build_app/lib build_app/test
+          cp -R lib build_app/lib
+          cp -R test build_app/test
+      - name: Add network permission
+        run: |
+          python3 - <<'PYCODE'
+          from pathlib import Path
+          manifest = Path('build_app/android/app/src/main/AndroidManifest.xml')
+          text = manifest.read_text()
+          marker = '<manifest xmlns:android="http://schemas.android.com/apk/res/android">'
+          text = text.replace(marker, marker + '\n    <uses-permission android:name="android.permission.INTERNET"/>', 1)
+          text = text.replace('android:label="game_translator_ai"', 'android:label="GameTranslator AI"')
+          manifest.write_text(text)
+          gradle = Path('build_app/android/app/build.gradle.kts')
+          if gradle.exists():
+              gradle_text = gradle.read_text().replace('minSdk = flutter.minSdkVersion', 'minSdk = 24')
+              gradle.write_text(gradle_text)
+          PYCODE
+      - name: Resolve dependencies
+        working-directory: build_app
+        run: flutter pub get
+      - name: Analyze
+        working-directory: build_app
+        run: flutter analyze
+      - name: Test
+        working-directory: build_app
+        run: flutter test
+      - name: Build release APK
+        working-directory: build_app
+        run: flutter build apk --release
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: GameTranslator-AI-Android-APK
+          path: build_app/build/app/outputs/flutter-apk/app-release.apk
+          if-no-files-found: error
+          retention-days: 30
