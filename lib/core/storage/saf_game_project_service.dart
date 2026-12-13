@@ -233,10 +233,15 @@ class SafGameProjectService {
     if (path == 'project.godot' || path.endsWith('.ved')) return true;
     if (path.toLowerCase().endsWith('.ks') || path.toLowerCase().endsWith('.sks') || name.toLowerCase() == 'startup.tjs') return true;
     final lowerPath = path.toLowerCase();
+    // WOLF native data is binary: preserve candidate files in the private
+    // workspace for format inspection, but never treat them as plain text.
+    final inWolfBasicData = lowerPath.startsWith('data/basicdata/') ||
+        lowerPath.startsWith('basicdata/') || lowerPath.contains('/basicdata/');
+    final inWolfMapData = lowerPath.startsWith('data/mapdata/') ||
+        lowerPath.startsWith('mapdata/') || lowerPath.contains('/mapdata/');
+    if (inWolfBasicData && (lowerPath.endsWith('.dat') || lowerPath.endsWith('.project'))) return true;
+    if (inWolfMapData && lowerPath.endsWith('.mps')) return true;
     if ((lowerPath.startsWith('data/') || lowerPath.startsWith('basicdata/')) && lowerPath.endsWith('.txt')) return true;
-    if (lowerPath.contains('/basicdata/') || lowerPath.startsWith('basicdata/')) {
-      if (const {'game.dat', 'gamepro.dat', 'commonevent.dat'}.contains(name.toLowerCase())) return true;
-    }
     if ((path.endsWith('.csv') || path.endsWith('.po')) &&
         (path.contains('/translations/') || path.contains('/translation/') || path.contains('/locale/') ||
          path.contains('/locales/') || path.contains('/l10n/') ||
