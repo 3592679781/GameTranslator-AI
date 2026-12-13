@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:dio/dio.dart';
 import '../models/entry.dart';
 import 'llm_client.dart';
 import 'placeholder_guard.dart';
@@ -166,6 +167,16 @@ class TranslationService {
       } catch (error) {
         lastError = error;
         if (attempt == maxRetries) break;
+        // Invalid credentials and other client-side errors will not improve
+        // by retrying. Retry only transient network/server/rate-limit errors.
+        if (error is DioException) {
+          final status = error.response?.statusCode;
+          final retryable = status == null ||
+              status == 408 ||
+              status == 429 ||
+              status >= 500;
+          if (!retryable) break;
+        }
         await Future<void>.delayed(Duration(milliseconds: 500 * (1 << attempt)));
       }
     }
