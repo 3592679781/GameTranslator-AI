@@ -175,6 +175,39 @@ void main() {
       expect(await File('${file.path}.game-translator.bak').exists(), isTrue);
     });
 
+    test('RPG Maker validates every file before writing any file', () async {
+      final data = Directory('${root.path}/data');
+      await data.create();
+      final valid = File('${data.path}/Map001.json');
+      final stale = File('${data.path}/Map002.json');
+      await valid.writeAsString(jsonEncode({
+        'events': [null, {'pages': [{'list': [
+          {'code': 401, 'parameters': ['Map one original']},
+        ]}]}],
+      }));
+      await stale.writeAsString(jsonEncode({
+        'events': [null, {'pages': [{'list': [
+          {'code': 401, 'parameters': ['Map two original']},
+        ]}]}],
+      }));
+      final adapter = RpgMakerAdapter();
+      final entries = await adapter.extract(root.path);
+      final first = entries.singleWhere((entry) => entry.source == 'Map one original');
+      final second = entries.singleWhere((entry) => entry.source == 'Map two original');
+      await stale.writeAsString((await stale.readAsString()).replaceFirst('Map two original', 'Edited elsewhere'));
+      final validBefore = await valid.readAsString();
+      await expectLater(
+        adapter.apply(root.path, [
+          first.copyWith(target: '地图一'),
+          second.copyWith(target: '地图二'),
+        ], createBackup: true),
+        throwsA(isA<FormatException>()),
+      );
+      expect(await valid.readAsString(), validBefore);
+      expect(await File('${valid.path}.game-translator.bak').exists(), isFalse);
+      expect(await File('${valid.path}.game-translator.tmp').exists(), isFalse);
+    });
+
     test('RPG Maker MZ extracts and writes Show Text speaker name', () async {
       final data = Directory('${root.path}/data');
       await data.create();
