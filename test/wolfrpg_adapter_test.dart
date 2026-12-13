@@ -4,6 +4,69 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:game_translator_ai/engines/wolfrpg/wolf_rpg_adapter.dart';
 
+
+void _u1(List<int> out, int value) => out.add(value & 0xff);
+
+void _u4(List<int> out, int value) {
+  out
+    ..add(value & 0xff)
+    ..add((value >> 8) & 0xff)
+    ..add((value >> 16) & 0xff)
+    ..add((value >> 24) & 0xff);
+}
+
+void _tstr(List<int> out, String value) {
+  final bytes = utf8.encode(value);
+  _u4(out, bytes.length + 1);
+  out
+    ..addAll(bytes)
+    ..add(0);
+}
+
+List<int> _commonEventFixture(List<String> messages) {
+  final out = <int>[];
+  out.addAll(const [0, 0x57, 0, 0, 0x4f, 0x4c, 0, 0x46, 0x43, 0, 3]);
+  _u4(out, 1);
+  _u1(out, 0x8e);
+  _u4(out, 7);
+  _u1(out, 0);
+  _u4(out, 0);
+  _u4(out, 0);
+  _u1(out, 0);
+  _u1(out, 0);
+  _tstr(out, 'Opening');
+  _u4(out, messages.length);
+  for (final message in messages) {
+    _u1(out, 1);
+    _u4(out, 101);
+    _u1(out, 0);
+    _u1(out, 1);
+    _tstr(out, message);
+    _u1(out, 0);
+  }
+  out.addAll(const [1, 0, 0, 0, 0]);
+  _tstr(out, 'memo');
+  _u1(out, 0x8f);
+  _u4(out, 0);
+  _u4(out, 0);
+  _u4(out, 0);
+  _u4(out, 0);
+  _u4(out, 0);
+  _u1(out, 0x90);
+  _u4(out, 0);
+  for (var i = 0; i < 100; i++) {
+    _tstr(out, '');
+  }
+  _u1(out, 0x91);
+  out.addAll(const [1, 0, 0, 0, 0]);
+  _u1(out, 0x92);
+  _tstr(out, '');
+  _u4(out, 0);
+  _u1(out, 0x92);
+  _u1(out, 0x8f);
+  return out;
+}
+
 void main() {
   group('WOLF RPG loose text adapter', () {
     late Directory root;
@@ -50,6 +113,53 @@ void main() {
       expect(entries.map((entry) => entry.source), ['第一句', '第二句']);
       expect(entries.first.locator, 'line:1');
       expect(entries.first.file, 'Data/Story.txt');
+    });
+
+    test('extracts legacy CommonEvent message strings into translation entries', () async {
+      final commonEvent = File('${basic.path}/CommonEvent.dat');
+      await commonEvent.writeAsBytes(_commonEventFixture(['Hello', 'World']));
+      final adapter = WolfRpgAdapter();
+
+      final entries = await adapter.extract(root.path);
+      final eventEntries = entries.where((entry) => entry.file.endsWith('CommonEvent.dat')).toList();
+      expect(eventEntries.map((entry) => entry.source), ['Hello', 'World']);
+      expect(eventEntries.map((entry) => entry.locator), [
+        'event:7/command:0/string:0',
+        'event:7/command:1/string:0',
+      ]);
+    });
+
+    test('writes CommonEvent strings with backup, length updates and re-parse verification', () async {
+      final commonEvent = File('${basic.path}/CommonEvent.dat');
+      final original = _commonEventFixture(['Hello', 'World']);
+      await commonEvent.writeAsBytes(original);
+      final adapter = WolfRpgAdapter();
+      final entries = await adapter.extract(root.path);
+      final eventEntries = entries.where((entry) => entry.file.endsWith('CommonEvent.dat')).toList();
+
+      await adapter.apply(root.path, [
+        eventEntries[0].copyWith(target: '你好，世界！'),
+        eventEntries[1].copyWith(target: '短'),
+      ], createBackup: true);
+
+      final reparsed = await adapter.extract(root.path);
+      final translated = reparsed.where((entry) => entry.file.endsWith('CommonEvent.dat'));
+      expect(translated.map((entry) => entry.source), ['你好，世界！', '短']);
+      expect(await File('${commonEvent.path}.game-translator.bak').readAsBytes(), original);
+    });
+
+    test('refuses stale CommonEvent source text', () async {
+      final commonEvent = File('${basic.path}/CommonEvent.dat');
+      await commonEvent.writeAsBytes(_commonEventFixture(['Original']));
+      final adapter = WolfRpgAdapter();
+      final entry = (await adapter.extract(root.path)).single;
+      await commonEvent.writeAsBytes(_commonEventFixture(['Changed']));
+
+      await expectLater(
+        adapter.apply(root.path, [entry.copyWith(target: '译文')], createBackup: true),
+        throwsA(isA<FormatException>()),
+      );
+      expect((await adapter.extract(root.path)).single.source, 'Changed');
     });
 
     test('writes translated lines with backup and preserves CRLF', () async {
