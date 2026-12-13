@@ -8,7 +8,7 @@ import 'package:path_provider/path_provider.dart';
 /// independent of generated code; schema changes are versioned in this class.
 class AppDatabase extends GeneratedDatabase {
   AppDatabase() : super(_openConnection());
-  @override int get schemaVersion => 2;
+  @override int get schemaVersion => 3;
   @override Iterable<TableInfo<Table, dynamic>> get allTables => const [];
   @override List<DatabaseSchemaEntity> get allSchemaEntities => const [];
 
@@ -17,7 +17,7 @@ class AppDatabase extends GeneratedDatabase {
     onCreate: (m) async {
       await customStatement('''CREATE TABLE projects(id TEXT PRIMARY KEY, name TEXT NOT NULL, engine TEXT NOT NULL, directory_uri TEXT NOT NULL, created_at INTEGER NOT NULL)''');
       await customStatement('''CREATE TABLE entries(id TEXT PRIMARY KEY, project_id TEXT NOT NULL, file TEXT NOT NULL, locator TEXT NOT NULL, speaker TEXT, source TEXT NOT NULL, target TEXT, context TEXT, status TEXT NOT NULL, source_hash TEXT NOT NULL)''');
-      await customStatement('''CREATE TABLE glossary(id INTEGER PRIMARY KEY AUTOINCREMENT, project_id TEXT, source TEXT NOT NULL, target TEXT NOT NULL, note TEXT)''');
+      await customStatement('''CREATE TABLE glossary(id INTEGER PRIMARY KEY AUTOINCREMENT, project_id TEXT, source TEXT NOT NULL, target TEXT NOT NULL, note TEXT, category TEXT NOT NULL DEFAULT '自定义')''');
       await customStatement('''CREATE TABLE cache(source_hash TEXT PRIMARY KEY, target TEXT NOT NULL, model TEXT NOT NULL, updated_at INTEGER NOT NULL)''');
       await customStatement('''CREATE TABLE settings(key TEXT PRIMARY KEY, value TEXT NOT NULL)''');
       await customStatement('''CREATE TABLE task_logs(id INTEGER PRIMARY KEY AUTOINCREMENT, task_id TEXT NOT NULL, project_id TEXT NOT NULL, project_name TEXT NOT NULL, event TEXT NOT NULL, message TEXT NOT NULL, completed INTEGER, total INTEGER, created_at INTEGER NOT NULL)''');
@@ -27,6 +27,9 @@ class AppDatabase extends GeneratedDatabase {
       if (from < 2) {
       await customStatement('''CREATE TABLE task_logs(id INTEGER PRIMARY KEY AUTOINCREMENT, task_id TEXT NOT NULL, project_id TEXT NOT NULL, project_name TEXT NOT NULL, event TEXT NOT NULL, message TEXT NOT NULL, completed INTEGER, total INTEGER, created_at INTEGER NOT NULL)''');
       await customStatement('''CREATE INDEX task_logs_project_id_id ON task_logs(project_id, id DESC)''');
+      }
+      if (from < 3) {
+        await customStatement("ALTER TABLE glossary ADD COLUMN category TEXT NOT NULL DEFAULT '自定义'");
       }
     },
   );

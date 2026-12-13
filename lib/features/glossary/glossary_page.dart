@@ -24,7 +24,9 @@ class _GlossaryPageState extends ConsumerState<GlossaryPage> {
 
   Future<void> _load() async {
     try {
-      final result = await ref.read(glossaryRepositoryProvider).load();
+      final repository = ref.read(glossaryRepositoryProvider);
+      await repository.ensureBuiltInTerms();
+      final result = await repository.load();
       if (mounted) setState(() { terms = result; loading = false; error = null; });
     } catch (e) {
       if (mounted) setState(() { loading = false; error = '读取术语表失败：$e'; });
@@ -35,6 +37,7 @@ class _GlossaryPageState extends ConsumerState<GlossaryPage> {
     final source = TextEditingController(text: term?.source ?? '');
     final target = TextEditingController(text: term?.target ?? '');
     final note = TextEditingController(text: term?.note ?? '');
+    final category = TextEditingController(text: term?.category ?? '自定义');
     final approved = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
@@ -45,6 +48,8 @@ class _GlossaryPageState extends ConsumerState<GlossaryPage> {
           TextField(controller: target, decoration: const InputDecoration(labelText: '固定译法')),
           const SizedBox(height: 10),
           TextField(controller: note, decoration: const InputDecoration(labelText: '备注（可选）')),
+          const SizedBox(height: 10),
+          TextField(controller: category, decoration: const InputDecoration(labelText: '分类')),
         ])),
         actions: [
           TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('取消')),
@@ -57,7 +62,7 @@ class _GlossaryPageState extends ConsumerState<GlossaryPage> {
         if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('原文和固定译法不能为空')));
       } else {
         await ref.read(glossaryRepositoryProvider).save(
-          id: term?.id, source: source.text, target: target.text, note: note.text,
+          id: term?.id, source: source.text, target: target.text, note: note.text, category: category.text.trim().isEmpty ? '自定义' : category.text.trim(),
         );
         await _load();
       }
@@ -65,6 +70,7 @@ class _GlossaryPageState extends ConsumerState<GlossaryPage> {
     source.dispose();
     target.dispose();
     note.dispose();
+    category.dispose();
   }
 
   Future<void> _export(bool csv) async {
@@ -197,6 +203,7 @@ class _GlossaryPageState extends ConsumerState<GlossaryPage> {
         )),
       ...terms.map((term) => Card(child: ListTile(
         title: Text(term.source, style: const TextStyle(fontWeight: FontWeight.w700)),
+        leading: Chip(label: Text(term.category, style: const TextStyle(fontSize: 10))),
         subtitle: Text(term.target + (term.note?.isNotEmpty == true ? '\n' + term.note! : '')),
         isThreeLine: term.note?.isNotEmpty == true,
         trailing: Wrap(spacing: 0, children: [

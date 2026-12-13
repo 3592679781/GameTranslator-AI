@@ -3,39 +3,140 @@ import 'package:drift/drift.dart';
 import 'app_database.dart';
 
 class GlossaryTerm {
-  const GlossaryTerm({required this.id, required this.source, required this.target, this.note});
+  const GlossaryTerm({required this.id, required this.source, required this.target, this.note, this.category = '自定义'});
   final int id;
   final String source;
   final String target;
   final String? note;
+  final String category;
 }
 
 class GlossaryRepository {
   GlossaryRepository(this.database);
   final AppDatabase database;
+  static const _builtInTerms = <({String source, String target, String category})>[
+    (source: "Save", target: "存档", category: "通用游戏"),
+    (source: "Load", target: "读取存档", category: "通用游戏"),
+    (source: "New Game", target: "开始游戏", category: "通用游戏"),
+    (source: "Continue", target: "继续游戏", category: "通用游戏"),
+    (source: "Settings", target: "设置", category: "通用游戏"),
+    (source: "Inventory", target: "物品栏", category: "通用游戏"),
+    (source: "Equipment", target: "装备", category: "通用游戏"),
+    (source: "Quest", target: "任务", category: "通用游戏"),
+    (source: "Achievement", target: "成就", category: "通用游戏"),
+    (source: "Skill Tree", target: "技能树", category: "通用游戏"),
+    (source: "Level Up", target: "升级", category: "通用游戏"),
+    (source: "Experience Points", target: "经验值", category: "通用游戏"),
+    (source: "Hit Points", target: "生命值", category: "通用游戏"),
+    (source: "Mana Points", target: "魔法值", category: "通用游戏"),
+    (source: "Stamina", target: "耐力", category: "通用游戏"),
+    (source: "Cooldown", target: "冷却时间", category: "通用游戏"),
+    (source: "Critical Hit", target: "暴击", category: "通用游戏"),
+    (source: "Buff", target: "增益效果", category: "通用游戏"),
+    (source: "Debuff", target: "减益效果", category: "通用游戏"),
+    (source: "Drop Rate", target: "掉落率", category: "通用游戏"),
+    (source: "Crafting", target: "制作", category: "通用游戏"),
+    (source: "Dialogue", target: "对话", category: "视觉小说"),
+    (source: "Choice", target: "选项分支", category: "视觉小说"),
+    (source: "Affection", target: "好感度", category: "视觉小说"),
+    (source: "Affection Level", target: "好感等级", category: "视觉小说"),
+    (source: "Route", target: "角色路线", category: "视觉小说"),
+    (source: "Bad Ending", target: "坏结局", category: "视觉小说"),
+    (source: "Good Ending", target: "好结局", category: "视觉小说"),
+    (source: "True Ending", target: "真结局", category: "视觉小说"),
+    (source: "CG Gallery", target: "CG鉴赏", category: "视觉小说"),
+    (source: "Event", target: "事件", category: "RPG Maker"),
+    (source: "Common Event", target: "公共事件", category: "RPG Maker"),
+    (source: "Switch", target: "开关", category: "RPG Maker"),
+    (source: "Variable", target: "变量", category: "RPG Maker"),
+    (source: "Self Switch", target: "独立开关", category: "RPG Maker"),
+    (source: "Map", target: "地图", category: "RPG Maker"),
+    (source: "Event Command", target: "事件指令", category: "RPG Maker"),
+    (source: "Plugin", target: "插件", category: "RPG Maker"),
+    (source: "Placeholder", target: "占位符", category: "引擎技术"),
+    (source: "Fallback Font", target: "备用字体", category: "引擎技术"),
+    (source: "H-Scene", target: "成人场景", category: "18+成人游戏"),
+    (source: "Sex Scene", target: "性爱场景", category: "18+成人游戏"),
+    (source: "Nude", target: "裸体", category: "18+成人游戏"),
+    (source: "Nudity", target: "裸露", category: "18+成人游戏"),
+    (source: "Breasts", target: "乳房", category: "18+成人游戏"),
+    (source: "Nipples", target: "乳头", category: "18+成人游戏"),
+    (source: "Penis", target: "阴茎", category: "18+成人游戏"),
+    (source: "Vagina", target: "阴道", category: "18+成人游戏"),
+    (source: "Clitoris", target: "阴蒂", category: "18+成人游戏"),
+    (source: "Erection", target: "勃起", category: "18+成人游戏"),
+    (source: "Ejaculation", target: "射精", category: "18+成人游戏"),
+    (source: "Orgasm", target: "性高潮", category: "18+成人游戏"),
+    (source: "Masturbation", target: "自慰", category: "18+成人游戏"),
+    (source: "Intercourse", target: "性交", category: "18+成人游戏"),
+    (source: "Oral Sex", target: "口交", category: "18+成人游戏"),
+    (source: "Anal Sex", target: "肛交", category: "18+成人游戏"),
+    (source: "Condom", target: "避孕套", category: "18+成人游戏"),
+    (source: "Pregnancy", target: "怀孕", category: "18+成人游戏"),
+    (source: "Impregnation", target: "受孕", category: "18+成人游戏"),
+    (source: "Virginity", target: "处女/童贞", category: "18+成人游戏"),
+    (source: "Foreplay", target: "前戏", category: "18+成人游戏"),
+    (source: "Lubricant", target: "润滑剂", category: "18+成人游戏"),
+    (source: "Bondage", target: "束缚", category: "18+成人游戏"),
+    (source: "Restraint", target: "拘束", category: "18+成人游戏"),
+    (source: "Submission", target: "服从/臣服", category: "18+成人游戏"),
+    (source: "Dominance", target: "支配", category: "18+成人游戏"),
+    (source: "Consent", target: "知情同意", category: "18+成人游戏"),
+    (source: "Non-consensual", target: "非自愿", category: "18+成人游戏"),
+    (source: "Rape", target: "强奸", category: "18+成人游戏"),
+    (source: "Prostitution", target: "卖淫", category: "18+成人游戏"),
+    (source: "Brothel", target: "妓院", category: "18+成人游戏"),
+    (source: "Striptease", target: "脱衣舞", category: "18+成人游戏"),
+    (source: "Lewd", target: "淫靡/色情", category: "18+成人游戏"),
+    (source: "Arousal", target: "性兴奋", category: "18+成人游戏"),
+    (source: "Wetness", target: "湿润", category: "18+成人游戏"),
+    (source: "Climax", target: "高潮", category: "18+成人游戏"),
+    (source: "Cum", target: "精液/射出", category: "18+成人游戏"),
+    (source: "Semen", target: "精液", category: "18+成人游戏"),
+    (source: "Handjob", target: "手交", category: "18+成人游戏"),
+    (source: "Blowjob", target: "口交", category: "18+成人游戏"),
+  ];
+
+  Future<void> ensureBuiltInTerms() async {
+    await database.transaction(() async {
+      for (final term in _builtInTerms) {
+        final found = await database.customSelect(
+          'SELECT id FROM glossary WHERE project_id IS NULL AND source = ? LIMIT 1',
+          variables: [Variable.withString(term.source)],
+        ).getSingleOrNull();
+        if (found == null) {
+          await database.customStatement(
+            'INSERT INTO glossary(project_id, source, target, note, category) VALUES(NULL, ?, ?, NULL, ?)',
+            [term.source, term.target, term.category],
+          );
+        }
+      }
+    });
+  }
 
   Future<List<GlossaryTerm>> load() async {
     final rows = await database.customSelect(
-      'SELECT id, source, target, note FROM glossary ORDER BY source COLLATE NOCASE',
+      'SELECT id, source, target, note, category FROM glossary ORDER BY category COLLATE NOCASE, source COLLATE NOCASE',
     ).get();
     return rows.map((row) => GlossaryTerm(
       id: row.read<int>('id'),
       source: row.read<String>('source'),
       target: row.read<String>('target'),
       note: row.readNullable<String>('note'),
+      category: row.read<String>('category'),
     )).toList();
   }
 
-  Future<void> save({int? id, required String source, required String target, String? note}) async {
+  Future<void> save({int? id, required String source, required String target, String? note, String category = '自定义'}) async {
     if (id == null) {
       await database.customStatement(
-        'INSERT INTO glossary(project_id, source, target, note) VALUES(NULL, ?, ?, ?)',
-        [source.trim(), target.trim(), note?.trim()],
+        'INSERT INTO glossary(project_id, source, target, note, category) VALUES(NULL, ?, ?, ?, ?)',
+        [source.trim(), target.trim(), note?.trim(), category],
       );
     } else {
       await database.customStatement(
-        'UPDATE glossary SET source = ?, target = ?, note = ? WHERE id = ?',
-        [source.trim(), target.trim(), note?.trim(), id],
+        'UPDATE glossary SET source = ?, target = ?, note = ?, category = ? WHERE id = ?',
+        [source.trim(), target.trim(), note?.trim(), category, id],
       );
     }
   }
@@ -50,13 +151,14 @@ class GlossaryRepository {
       'source': term.source,
       'target': term.target,
       'note': term.note,
+      'category': term.category,
     }).toList());
   }
 
   Future<String> exportCsv() async {
     final terms = await load();
     final rows = <List<String>>[
-      ['source', 'target', 'note'],
+      ['source', 'target', 'note', 'category'],
       ...terms.map((term) => [term.source, term.target, term.note ?? '']),
     ];
     return rows.map((row) => row.map(_csvCell).join(',')).join('\r\n');
@@ -65,7 +167,7 @@ class GlossaryRepository {
   Future<int> importJson(String content) async {
     final decoded = jsonDecode(content);
     if (decoded is! List) throw const FormatException('JSON 必须是术语数组');
-    final terms = <({String source, String target, String? note})>[];
+    final terms = <({String source, String target, String? note, String category})>[];
     for (final item in decoded) {
       if (item is! Map) throw const FormatException('JSON 术语项必须是对象');
       final source = item['source']?.toString().trim() ?? '';
@@ -74,7 +176,7 @@ class GlossaryRepository {
       if (source.isEmpty || target.isEmpty) {
         throw const FormatException('每条术语都必须包含 source 和 target');
       }
-      terms.add((source: source, target: target, note: note));
+      terms.add((source: source, target: target, note: note, category: item['category']?.toString() ?? '自定义'));
     }
     return _merge(terms);
   }
@@ -86,24 +188,26 @@ class GlossaryRepository {
     final sourceIndex = header.indexOf('source');
     final targetIndex = header.indexOf('target');
     final noteIndex = header.indexOf('note');
+    final categoryIndex = header.indexOf('category');
     if (sourceIndex < 0 || targetIndex < 0) {
       throw const FormatException('CSV 第一行必须包含 source,target，可选 note');
     }
-    final terms = <({String source, String target, String? note})>[];
+    final terms = <({String source, String target, String? note, String category})>[];
     for (final row in rows.skip(1)) {
       if (row.every((value) => value.trim().isEmpty)) continue;
       final source = sourceIndex < row.length ? row[sourceIndex].trim() : '';
       final target = targetIndex < row.length ? row[targetIndex].trim() : '';
       final note = noteIndex >= 0 && noteIndex < row.length ? row[noteIndex] : null;
+      final category = categoryIndex >= 0 && categoryIndex < row.length ? row[categoryIndex] : '自定义';
       if (source.isEmpty || target.isEmpty) {
         throw const FormatException('CSV 中存在空原文或空译文');
       }
-      terms.add((source: source, target: target, note: note));
+      terms.add((source: source, target: target, note: note, category: category));
     }
     return _merge(terms);
   }
 
-  Future<int> _merge(List<({String source, String target, String? note})> terms) async {
+  Future<int> _merge(List<({String source, String target, String? note, String category})> terms) async {
     var inserted = 0;
     await database.transaction(() async {
       for (final term in terms) {
@@ -113,14 +217,14 @@ class GlossaryRepository {
         ).getSingleOrNull();
         if (existing == null) {
           await database.customStatement(
-            'INSERT INTO glossary(project_id, source, target, note) VALUES(NULL, ?, ?, ?)',
-            [term.source, term.target, term.note],
+            'INSERT INTO glossary(project_id, source, target, note, category) VALUES(NULL, ?, ?, ?, ?)',
+            [term.source, term.target, term.note, term.category],
           );
           inserted++;
         } else {
           await database.customStatement(
-            'UPDATE glossary SET target = ?, note = ? WHERE id = ?',
-            [term.target, term.note, existing.read<int>('id')],
+            'UPDATE glossary SET target = ?, note = ?, category = ? WHERE id = ?',
+            [term.target, term.note, term.category, existing.read<int>('id')],
           );
         }
       }
