@@ -22,6 +22,24 @@ void main() {
       if (await root.exists()) await root.delete(recursive: true);
     });
 
+
+    test('detects packed WOLF archive marker and refuses unsafe extraction', () async {
+      final marker = File('${root.path}/.game-translator/wolf-archives.txt');
+      await marker.parent.create(recursive: true);
+      await marker.writeAsString('Data.wolf\\n');
+      final adapter = WolfRpgAdapter();
+
+      expect(await adapter.detect(root.path), isTrue);
+      await expectLater(
+        adapter.extract(root.path),
+        throwsA(isA<FormatException>().having(
+          (error) => error.message,
+          'message',
+          contains('.wolf'),
+        )),
+      );
+    });
+
     test('detects WOLF RPG from BasicData marker and extracts UTF-8 loose text', () async {
       final script = File('${data.path}/Story.txt');
       await script.writeAsString('第一句\r\n# developer note\r\n第二句\r\n');
