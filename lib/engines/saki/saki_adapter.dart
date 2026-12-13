@@ -60,7 +60,7 @@ class SakiEngineAdapter implements EngineAdapter {
           String sourceLanguage = defaultLanguage;
           String sourceText = raw;
           if (segments.isNotEmpty) {
-            final selected = segments.where((s) => s.language == defaultLanguage).firstOrNull ?? segments.first;
+            final selected = _firstSegment(segments, defaultLanguage) ?? segments.first;
             sourceLanguage = selected.language;
             sourceText = selected.text;
           }
@@ -109,7 +109,7 @@ class SakiEngineAdapter implements EngineAdapter {
   }
 
   List<_SakiSegment> _languageSegments(String value) {
-    final regex = RegExp(r'/\s*(zhs|zhc|en|jp)\s+((?:\\.|[^/])*)/');
+    final regex = RegExp(r'/\s*(zhs|zhc|en|jp)\s+((?:\\.|[^/])+?)/');
     return regex.allMatches(value).map((m) => _SakiSegment(
       language: m.group(1)!,
       text: m.group(2)!,
@@ -118,6 +118,13 @@ class SakiEngineAdapter implements EngineAdapter {
       textEnd: m.start + m.group(0)!.indexOf(m.group(2)!) + m.group(2)!.length,
       end: m.end,
     )).toList();
+  }
+
+  _SakiSegment? _firstSegment(List<_SakiSegment> segments, String language) {
+    for (final segment in segments) {
+      if (segment.language == language) return segment;
+    }
+    return null;
   }
 
   String _targetTag(String? language, String fallback) {
@@ -135,7 +142,7 @@ class SakiEngineAdapter implements EngineAdapter {
       if (targetTag == sourceLanguage) return translated;
       return '$raw /$targetTag $translated/';
     }
-    final target = segments.where((s) => s.language == targetTag).firstOrNull;
+    final target = _firstSegment(segments, targetTag);
     if (target == null) return '$raw /$targetTag $translated/';
     return raw.substring(0, target.textStart) + translated + raw.substring(target.textEnd);
   }
