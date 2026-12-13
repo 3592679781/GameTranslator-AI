@@ -249,6 +249,11 @@ abstract class _PoCsvAdapter implements EngineAdapter {
         if (line.startsWith('msgstr ') && msgid) {
           final indent = lines[i].substring(0, lines[i].length - line.length);
           lines[i] = '$indentmsgstr ${jsonEncode(entry.target)}';
+          var continuation = i + 1;
+          while (continuation < end && lines[continuation].trimLeft().startsWith('"')) {
+            lines.removeAt(continuation);
+            end--;
+          }
           replaced = true;
           break;
         }
@@ -296,7 +301,7 @@ abstract class _PoCsvAdapter implements EngineAdapter {
         }
       } else if (char == '"' && cell.isEmpty) {
         quoted = true;
-      } else if (char == ',' || char == ';' || char == '\t') {
+      } else if (char == delimiter) {
         row.add(cell.toString());
         cell.clear();
       } else if (char == '\n' || char == '\r') {
