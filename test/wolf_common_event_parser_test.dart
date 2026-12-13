@@ -20,7 +20,7 @@ void _tstr(List<int> out, String value) {
   out.add(0);
 }
 
-Uint8List _fixture({bool includeText = true, bool includeRoute = false}) {
+Uint8List _fixture({bool includeText = true, bool includeRoute = false, bool includeRouteStep = false}) {
   final out = <int>[];
   out.addAll(const [0, 0x57, 0, 0, 0x4f, 0x4c, 0, 0x46, 0x43, 0, 3]);
   _u4(out, 1); // one common event
@@ -42,7 +42,15 @@ Uint8List _fixture({bool includeText = true, bool includeRoute = false}) {
     _u1(out, includeRoute ? 1 : 0); // movement route present
     if (includeRoute) {
       out.addAll(const [0, 0, 0, 0, 0, 0]); // route header flags
-      _u4(out, 0); // no route steps
+      _u4(out, includeRouteStep ? 1 : 0); // route step count
+      if (includeRouteStep) {
+        _u1(out, 0x15); // jump route opcode
+        _u1(out, 2); // two u4 args
+        _u4(out, 1);
+        _u4(out, -1);
+        _u1(out, 1); // one u1 arg
+        _u1(out, 0);
+      }
     }
   }
   out.addAll(const [1, 0, 0, 0, 0]);
@@ -103,6 +111,11 @@ void main() {
     test('parses a bounded empty movement route', () {
       final parsed = parser.parse(_fixture(includeRoute: true));
       expect(parsed.texts, hasLength(1));
+      expect(parsed.texts.single.source, 'Hello WOLF');
+    });
+
+    test('parses parameterized movement-route steps', () {
+      final parsed = parser.parse(_fixture(includeRoute: true, includeRouteStep: true));
       expect(parsed.texts.single.source, 'Hello WOLF');
     });
 
