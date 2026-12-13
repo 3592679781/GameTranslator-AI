@@ -112,5 +112,26 @@ void main() {
       final exported = await File(dir.path + '/_GameTranslator-Export.txt').readAsString();
       expect(exported, contains(r'Key\=Part=译文\=部分'));
     });
+
+    test('RenPy parses and writes multiline triple-quoted strings', () async {
+      final dir = Directory(root.path + '/game/tl/chinese');
+      await dir.create(recursive: true);
+      final file = File(dir.path + '/multiline.rpy');
+      await file.writeAsString(
+        'translate chinese strings:\n'
+        '    old """A long\n'
+        'notice"""\n'
+        '    new """A long\n'
+        'notice""" # preserve comment\n',
+      );
+      final adapter = RenpyAdapter();
+      final entries = await adapter.extract(root.path);
+      expect(entries.single.source, 'A long\nnotice');
+      await adapter.apply(root.path, [
+        entries.single.copyWith(target: '一段\n公告')
+      ], createBackup: true);
+      final result = await file.readAsString();
+      expect(result, contains('new """一段\n公告""" # preserve comment'));
+    });
   });
 }
