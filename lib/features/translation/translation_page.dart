@@ -1,0 +1,108 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../core/storage/storage_providers.dart';
+import '../../core/translation/llm_client.dart';
+import '../../core/translation/translation_service.dart';
+import '../projects/project_session.dart';
+import '../projects/project_providers.dart';
+
+class TranslationPage extends ConsumerStatefulWidget {
+  const TranslationPage({super.key});
+  @override ConsumerState<TranslationPage> createState() => _TranslationPageState();
+}
+
+class _TranslationPageState extends ConsumerState<TranslationPage> {
+  final sourceLanguage = TextEditingController(text: 'English');
+  final targetLanguage = TextEditingController(text: '简体中文');
+  bool running = false;
+  bool writingBack = false;
+  int completed = 0;
+  int total = 0;
+  String? message;
+  bool? messageOk;
+
+  @override void dispose() { sourceLanguage.dispose(); targetLanguage.dispose(); super.dispose(); }
+
+  Future<void> _start() async {
+    final session = ref.read(projectSessionProvider);
+    final project = session.project;
+    if (project == null || session.entries.isEmpty) {
+      setState(() { message = '请先在「项目」页面导入游戏并提取文本'; messageOk = false; });
+      return;
+    }
+    setState(() { running = true; completed = session.entries.where((e) => e.target?.isNotEmpty == true).length; total = session.entries.length; message = '正在准备翻译…'; messageOk = null; });
+    try {
+      final settings = await ref.read(settingsRepositoryProvider).load();
+      if (settings.apiKeys.isEmpty) throw StateError('请先在「设置」页面配置 API Key');
+      final repository = ref.read(entryRepositoryProvider);
+      final projectId = repository.projectIdFor(project.rootUri);
+      final service = TranslationService(LlmClient(settings.toLlmConfig()));
+      final result = await service.translate(
+        entries: session.entries,
+        sourceLanguage: sourceLanguage.text.trim().isEmpty ? 'auto' : sourceLanguage.text.trim(),
+        targetLanguage: targetLanguage.text.trim().isEmpty ? '简体中文' : targetLanguage.text.trim(),
+        onProgress: (done, count) { if (mounted) setState(() { completed = done; total = count; }); },
+        onBatchCompleted: (updated) async {
+          ref.read(projectSessionProvider.notifier).updateEntries(updated);
+          await repository.saveEntries(projectId, updated);
+        },
+      );
+      ref.read(projectSessionProvider.notifier).updateEntries(result);
+      if (mounted) setState(() { message = '翻译完成：${result.where((e) => e.target?.isNotEmpty == true).length} / ${result.length} 条'; messageOk = true; });
+    } catch (error) {
+      if (mounted) setState(() { message = '翻译中断：$error。已完成批次已保存，可再次开始续翻。'; messageOk = false; });
+    } finally { if (mounted) setState(() => running = false); }
+  }
+
+  Future<void> _writeBack() async {
+    final session = ref.read(projectSessionProvider);
+    final project = session.project;
+    if (project == null || session.entries.every((e) => e.target?.isNotEmpty != true)) return;
+    final approved = await showDialog<bool>(context: context, builder: (context) => AlertDialog(
+      title: const Text('写回游戏文件？'),
+      content: const Text('应用会先为所有将要修改的原文件创建备份，再写入译文。建议先关闭正在运行的游戏。'),
+      actions: [TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('取消')), FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('备份并写回'))],
+    ));
+    if (approved != true) return;
+    setState(() { writingBack = true; message = '正在备份并写回…'; messageOk = null; });
+    try {
+      await ref.read(safGameProjectServiceProvider).writeBack(project, session.entries);
+      if (mounted) setState(() { message = '写回完成。原文件备份已保存在游戏目录中。'; messageOk = true; });
+    } catch (error) {
+      if (mounted) setState(() { message = '写回失败：$error。请检查文件夹授权和备份文件。'; messageOk = false; });
+    } finally { if (mounted) setState(() => writingBack = false); }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final session = ref.watch(projectSessionProvider);
+    final entries = session.entries;
+    final translated = entries.where((e) => e.target?.isNotEmpty == true).length;
+    return ListView(padding: const EdgeInsets.all(20), children: [
+      Text('翻译任务', style: Theme.of(context).textTheme.headlineMedium?.copyWith(fontWeight: FontWeight.w800)),
+      const SizedBox(height: 6), const Text('三个引擎共用同一套 AI 翻译核心。'),
+      const SizedBox(height: 18),
+      Card(child: Padding(padding: const EdgeInsets.all(16), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(children: [const Icon(Icons.folder_open_outlined), const SizedBox(width: 8), Expanded(child: Text(session.project?.name ?? '尚未选择项目', style: const TextStyle(fontWeight: FontWeight.w700))) ]),
+        const SizedBox(height: 5), Text(session.project?.engineName ?? '先到「项目」页面选择游戏文件夹', style: Theme.of(context).textTheme.bodySmall),
+        const SizedBox(height: 14),
+        Row(children: [Expanded(child: TextField(controller: sourceLanguage, enabled: !running, decoration: const InputDecoration(labelText: '原文语言'))), const SizedBox(width: 10), Expanded(child: TextField(controller: targetLanguage, enabled: !running, decoration: const InputDecoration(labelText: '目标语言')))]),
+        const SizedBox(height: 14),
+        Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [const Text('翻译进度'), Text('$translated / ${entries.length} 条')]),
+        const SizedBox(height: 8), LinearProgressIndicator(value: running ? (total == 0 ? null : completed / total) : (entries.isEmpty ? 0 : translated / entries.length)),
+        const SizedBox(height: 14), SizedBox(width: double.infinity, child: FilledButton.icon(onPressed: running || writingBack ? null : _start, icon: Icon(running ? Icons.hourglass_top : Icons.play_arrow), label: Text(running ? '翻译进行中…' : translated > 0 ? '继续 / 翻译剩余条目' : '开始 AI 翻译'))),
+        if (translated > 0) ...[const SizedBox(height: 8), SizedBox(width: double.infinity, child: OutlinedButton.icon(onPressed: running || writingBack ? null : _writeBack, icon: Icon(writingBack ? Icons.hourglass_top : Icons.save_alt), label: Text(writingBack ? '正在写回…' : '备份并写回游戏文件')))],
+        if (message != null) Padding(padding: const EdgeInsets.only(top: 10), child: Text(message!, style: Theme.of(context).textTheme.bodySmall?.copyWith(color: messageOk == false ? Theme.of(context).colorScheme.error : messageOk == true ? Colors.green : Theme.of(context).colorScheme.onSurfaceVariant))),
+      ]))),
+      const SizedBox(height: 18),
+      Text('翻译预览', style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
+      const SizedBox(height: 8),
+      if (entries.isEmpty) const Card(child: ListTile(leading: Icon(Icons.text_snippet_outlined), title: Text('暂无待翻译文本'), subtitle: Text('导入项目并完成文本提取后，这里会显示原文和译文。')))
+      else ...entries.take(8).map((entry) => Card(child: Padding(padding: const EdgeInsets.all(12), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text(entry.speaker?.isNotEmpty == true ? entry.speaker! : entry.file.split('/').last, style: Theme.of(context).textTheme.labelSmall?.copyWith(color: Theme.of(context).colorScheme.primary)),
+        const SizedBox(height: 5), Text(entry.source),
+        const Divider(height: 16), Text(entry.target ?? '等待翻译…', style: TextStyle(color: entry.target == null ? Theme.of(context).colorScheme.onSurfaceVariant : null)),
+      ])))),
+    ]);
+  }
+}
