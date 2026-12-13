@@ -115,45 +115,65 @@ class RpgMakerAdapter implements EngineAdapter {
     for (final entry in entries.where((e) => e.target != null && e.target!.isNotEmpty)) {
       grouped.putIfAbsent(entry.file, () => []).add(entry);
     }
-    for (final group in grouped.entries) {
-      final file = File(p.join(directoryUri, group.key));
-      if (!await file.exists()) {
-        throw FileSystemException('RPG Maker JSON 文件不存在', file.path);
-      }
-      final original = await file.readAsString(encoding: utf8);
-      final data = jsonDecode(original);
-      final seenLocators = <String>{};
 
-      // Validate every locator against the exact source snapshot before mutation.
-      for (final entry in group.value) {
-        if (!seenLocators.add(entry.locator)) {
-          throw FormatException('RPG Maker 定位符重复，拒绝写回: ${entry.locator}');
+    // Preflight every affected file before touching any original file. This
+    // prevents a stale locator in a later map from leaving earlier maps
+    // already translated.
+    final prepared = <({File file, String original, String updated, File temp})>[];
+    try {
+      for (final group in grouped.entries) {
+        final file = File(p.join(directoryUri, group.key));
+        if (!await file.exists()) {
+          throw FileSystemException('RPG Maker JSON 文件不存在', file.path);
         }
-        final block = RegExp(r'#block=(\d+),(\d+)$').firstMatch(entry.locator);
-        final current = block == null
-            ? _resolvePath(data, entry.locator)
-            : _readBlockSource(data, entry.locator);
-        if (current is! String || current != entry.source) {
-          throw FormatException('RPG Maker 原文已变化，拒绝覆盖: ${entry.locator}');
-        }
-      }
+        final original = await file.readAsString(encoding: utf8);
+        final data = jsonDecode(original);
+        final seenLocators = <String>{};
 
-      for (final entry in group.value) {
-        _setAtLocator(data, entry.locator, entry.target!);
-      }
-      final updated = const JsonEncoder.withIndent('  ').convert(data);
-      jsonDecode(updated);
-      if (createBackup) {
-        final backup = File('${file.path}.game-translator.bak');
-        if (!await backup.exists()) await file.copy(backup.path);
-      }
-      final temp = File('${file.path}.game-translator.tmp');
-      try {
+        for (final entry in group.value) {
+          if (!seenLocators.add(entry.locator)) {
+            throw FormatException('RPG Maker 定位符重复，拒绝写回: ${entry.locator}');
+          }
+          final block = RegExp(r'#block=(\\d+),(\\d+)$').firstMatch(entry.locator);
+          final current = block == null
+              ? _resolvePath(data, entry.locator)
+              : _readBlockSource(data, entry.locator);
+          if (current is! String || current != entry.source) {
+            throw FormatException('RPG Maker 原文已变化，拒绝覆盖: ${entry.locator}');
+          }
+        }
+
+        for (final entry in group.value) {
+          _setAtLocator(data, entry.locator, entry.target!);
+        }
+        final updated = const JsonEncoder.withIndent('  ').convert(data);
+        jsonDecode(updated);
+        final temp = File('${file.path}.game-translator.tmp');
+        if (await temp.exists()) await temp.delete();
         await temp.writeAsString(updated, encoding: utf8, flush: true);
         jsonDecode(await temp.readAsString(encoding: utf8));
-        await temp.rename(file.path);
-      } finally {
-        if (await temp.exists()) await temp.delete();
+        prepared.add((file: file, original: original, updated: updated, temp: temp));
+      }
+
+      // Backups are created only after all files have passed validation and
+      // their temporary JSON files have been parsed successfully.
+      if (createBackup) {
+        for (final item in prepared) {
+          final backup = File('${item.file.path}.game-translator.bak');
+          if (!await backup.exists()) {
+            await backup.writeAsString(item.original, encoding: utf8, flush: true);
+          }
+        }
+      }
+
+      // Each individual file replacement is atomic on the Android/Linux
+      // filesystem. All predictable parse/locator failures happened above.
+      for (final item in prepared) {
+        await item.temp.rename(item.file.path);
+      }
+    } finally {
+      for (final item in prepared) {
+        if (await item.temp.exists()) await item.temp.delete();
       }
     }
   }
