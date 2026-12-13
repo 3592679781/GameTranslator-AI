@@ -257,6 +257,8 @@ class SafGameProjectService {
         lowerPath.startsWith('mapdata/') || lowerPath.contains('/mapdata/');
     if (inWolfBasicData && (lowerPath.endsWith('.dat') || lowerPath.endsWith('.project'))) return true;
     if (inWolfMapData && lowerPath.endsWith('.mps')) return true;
+    // Record packed archives without copying their potentially huge opaque bytes.
+    if (lowerPath.endsWith('.wolf')) return true;
     if ((lowerPath.startsWith('data/') || lowerPath.startsWith('basicdata/')) && lowerPath.endsWith('.txt')) return true;
     if ((path.endsWith('.csv') || path.endsWith('.po')) &&
         (path.contains('/translations/') || path.contains('/translation/') || path.contains('/locale/') ||
