@@ -247,10 +247,10 @@ class SafGameProjectService {
 
   Future<List<TranslationEntry>> extract(GameProjectWorkspace project) => adapterFor(project).extract(project.localPath);
 
-  Future<void> writeBack(GameProjectWorkspace project, List<TranslationEntry> entries) async {
+  Future<void> writeBack(GameProjectWorkspace project, List<TranslationEntry> entries, {String? targetLanguage}) async {
     final changedFiles = entries.where((e) => e.target?.isNotEmpty == true).map((e) => e.file).toSet();
     if (changedFiles.isEmpty) return;
-    await adapterFor(project).apply(project.localPath, entries, createBackup: false);
+    await adapterFor(project).apply(project.localPath, entries, createBackup: false, targetLanguage: targetLanguage);
 
     final pending = <({String parentUri, String fileName, String mime, Uint8List bytes, Uint8List original, String backupName})>[];
     for (final relativePath in changedFiles) {
