@@ -31,14 +31,16 @@ class RenpyAdapter implements EngineAdapter {
       var inTranslationBlock = false;
 
       for (var i = 0; i < lines.length; i++) {
-        // Translation pairs are only valid inside generated translate blocks.
-        // Python blocks can contain triple-quoted strings that resemble pairs.
+        // Only generated translate blocks contain Ren'Py old/new pairs.
+        // Python translation blocks may contain triple-quoted strings whose
+        // contents happen to resemble dialogue declarations.
         if (RegExp(r'^translate\s+.+:').hasMatch(lines[i])) {
           oldText = null;
           inTranslationBlock = !RegExp(r'\bpython:').hasMatch(lines[i]);
           continue;
         }
         if (!inTranslationBlock) continue;
+
         final keyword = _keyword(lines[i]);
         if (keyword == null) continue;
         final parsed = _readQuoted(lines, i);
@@ -48,7 +50,7 @@ class RenpyAdapter implements EngineAdapter {
           oldText = parsed;
         } else if (oldText != null) {
           final locator = 'new:${parsed.startLine + 1}-${parsed.endLine + 1}';
-          final id = sha1.convert(utf8.encode('renpy|$relative|$locator')).toString();
+          final id = sha1.convert(utf8.encode('renpy|${relative}|${locator}')).toString();
           entries.add(TranslationEntry(
             id: id,
             file: relative,
@@ -167,11 +169,10 @@ class RenpyAdapter implements EngineAdapter {
       grouped.putIfAbsent(entry.file, () => []).add(entry);
     }
 
-    final prepared = <({File file, String original, String updated, File temp})>[];
+    final prepared = <({File file, String original, File temp})>[];
     try {
-      // Preflight and stage every file before creating any backup or replacing
-      // an original. This prevents a stale locator in a later file from leaving
-      // earlier files partially translated.
+      // Validate and stage every file before making backups or replacing any
+      // original, so stale content in a later file cannot partially apply.
       for (final group in grouped.entries) {
         final relative = p.normalize(group.key);
         final gameTlPrefix = 'game${p.separator}tl${p.separator}';
@@ -214,6 +215,7 @@ class RenpyAdapter implements EngineAdapter {
               _keyword(lines[startLine]) != 'new') {
             throw FormatException('Ren\'Py 文件结构已变化，请重新提取: ${entry.locator}');
           }
+
           Map<String, dynamic> snapshot;
           try {
             snapshot = jsonDecode(entry.context ?? '') as Map<String, dynamic>;
@@ -254,12 +256,7 @@ class RenpyAdapter implements EngineAdapter {
         if (updated == original) continue;
 
         final temp = File('${file.path}.game-translator.tmp');
-        prepared.add((
-          file: file,
-          original: original,
-          updated: updated,
-          temp: temp,
-        ));
+        prepared.add((file: file, original: original, temp: temp));
         await temp.writeAsString(updated, encoding: utf8, flush: true);
         final staged = await temp.readAsString(encoding: utf8);
         if (staged != updated) {
@@ -267,8 +264,7 @@ class RenpyAdapter implements EngineAdapter {
         }
       }
 
-      // All files are now validated and staged. Backups are created only after
-      // the complete batch has passed preflight.
+      // All files passed preflight and their staged output was verified.
       if (createBackup) {
         for (final item in prepared) {
           final backup = File('${item.file.path}.game-translator.bak');
