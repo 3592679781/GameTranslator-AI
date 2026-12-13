@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'package:crypto/crypto.dart';
+import 'package:drift/drift.dart';
 import '../models/entry.dart';
 import 'app_database.dart';
 
