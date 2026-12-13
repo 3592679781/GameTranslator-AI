@@ -46,7 +46,7 @@ class RenpyAdapter implements EngineAdapter {
             file: relative,
             locator: locator,
             source: oldText.value,
-            context: 'Ren\'Py translation strings',
+            context: jsonEncode({'old': oldText.value, 'new': parsed.value}),
           ));
           oldText = null;
         }
