@@ -285,17 +285,18 @@ class _TranslationPageState extends ConsumerState<TranslationPage> {
           if (mounted) setState(() { completed = done; total = count; });
           unawaited(ForegroundTranslationService.updateProgress(done, count));
         },
-        onBatchCompleted: (updated) async {
-          ref.read(projectSessionProvider.notifier).updateEntries(updated);
-          await repository.saveEntries(projectId, updated);
+        onBatchCompleted: (batchEntries) async {
+          // TranslationService sends only rows completed in the latest wave.
+          // Avoid upserting the whole project after every API response.
+          await repository.saveEntries(projectId, batchEntries);
           await _recordTaskEvent(
             taskId: taskId,
             projectId: projectId,
             projectName: project.name,
             event: 'batch_saved',
-            message: '已安全保存翻译批次。',
-            completed: updated.where((entry) => entry.target?.isNotEmpty == true).length,
-            total: updated.length,
+            message: '已安全保存本批次新增的 ${batchEntries.length} 条译文。',
+            completed: completed,
+            total: total,
           );
         },
         control: control,
@@ -335,6 +336,12 @@ class _TranslationPageState extends ConsumerState<TranslationPage> {
         if (shouldReplace == true && mounted) await _writeBack(confirm: false);
       }
     } catch (error) {
+      // Reload persisted rows so a stopped or failed task still displays every
+      // batch that was safely committed before the interruption.
+      try {
+        final savedEntries = await repository.loadEntries(projectId);
+        ref.read(projectSessionProvider.notifier).updateEntries(savedEntries);
+      } catch (_) {}
       final wasCancelled = error is TranslationCancelledException;
       await _recordTaskEvent(
         taskId: taskId,
