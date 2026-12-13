@@ -100,7 +100,7 @@ class RpgMakerAdapter implements EngineAdapter {
   }
 
   @override
-  Future<void> apply(String directoryUri, List<TranslationEntry> entries, {required bool createBackup}) async {
+  Future<void> apply(String directoryUri, List<TranslationEntry> entries, {required bool createBackup, String? targetLanguage}) async {
     final grouped = <String, List<TranslationEntry>>{};
     for (final entry in entries.where((e) => e.target != null && e.target!.isNotEmpty)) {
       grouped.putIfAbsent(entry.file, () => []).add(entry);
