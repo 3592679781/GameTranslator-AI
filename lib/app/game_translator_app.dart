@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_foreground_task/flutter_foreground_task.dart';
 import '../features/glossary/glossary_page.dart';
 import '../features/projects/projects_page.dart';
 import '../features/settings/settings_page.dart';
@@ -59,12 +60,14 @@ class _AppShellState extends State<AppShell> {
   static const icons = [Icons.folder_outlined, Icons.translate, Icons.menu_book_outlined, Icons.tune];
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-        body: SafeArea(child: IndexedStack(index: index, children: pages)),
-        bottomNavigationBar: NavigationBar(
-          selectedIndex: index,
-          onDestinationSelected: (value) => setState(() => index = value),
-          destinations: List.generate(4, (i) => NavigationDestination(icon: Icon(icons[i]), label: labels[i])),
+  Widget build(BuildContext context) => WithForegroundTask(
+        child: Scaffold(
+          body: SafeArea(child: IndexedStack(index: index, children: pages)),
+          bottomNavigationBar: NavigationBar(
+            selectedIndex: index,
+            onDestinationSelected: (value) => setState(() => index = value),
+            destinations: List.generate(4, (i) => NavigationDestination(icon: Icon(icons[i]), label: labels[i])),
+          ),
         ),
       );
 }
