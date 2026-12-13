@@ -54,22 +54,22 @@ void main() {
     });
 
     test('Godot PO safely updates multiple entries including multiline msgstr', () async {
-      await File('${root.path}/project.godot').writeAsString('config_version=5\\n');
+      await File('${root.path}/project.godot').writeAsString('config_version=5\n');
       final dir = Directory('${root.path}/locale');
       await dir.create();
       final file = File('${dir.path}/multi.po');
       await file.writeAsString(
-        'msgid ""\\n'
-        'msgstr ""\\n'
-        '"Content-Type: text/plain; charset=UTF-8\\\\n"\\n'
-        '\\n'
-        'msgctxt "first"\\n'
-        'msgid "First message"\\n'
-        'msgstr ""\\n'
-        '"old translation continuation"\\n'
-        '\\n'
-        'msgid "Second message"\\n'
-        'msgstr ""\\n',
+        'msgid ""\n'
+        'msgstr ""\n'
+        '"Content-Type: text/plain; charset=UTF-8\\\n"\n'
+        '\n'
+        'msgctxt "first"\n'
+        'msgid "First message"\n'
+        'msgstr ""\n'
+        '"old translation continuation"\n'
+        '\n'
+        'msgid "Second message"\n'
+        'msgstr ""\n',
       );
       final adapter = GodotAdapter();
       final entries = await adapter.extract(root.path);
@@ -86,17 +86,17 @@ void main() {
     });
 
     test('Godot PO rejects stale msgid before creating a backup', () async {
-      await File('${root.path}/project.godot').writeAsString('config_version=5\\n');
+      await File('${root.path}/project.godot').writeAsString('config_version=5\n');
       final dir = Directory('${root.path}/locale');
       await dir.create();
       final file = File('${dir.path}/stale.po');
       await file.writeAsString(
-        'msgid "Original"\\n'
-        'msgstr ""\\n',
+        'msgid "Original"\n'
+        'msgstr ""\n',
       );
       final adapter = GodotAdapter();
       final entries = await adapter.extract(root.path);
-      await file.writeAsString('msgid "Edited"\\nmsgstr ""\\n');
+      await file.writeAsString('msgid "Edited"\nmsgstr ""\n');
       final changed = await file.readAsString();
       await expectLater(
         adapter.apply(root.path, [entries.single.copyWith(target: '译文')], createBackup: true),
