@@ -27,7 +27,7 @@ void main() {
       expect(entries.single.source, contains('⟦TAG_0⟧'));
       expect(entries.single.source, contains('⟦TAG_1⟧'));
       final translated = entries.single.source
-          .replaceFirst('Hello ', '你好')
+          .replaceFirst('Hello', '你好')
           .replaceFirst('there.', '世界。');
       await adapter.apply(root.path, [entries.single.copyWith(target: translated)], createBackup: true);
       final result = await file.readAsString();
