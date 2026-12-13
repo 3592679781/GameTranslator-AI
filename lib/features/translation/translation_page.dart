@@ -267,7 +267,9 @@ class _TranslationPageState extends ConsumerState<TranslationPage> {
       if (settings.apiKeys.isEmpty) throw StateError('请先在「设置」页面配置 API Key');
       await ForegroundTranslationService.start();
       foregroundStarted = true;
-      final glossaryTerms = await ref.read(glossaryRepositoryProvider).load();
+      final glossaryRepository = ref.read(glossaryRepositoryProvider);
+      await glossaryRepository.ensureBuiltInTerms();
+      final glossaryTerms = await glossaryRepository.load();
       final glossary = {for (final term in glossaryTerms) term.source: term.target};
       final service = TranslationService(LlmClient(settings.toLlmConfig()));
       final result = await service.translate(

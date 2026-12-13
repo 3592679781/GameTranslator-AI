@@ -117,7 +117,7 @@ class _GlossaryPageState extends ConsumerState<GlossaryPage> {
             maxLines: 14,
             decoration: InputDecoration(
               hintText: csv
-                  ? '粘贴 CSV 内容，首行为 source,target,note'
+                  ? '粘贴 CSV 内容，首行为 source,target,note,category'
                   : '粘贴 JSON 数组，字段为 source、target、note',
               border: const OutlineInputBorder(),
             ),
