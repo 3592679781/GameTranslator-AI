@@ -67,6 +67,41 @@ class _ProjectsPageState extends ConsumerState<ProjectsPage> {
     }
   }
 
+  Future<void> _removeProject() async {
+    final current = project;
+    if (current == null || busy) return;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('移除这个游戏项目？'),
+        content: Text('将从应用中移除「${current.name}」的项目记录、已提取文本和本地工作副本。不会删除原游戏目录，也不会修改游戏文件。'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('取消')),
+          FilledButton.tonal(onPressed: () => Navigator.pop(dialogContext, true), child: const Text('确认移除')),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    setState(() { busy = true; message = null; });
+    try {
+      final repo = ref.read(entryRepositoryProvider);
+      await repo.deleteProject(repo.projectIdFor(current.rootUri));
+      await ref.read(safGameProjectServiceProvider).removeProject(current);
+      if (!mounted) return;
+      setState(() {
+        project = null;
+        entries = [];
+        importProgress = null;
+        message = '项目已从应用中移除，原游戏文件未更改。';
+      });
+      ref.read(projectSessionProvider.notifier).setProject(null);
+    } catch (error) {
+      if (mounted) setState(() => message = '移除失败：$error');
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
   Future<void> _extract() async {
     final current = project;
     if (current == null) return;
@@ -126,6 +161,8 @@ class _ProjectsPageState extends ConsumerState<ProjectsPage> {
           Text('候选文件：${project!.fileCount} 个', style: Theme.of(context).textTheme.bodySmall),
           const SizedBox(height: 12),
           SizedBox(width: double.infinity, child: OutlinedButton.icon(onPressed: busy ? null : _extract, icon: const Icon(Icons.text_snippet_outlined), label: const Text('提取游戏文本'))),
+          const SizedBox(height: 8),
+          SizedBox(width: double.infinity, child: TextButton.icon(onPressed: busy ? null : _removeProject, icon: const Icon(Icons.delete_outline, color: Colors.red), label: const Text('移除这个游戏项目', style: TextStyle(color: Colors.red)))),
           if (entries.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 8), child: Text('已提取 ${entries.length} 条文本', style: TextStyle(color: Theme.of(context).colorScheme.primary, fontWeight: FontWeight.w600))),
         ],
         if (message != null) Padding(padding: const EdgeInsets.only(top: 10), child: Text(message!, style: Theme.of(context).textTheme.bodySmall?.copyWith(color: message!.contains('失败') || message!.contains('未识别') ? Theme.of(context).colorScheme.error : Theme.of(context).colorScheme.onSurfaceVariant))),

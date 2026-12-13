@@ -2,10 +2,86 @@ import 'dart:convert';
 import 'package:dio/dio.dart';
 
 class LlmConfig {
-  const LlmConfig({required this.baseUrl, required this.model, required this.apiKeys});
+  const LlmConfig({required this.baseUrl, required this.model, required this.apiKeys, this.provider = 'ai', this.region = ''});
   final String baseUrl;
   final String model;
   final List<String> apiKeys;
+  final String provider;
+  final String region;
+  String _languageCode(String language) {
+    const codes = {
+      'auto': '', 'English': 'en', '简体中文': 'zh-CN', '繁體中文': 'zh-TW',
+      '日本語': 'ja', '한국어': 'ko', 'Français': 'fr', 'Deutsch': 'de',
+      'Español': 'es', 'Português (Brasil)': 'pt', 'Русский': 'ru',
+      'Italiano': 'it', 'ไทย': 'th', 'Tiếng Việt': 'vi',
+      'Bahasa Indonesia': 'id', 'Türkçe': 'tr', 'العربية': 'ar', 'हिन्दी': 'hi',
+    };
+    return codes[language] ?? language;
+  }
+
+  Future<List<String>> _googleTranslate(
+    List<Map<String, String>> items, String key, String source, String target,
+  ) async {
+    final from = _languageCode(source);
+    final to = _languageCode(target);
+    if (to.isEmpty) throw ArgumentError('Google 翻译必须指定目标语言');
+    final response = await _dio.post<Map<String, dynamic>>(
+      'https://translation.googleapis.com/language/translate/v2',
+      queryParameters: {'key': key},
+      data: {
+        'q': items.map((item) => item['source'] ?? '').toList(),
+        'target': to,
+        if (from.isNotEmpty) 'source': from,
+        'format': 'text',
+      },
+    );
+    final translations = response.data?['data']?['translations'];
+    if (translations is! List || translations.length != items.length) {
+      throw const FormatException('Google 翻译返回条数不正确');
+    }
+    return translations.map((item) {
+      if (item is! Map || item['translatedText'] is! String) {
+        throw const FormatException('Google 翻译返回格式不正确');
+      }
+      return _decodeHtmlEntities(item['translatedText'] as String);
+    }).toList();
+  }
+
+  Future<List<String>> _bingTranslate(
+    List<Map<String, String>> items, String key, String source, String target,
+  ) async {
+    final from = _languageCode(source);
+    final to = _languageCode(target);
+    if (to.isEmpty) throw ArgumentError('必应翻译必须指定目标语言');
+    final response = await _dio.post<List<dynamic>>(
+      'https://api.cognitive.microsofttranslator.com/translate',
+      queryParameters: {'api-version': '3.0', 'to': to, if (from.isNotEmpty) 'from': from},
+      options: Options(headers: {
+        'Ocp-Apim-Subscription-Key': key,
+        if (config.region.trim().isNotEmpty) 'Ocp-Apim-Subscription-Region': config.region.trim(),
+        'Content-Type': 'application/json',
+      }),
+      data: items.map((item) => {'Text': item['source'] ?? ''}).toList(),
+    );
+    final results = response.data;
+    if (results == null || results.length != items.length) {
+      throw const FormatException('Microsoft Translator 返回条数不正确');
+    }
+    return results.map((item) {
+      final translations = item is Map ? item['translations'] : null;
+      if (translations is! List || translations.isEmpty || translations.first is! Map ||
+          translations.first['text'] is! String) {
+        throw const FormatException('Microsoft Translator 返回格式不正确');
+      }
+      return translations.first['text'] as String;
+    }).toList();
+  }
+
+  String _decodeHtmlEntities(String value) => value
+      .replaceAll('&amp;', '&').replaceAll('&lt;', '<')
+      .replaceAll('&gt;', '>').replaceAll('&quot;', '"')
+      .replaceAll('&#39;', "'").replaceAll('&#x27;', "'");
+
 }
 
 class LlmClient {
@@ -19,8 +95,10 @@ class LlmClient {
     required String targetLanguage,
     Map<String, String> glossary = const {},
   }) async {
-    if (config.apiKeys.isEmpty) throw StateError('请先配置至少一个 API Key');
+    if (config.apiKeys.isEmpty) throw StateError('请先配置对应翻译服务的 API Key');
     final key = config.apiKeys[_keyIndex++ % config.apiKeys.length];
+    if (config.provider == 'google_translate') return _googleTranslate(items, key, sourceLanguage, targetLanguage);
+    if (config.provider == 'bing_translate') return _bingTranslate(items, key, sourceLanguage, targetLanguage);
     final prompt = '''你是专业游戏本地化译者。将以下 $sourceLanguage 文本翻译为 $targetLanguage。
 保留所有 ⟦数字⟧ 占位符，不要翻译或改写。结合 speaker/context 判断语气。
 术语表（必须优先遵守固定译法）：${jsonEncode(glossary)}

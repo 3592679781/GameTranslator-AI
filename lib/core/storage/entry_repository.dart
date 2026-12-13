@@ -27,6 +27,14 @@ class EntryRepository {
     }).toList();
   }
 
+  Future<void> deleteProject(String projectId) async {
+    await database.transaction(() async {
+      await database.customStatement('DELETE FROM entries WHERE project_id = ?', [projectId]);
+      await database.customStatement('DELETE FROM task_logs WHERE project_id = ?', [projectId]);
+      await database.customStatement('DELETE FROM projects WHERE id = ?', [projectId]);
+    });
+  }
+
   /// Re-extraction updates changed text, preserves translations for unchanged
   /// source hashes, and removes entries that disappeared from the game files.
   Future<void> replaceEntries(String projectId, List<TranslationEntry> entries) async {

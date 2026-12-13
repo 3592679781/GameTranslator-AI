@@ -20,6 +20,8 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
   String? status;
   bool? statusOk;
   String selectedPreset = 'openrouter';
+  String provider = 'ai';
+  final region = TextEditingController();
 
   @override void initState() {
     super.initState();
@@ -29,16 +31,23 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     try {
       final settings = await ref.read(settingsRepositoryProvider).load();
       if (!mounted) return;
-      setState(() { base.text = settings.baseUrl; model.text = settings.model; keys.text = settings.apiKeys.join('\n'); selectedPreset = base.text.contains('generativelanguage.googleapis.com') ? 'gemini' : base.text.contains('openrouter.ai') ? 'openrouter' : 'custom'; loading = false; });
+      setState(() { base.text = settings.baseUrl; model.text = settings.model; keys.text = settings.apiKeys.join('\n'); selectedPreset = settings.provider == 'google_translate' ? 'google_translate' : settings.provider == 'bing_translate' ? 'bing_translate' : base.text.contains('generativelanguage.googleapis.com') ? 'gemini' : base.text.contains('openrouter.ai') ? 'openrouter' : 'custom'; provider = settings.provider; region.text = settings.region; loading = false; });
     } catch (error) { if (mounted) setState(() { loading = false; status = '读取设置失败：$error'; statusOk = false; }); }
   }
   void _applyPreset(String? preset) {
     if (preset == null) return;
     setState(() {
       selectedPreset = preset;
+      provider = (preset == 'google_translate' || preset == 'bing_translate') ? preset : 'ai';
       if (preset == 'openrouter') {
         base.text = 'https://openrouter.ai/api/v1';
         model.text = 'openrouter/free';
+      } else if (preset == 'google_translate') {
+        base.text = 'https://translation.googleapis.com/language/translate/v2';
+        model.text = 'Cloud Translation NMT';
+      } else if (preset == 'bing_translate') {
+        base.text = 'https://api.cognitive.microsofttranslator.com/translate';
+        model.text = 'Microsoft Translator';
       } else if (preset == 'gemini') {
         base.text = 'https://generativelanguage.googleapis.com/v1beta/openai';
         model.text = 'gemini-3.5-flash-lite';
@@ -47,10 +56,10 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
   }
 
   List<String> _parseKeys() => keys.text.split(RegExp(r'[,;\n]')).map((e) => e.trim()).where((e) => e.isNotEmpty).toList();
-  AppSettings _current() => AppSettings(baseUrl: base.text.trim(), model: model.text.trim(), apiKeys: _parseKeys());
+  AppSettings _current() => AppSettings(baseUrl: base.text.trim(), model: model.text.trim(), apiKeys: _parseKeys(), provider: provider, region: region.text.trim());
 
   Future<void> _save() async {
-    if (base.text.trim().isEmpty || model.text.trim().isEmpty || _parseKeys().isEmpty) {
+    if (_parseKeys().isEmpty || (provider == 'ai' && (base.text.trim().isEmpty || model.text.trim().isEmpty))) {
       setState(() { status = '请填写 Base URL、模型名称和至少一个 API Key'; statusOk = false; });
       return;
     }
@@ -77,7 +86,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     finally { if (mounted) setState(() => testing = false); }
   }
 
-  @override void dispose() { base.dispose(); model.dispose(); keys.dispose(); super.dispose(); }
+  @override void dispose() { base.dispose(); model.dispose(); keys.dispose(); region.dispose(); super.dispose(); }
 
   @override Widget build(BuildContext context) => ListView(padding: const EdgeInsets.all(20), children: [
     Text('设置', style: Theme.of(context).textTheme.headlineMedium?.copyWith(fontWeight: FontWeight.w800)),
@@ -91,17 +100,25 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
       items: const [
         DropdownMenuItem(value: 'openrouter', child: Text('OpenRouter · 免费模型自动路由')),
         DropdownMenuItem(value: 'gemini', child: Text('Google Gemini · 免费层')),
+        DropdownMenuItem(value: 'google_translate', child: Text('Google Cloud Translation · 每月前 50 万字符免费')),
+        DropdownMenuItem(value: 'bing_translate', child: Text('Microsoft Translator · F0 每月 200 万字符免费')),
         DropdownMenuItem(value: 'custom', child: Text('自定义 OpenAI 兼容接口')),
       ],
       onChanged: loading || saving ? null : _applyPreset,
     ),
     const SizedBox(height: 8),
-    const Text('免费方案仍需自行申请 API Key；免费额度、可用模型和速率限制由服务商决定。Gemini 免费层的输入内容可能用于改进 Google 产品。成人向文本能否处理取决于具体模型及服务商内容政策。', style: TextStyle(fontSize: 12)),
+    Text(provider == 'google_translate' ? '需要 Google Cloud 项目和 API Key；每月前 50 万字符免费，超出部分按量计费。标准机器翻译不支持注入游戏术语表。' : provider == 'bing_translate' ? '需要 Azure Translator F0 Key；每月免费 200 万字符，需填写资源区域。标准机器翻译不支持注入游戏术语表。' : 'AI 免费方案仍需自行申请 API Key；免费额度、可用模型和速率限制由服务商决定。AI 模型可使用游戏术语表。', style: const TextStyle(fontSize: 12)),
     const SizedBox(height: 12),
-    TextField(controller: base, enabled: !loading && !saving, keyboardType: TextInputType.url, decoration: const InputDecoration(labelText: 'Base URL', hintText: 'https://api.example.com/v1')),
-    const SizedBox(height: 12), TextField(controller: model, enabled: !loading && !saving, decoration: const InputDecoration(labelText: '模型名称')),
+    if (provider == 'bing_translate') ...[
+      TextField(controller: region, enabled: !loading && !saving, decoration: const InputDecoration(labelText: 'Azure 资源区域（Region）', hintText: '例如 eastasia')),
+      const SizedBox(height: 12),
+    ],
+    if (provider == 'ai' || provider == 'custom') TextField(controller: base, enabled: !loading && !saving, keyboardType: TextInputType.url, decoration: const InputDecoration(labelText: 'Base URL', hintText: 'https://api.example.com/v1')),
+    if (provider == 'ai' || provider == 'custom') ...[
+      const SizedBox(height: 12), TextField(controller: model, enabled: !loading && !saving, decoration: const InputDecoration(labelText: '模型名称')),
+    ],
     const SizedBox(height: 12), TextField(controller: keys, enabled: !loading && !saving, obscureText: true, maxLines: 1, decoration: const InputDecoration(labelText: 'API Key（多个 Key 用逗号分隔）', hintText: 'sk-…')),
-    const SizedBox(height: 6), const Text('测试接口会实际调用一次模型。免费模型通常不计费但有额度限制；自定义付费模型可能产生费用。', style: TextStyle(fontSize: 12)),
+    const SizedBox(height: 6), const Text('测试接口会实际发起一次翻译请求。免费额度和超额计费由服务商决定。', style: TextStyle(fontSize: 12)),
     const SizedBox(height: 12),
     Row(children: [Expanded(child: OutlinedButton(onPressed: loading || saving || testing ? null : _test, child: Text(testing ? '测试中…' : '测试接口'))), const SizedBox(width: 10), Expanded(child: FilledButton(onPressed: loading || saving ? null : _save, child: Text(saving ? '保存中…' : '安全保存')))]),
     if (status != null) Padding(padding: const EdgeInsets.only(top: 12), child: Text(status!, style: Theme.of(context).textTheme.bodySmall?.copyWith(color: statusOk == false ? Theme.of(context).colorScheme.error : statusOk == true ? Colors.green : Theme.of(context).colorScheme.onSurfaceVariant))),

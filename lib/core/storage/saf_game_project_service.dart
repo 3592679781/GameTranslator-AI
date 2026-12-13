@@ -109,6 +109,16 @@ class SafGameProjectService {
       engineId: values[3], engineName: values[4], fileCount: int.tryParse(values[5]) ?? 0);
   }
 
+  Future<void> removeProject(GameProjectWorkspace project) async {
+    final prefs = await SharedPreferences.getInstance();
+    final values = prefs.getStringList('last_project_v1');
+    if (values != null && values.length == 6 && values[1] == project.rootUri) {
+      await prefs.remove('last_project_v1');
+    }
+    final workspace = Directory(project.localPath);
+    if (await workspace.exists()) await workspace.delete(recursive: true);
+  }
+
   Future<void> _saveProject(GameProjectWorkspace project) async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setStringList('last_project_v1', [project.name, project.rootUri, project.localPath, project.engineId, project.engineName, project.fileCount.toString()]);
