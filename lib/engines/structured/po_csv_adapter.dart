@@ -203,33 +203,41 @@ abstract class _PoCsvAdapter implements EngineAdapter {
       {required bool createBackup, String? targetLanguage}) async {
     final grouped = <String, List<TranslationEntry>>{};
     for (final entry in entries.where((e) => e.target?.isNotEmpty == true)) {
-      grouped.putIfAbsent(entry.file, () => []).add(entry);
+      final relative = p.normalize(entry.file);
+      if (p.isAbsolute(relative) || p.split(relative).contains('..')) {
+        throw FormatException('本地化文件路径越界，拒绝写回: ${entry.file}');
+      }
+      grouped.putIfAbsent(relative, () => []).add(entry);
     }
-    for (final group in grouped.entries) {
-      final file = File(p.join(directoryUri, group.key));
-      if (!await file.exists()) throw FileSystemException('待写回文件不存在', group.key);
-      final original = await file.readAsString(encoding: utf8);
-      String updated;
-      if (group.key.toLowerCase().endsWith('.po')) {
-        updated = _applyPo(group.key, original, group.value);
-      } else {
-        updated = _applyCsv(group.key, original, group.value, targetLanguage);
+    final prepared = <({File file, String original, File temp})>[];
+    try {
+      for (final group in grouped.entries) {
+        final file = File(p.join(directoryUri, group.key));
+        if (!await file.exists()) throw FileSystemException('待写回文件不存在', group.key);
+        final original = await file.readAsString(encoding: utf8);
+        final isPo = group.key.toLowerCase().endsWith('.po');
+        final updated = isPo ? _applyPo(group.key, original, group.value)
+            : _applyCsv(group.key, original, group.value, targetLanguage);
+        if (updated == original) continue;
+        final temp = File(file.path + '.game-translator.tmp');
+        if (await temp.exists()) await temp.delete();
+        prepared.add((file: file, original: original, temp: temp));
+        await temp.writeAsString(updated, encoding: utf8, flush: true);
+        final staged = await temp.readAsString(encoding: utf8);
+        if (isPo) { _extractPo(group.key, staged); }
+        else { _parseCsv(staged, _detectDelimiter(staged)); }
       }
-      if (updated == original) continue;
-      final backup = File('${file.path}.game-translator.bak');
-      if (createBackup && !await backup.exists()) await file.copy(backup.path);
-      final temp = File('${file.path}.game-translator.tmp');
-      await temp.writeAsString(updated, encoding: utf8, flush: true);
-      // Parse the temporary result before replacing the source.
-      if (group.key.toLowerCase().endsWith('.csv')) {
-        _parseCsv(await temp.readAsString(encoding: utf8), _detectDelimiter(updated));
-      } else {
-        _extractPo(group.key, await temp.readAsString(encoding: utf8));
+      if (createBackup) {
+        for (final item in prepared) {
+          final backup = File(item.file.path + '.game-translator.bak');
+          if (!await backup.exists()) await backup.writeAsString(item.original, encoding: utf8, flush: true);
+        }
       }
-      await temp.rename(file.path);
+      for (final item in prepared) { await item.temp.rename(item.file.path); }
+    } finally {
+      for (final item in prepared) { if (await item.temp.exists()) await item.temp.delete(); }
     }
   }
-
   String _applyCsv(String file, String text, List<TranslationEntry> entries, String? targetLanguage) {
     final delimiter = _detectDelimiter(text);
     final rows = _parseCsv(text, delimiter);
@@ -264,7 +272,9 @@ abstract class _PoCsvAdapter implements EngineAdapter {
     for (final update in updates) {
       rows[update.row][update.targetColumn] = update.target;
     }
-    return rows.map((row) => _encodeCsvRow(row, delimiter)).join('\n') + '\n';
+    final newline = text.contains('\r\n') ? '\r\n' : '\n';
+    final trailingNewline = text.endsWith('\n') || text.endsWith('\r');
+    return rows.map((row) => _encodeCsvRow(row, delimiter)).join(newline) + (trailingNewline ? newline : '');
   }
 
   String _applyPo(String file, String text, List<TranslationEntry> entries) {
@@ -349,7 +359,9 @@ abstract class _PoCsvAdapter implements EngineAdapter {
         ['${update.indent}msgstr ${jsonEncode(update.target)}'],
       );
     }
-    return lines.join('\n') + '\n';
+    final newline = text.contains('\r\n') ? '\r\n' : '\n';
+    final trailingNewline = text.endsWith('\n') || text.endsWith('\r');
+    return lines.join(newline) + (trailingNewline ? newline : '');
   }
 
   String _detectDelimiter(String text) {
