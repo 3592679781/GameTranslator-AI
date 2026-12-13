@@ -33,7 +33,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     try {
       final settings = await ref.read(settingsRepositoryProvider).load();
       if (!mounted) return;
-      setState(() { base.text = settings.baseUrl; model.text = settings.model; keys.text = settings.apiKeys.join('\n'); selectedPreset = settings.provider == 'google_translate' ? 'google_translate' : settings.provider == 'bing_translate' ? 'bing_translate' : base.text.contains('generativelanguage.googleapis.com') ? 'gemini' : base.text.contains('openrouter.ai') ? 'openrouter' : 'custom'; provider = settings.provider; region.text = settings.region; loading = false; });
+      setState(() { base.text = settings.baseUrl; model.text = settings.model; keys.text = settings.apiKeys.join('\n'); selectedPreset = settings.provider == 'google_translate' ? 'google_translate' : settings.provider == 'bing_translate' ? 'bing_translate' : settings.provider == 'mymemory' ? 'mymemory' : base.text.contains('generativelanguage.googleapis.com') ? 'gemini' : base.text.contains('openrouter.ai') ? 'openrouter' : base.text.contains('api.groq.com') ? 'groq' : base.text.contains('api.cerebras.ai') ? 'cerebras' : 'custom'; provider = settings.provider; region.text = settings.region; loading = false; });
     } catch (error) { if (mounted) setState(() { loading = false; status = '读取设置失败：$error'; statusOk = false; }); }
   }
   void _applyPreset(String? preset) {
