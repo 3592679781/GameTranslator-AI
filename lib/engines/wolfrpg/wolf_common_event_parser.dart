@@ -1,6 +1,8 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:dart_lz4/dart_lz4.dart';
+
 /// Bounded read-only parser for legacy uncompressed WOLF CommonEvent.dat files.
 /// Supports documented v2/v3.3-era route records; newer compressed containers
 /// and route-extension bytes are intentionally outside this parser's scope.
@@ -14,6 +16,62 @@ class WolfCommonEventParser {
   static const int maxArrayItems = 1000000;
 
   WolfCommonEventParseResult parse(Uint8List bytes) {
+    final container = _decodeContainer(bytes);
+    return _parseUncompressed(
+      container.bytes,
+      hasRouteExtension: container.isCompressed,
+      isCompressed: container.isCompressed,
+    );
+  }
+
+  /// WOLF 3.5+ keeps the first 12 bytes, then stores two little-endian sizes
+  /// and a raw LZ4 block containing the remainder of the original file.
+  /// The compressed-size field must exactly match the remaining input.
+  ({Uint8List bytes, bool isCompressed}) _decodeContainer(Uint8List bytes) {
+    if (bytes.length < 20 || !_hasCommonEventPrefix(bytes)) {
+      return (bytes: bytes, isCompressed: false);
+    }
+    final header = ByteData.sublistView(bytes);
+    final expandedTailSize = header.getUint32(12, Endian.little);
+    final compressedSize = header.getUint32(16, Endian.little);
+    if (compressedSize != bytes.length - 20) {
+      return (bytes: bytes, isCompressed: false);
+    }
+    if (expandedTailSize == 0 || expandedTailSize > maxFileBytes - 12) {
+      throw const FormatException('WOLF 3.5+ CommonEvent.dat expanded size is invalid or exceeds 64 MiB.');
+    }
+    try {
+      final tail = lz4Decompress(
+        bytes.sublist(20),
+        decompressedSize: expandedTailSize,
+      );
+      if (tail.length != expandedTailSize) {
+        throw const FormatException('WOLF 3.5+ CommonEvent.dat LZ4 output size mismatch.');
+      }
+      return (
+        bytes: Uint8List.fromList([...bytes.sublist(0, 12), ...tail]),
+        isCompressed: true,
+      );
+    } on FormatException {
+      rethrow;
+    } catch (error) {
+      throw FormatException('WOLF 3.5+ CommonEvent.dat LZ4 decompression failed: $error');
+    }
+  }
+
+  bool _hasCommonEventPrefix(Uint8List bytes) {
+    const prefix = [0x00, 0x57, 0x00, 0x00, 0x4f, 0x4c];
+    for (var i = 0; i < prefix.length; i++) {
+      if (bytes[i] != prefix[i]) return false;
+    }
+    return bytes[7] == 0x46 && bytes[8] == 0x43 && bytes[9] == 0x00;
+  }
+
+  WolfCommonEventParseResult _parseUncompressed(
+    Uint8List bytes, {
+    required bool hasRouteExtension,
+    required bool isCompressed,
+  }) {
     if (bytes.length > maxFileBytes) {
       throw const FormatException('CommonEvent.dat exceeds the 64 MiB safety limit.');
     }
@@ -74,7 +132,7 @@ class WolfCommonEventParser {
         }
         final hasRoute = cursor.readU1();
         if (hasRoute != 0) {
-          cursor.skipRoute();
+          cursor.skipRoute(hasRouteExtension: hasRouteExtension);
         }
       }
 
@@ -122,6 +180,7 @@ class WolfCommonEventParser {
     return WolfCommonEventParseResult(
       versionHeader: versionHeader,
       version: version,
+      isCompressed: isCompressed,
       eventCount: count,
       texts: List.unmodifiable(texts),
     );
@@ -132,11 +191,13 @@ class WolfCommonEventParseResult {
   const WolfCommonEventParseResult({
     required this.versionHeader,
     required this.version,
+    required this.isCompressed,
     required this.eventCount,
     required this.texts,
   });
   final int versionHeader;
   final int version;
+  final bool isCompressed;
   final int eventCount;
   final List<WolfCommonEventText> texts;
 }
@@ -211,7 +272,7 @@ class _WolfCursor {
   /// Parses the documented legacy route structure used by WOLF v2/v3.3.
   /// Route records with parameters use a pair of bounded length-prefixed arrays;
   /// parameterless route opcodes carry the fixed three-byte marker.
-  void skipRoute() {
+  void skipRoute({required bool hasRouteExtension}) {
     // animation frequency, move speed, move frequency, route mode,
     // behavior flags and route options.
     skip(6);
@@ -231,6 +292,13 @@ class _WolfCursor {
         if (u1Count > 64) throw FormatException('Movement-route u1 argument count is unreasonable: $u1Count');
         skip(u1Count);
       }
+    }
+    if (hasRouteExtension) {
+      final extensionLength = readU1();
+      if (extensionLength > 2) {
+        throw FormatException('Unknown WOLF 3.5+ route extension length: $extensionLength');
+      }
+      skip(extensionLength);
     }
   }
 

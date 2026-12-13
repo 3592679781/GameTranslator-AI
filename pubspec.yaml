@@ -16,6 +16,7 @@ dependencies:
   path: ^1.9.1
   dio: ^5.9.2
   archive: ^4.0.7
+  dart_lz4: ^1.4.0
   saf: ^2.1.2
   shadcn_ui: ^0.61.2
   flutter_secure_storage: ^11.2.0

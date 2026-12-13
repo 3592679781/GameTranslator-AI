@@ -1,5 +1,6 @@
 import 'dart:typed_data';
 
+import 'package:dart_lz4/dart_lz4.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:game_translator_ai/engines/wolfrpg/wolf_common_event_parser.dart';
 
@@ -20,7 +21,7 @@ void _tstr(List<int> out, String value) {
   out.add(0);
 }
 
-Uint8List _fixture({bool includeText = true, bool includeRoute = false, bool includeRouteStep = false, bool includeParameterlessRouteStep = false}) {
+Uint8List _fixture({bool includeText = true, bool includeRoute = false, bool includeRouteStep = false, bool includeParameterlessRouteStep = false, bool includeRouteExtension = false}) {
   final out = <int>[];
   out.addAll(const [0, 0x57, 0, 0, 0x4f, 0x4c, 0x55, 0x46, 0x43, 0, 3]);
   _u4(out, 1); // one common event
@@ -54,6 +55,9 @@ Uint8List _fixture({bool includeText = true, bool includeRoute = false, bool inc
         _u1(out, 0x00); // move-down route opcode
         out.addAll(const [0, 1, 0]); // parameterless payload marker
       }
+      if (includeRouteExtension) {
+        out.addAll(const [1, 0]); // one extension byte, value zero
+      }
     }
   }
   out.addAll(const [1, 0, 0, 0, 0]);
@@ -79,6 +83,23 @@ Uint8List _fixture({bool includeText = true, bool includeRoute = false, bool inc
   return Uint8List.fromList(out);
 }
 
+Uint8List _compressedFixture() {
+  final original = _fixture(
+    includeRoute: true,
+    includeParameterlessRouteStep: true,
+    includeRouteExtension: true,
+  );
+  final tail = original.sublist(12);
+  final compressed = lz4Compress(tail);
+  final out = <int>[
+    ...original.sublist(0, 12),
+  ];
+  _u4(out, tail.length);
+  _u4(out, compressed.length);
+  out.addAll(compressed);
+  return Uint8List.fromList(out);
+}
+
 void main() {
   group('WOLF CommonEvent.dat read-only parser', () {
     const parser = WolfCommonEventParser();
@@ -95,6 +116,14 @@ void main() {
       expect(parsed.texts.single.locator, 'event:7/command:0/string:0');
       expect(parsed.texts.single.byteOffset, greaterThan(0));
       expect(parsed.texts.single.byteLength, greaterThan(4));
+    });
+
+    test('decompresses a bounded WOLF 3.5+ LZ4 CommonEvent container', () {
+      final parsed = parser.parse(_compressedFixture());
+      expect(parsed.isCompressed, isTrue);
+      expect(parsed.eventCount, 1);
+      expect(parsed.texts, hasLength(1));
+      expect(parsed.texts.single.source, 'Hello WOLF');
     });
 
     test('accepts an event with no commands and no text', () {

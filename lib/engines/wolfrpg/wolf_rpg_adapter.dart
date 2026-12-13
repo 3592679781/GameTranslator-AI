@@ -11,9 +11,9 @@ import 'wolf_common_event_parser.dart';
 
 /// Conservative first-stage WOLF RPG Editor adapter.
 ///
-/// WOLF native support is scoped to legacy uncompressed CommonEvent.dat
-/// message strings plus loose UTF-8 .txt resources. Other native .dat/.mps
-/// files, newer LZ4 containers and .wolf archives remain unsupported.
+/// WOLF native support includes legacy CommonEvent.dat message extraction and
+/// read-only extraction from v3.5+ LZ4 containers, plus loose UTF-8 .txt.
+/// Compressed CommonEvent write-back and other native formats remain unsupported.
 class WolfRpgAdapter implements EngineAdapter {
   final WolfCommonEventParser _commonEventParser = const WolfCommonEventParser();
 
@@ -21,7 +21,7 @@ class WolfRpgAdapter implements EngineAdapter {
   String get id => 'wolfrpg';
 
   @override
-  String get displayName => 'WOLF RPG Editor（CommonEvent 旧版 + TXT）';
+  String get displayName => 'WOLF RPG Editor（CommonEvent 旧版写回 / 3.5+ 只读 + TXT）';
 
   Directory _dataDirectory(String rootPath) {
     final root = Directory(rootPath);
@@ -237,6 +237,11 @@ class WolfRpgAdapter implements EngineAdapter {
   }) async {
     final originalBytes = await file.readAsBytes();
     final parsed = _commonEventParser.parse(Uint8List.fromList(originalBytes));
+    if (parsed.isCompressed) {
+      throw const FormatException(
+        '当前可提取 WOLF 3.5+ LZ4 CommonEvent 文本，但尚未启用压缩文件写回；为避免损坏原文件，已拒绝修改。',
+      );
+    }
     final patches = <({int offset, int length, String locator, String target, List<int> bytes})>[];
     final seenLocators = <String>{};
     for (final entry in entries) {
