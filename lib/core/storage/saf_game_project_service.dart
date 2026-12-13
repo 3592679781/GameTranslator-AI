@@ -182,6 +182,22 @@ class SafGameProjectService {
         currentFile: p.basename(candidate.relativePath.replaceAll('\\', '/')),
       ));
 
+      // WOLF .wolf archives may be very large and are not yet unpacked by the
+      // app. Record their presence without copying the opaque archive.
+      if (relative.toLowerCase().endsWith('.wolf')) {
+        final marker = File(p.join(workspace.path, '.game-translator', 'wolf-archives.txt'));
+        await marker.parent.create(recursive: true);
+        await marker.writeAsString('${candidate.relativePath}\\n', mode: FileMode.append, flush: true);
+        copied++;
+        onProgress?.call(ProjectImportProgress(
+          stage: ProjectImportStage.copying,
+          completed: copied,
+          total: candidates.length,
+          currentFile: p.basename(candidate.relativePath),
+        ));
+        continue;
+      }
+
       final destination = File(p.join(workspace.path, relative));
       await destination.parent.create(recursive: true);
       final sink = destination.openWrite();
