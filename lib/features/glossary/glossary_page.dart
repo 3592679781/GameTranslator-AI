@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/storage/glossary_repository.dart';
 import '../../core/storage/storage_providers.dart';
@@ -66,6 +67,81 @@ class _GlossaryPageState extends ConsumerState<GlossaryPage> {
     note.dispose();
   }
 
+  Future<void> _export(bool csv) async {
+    final repository = ref.read(glossaryRepositoryProvider);
+    final content = csv ? await repository.exportCsv() : await repository.exportJson();
+    if (!mounted) return;
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text(csv ? '导出 CSV 术语表' : '导出 JSON 术语表'),
+        content: SizedBox(
+          width: double.maxFinite,
+          child: SingleChildScrollView(
+            child: SelectableText(content, style: const TextStyle(fontSize: 12)),
+          ),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('关闭')),
+          FilledButton.icon(
+            onPressed: () async {
+              await Clipboard.setData(ClipboardData(text: content));
+              if (dialogContext.mounted) Navigator.pop(dialogContext);
+              if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('术语表已复制到剪贴板')));
+            },
+            icon: const Icon(Icons.copy),
+            label: const Text('复制全部内容'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _import(bool csv) async {
+    final controller = TextEditingController();
+    final approved = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text(csv ? '导入 CSV 术语表' : '导入 JSON 术语表'),
+        content: SizedBox(
+          width: double.maxFinite,
+          child: TextField(
+            controller: controller,
+            minLines: 8,
+            maxLines: 14,
+            decoration: InputDecoration(
+              hintText: csv
+                  ? '粘贴 CSV 内容，首行为 source,target,note'
+                  : '粘贴 JSON 数组，字段为 source、target、note',
+              border: const OutlineInputBorder(),
+            ),
+          ),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('取消')),
+          FilledButton(onPressed: () => Navigator.pop(dialogContext, true), child: const Text('导入并合并')),
+        ],
+      ),
+    );
+    if (approved == true) {
+      try {
+        final repository = ref.read(glossaryRepositoryProvider);
+        final inserted = csv
+            ? await repository.importCsv(controller.text)
+            : await repository.importJson(controller.text);
+        await _load();
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text('导入完成：新增 $inserted 条，重复术语已更新译法')),
+          );
+        }
+      } catch (e) {
+        if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('导入失败：$e')));
+      }
+    }
+    controller.dispose();
+  }
+
   Future<void> _delete(GlossaryTerm term) async {
     final ok = await showDialog<bool>(
       context: context,
@@ -87,7 +163,27 @@ class _GlossaryPageState extends ConsumerState<GlossaryPage> {
   @override
   Widget build(BuildContext context) => Scaffold(
     body: ListView(padding: const EdgeInsets.all(20), children: [
-      Text('术语表', style: Theme.of(context).textTheme.headlineMedium?.copyWith(fontWeight: FontWeight.w800)),
+      Row(children: [
+        Expanded(child: Text('术语表', style: Theme.of(context).textTheme.headlineMedium?.copyWith(fontWeight: FontWeight.w800))),
+        PopupMenuButton<String>(
+          tooltip: '导入 / 导出',
+          onSelected: (value) {
+            switch (value) {
+              case 'export_json': _export(false);
+              case 'export_csv': _export(true);
+              case 'import_json': _import(false);
+              case 'import_csv': _import(true);
+            }
+          },
+          itemBuilder: (context) => const [
+            PopupMenuItem(value: 'export_json', child: Text('复制 JSON')),
+            PopupMenuItem(value: 'export_csv', child: Text('复制 CSV')),
+            PopupMenuDivider(),
+            PopupMenuItem(value: 'import_json', child: Text('粘贴导入 JSON')),
+            PopupMenuItem(value: 'import_csv', child: Text('粘贴导入 CSV')),
+          ],
+        ),
+      ]),
       const SizedBox(height: 6),
       const Text('统一管理角色名、技能名、专有名词和固定译法。术语会在后续翻译任务中作为固定参考。'),
       const SizedBox(height: 18),
