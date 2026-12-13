@@ -128,24 +128,31 @@ class LlmClient {
     if (from.isEmpty || to.isEmpty) {
       throw ArgumentError('MyMemory 必须指定源语言和目标语言');
     }
-    // Anonymous service has a low quota; keep calls bounded and ordered.
-    final results = await Future.wait(items.map((item) async {
-      final response = await _dio.get<Map<String, dynamic>>(
-        'https://api.mymemory.translated.net/get',
-        queryParameters: {
-          'q': item['source'] ?? '',
-          'langpair': '$from|$to',
-        },
-      );
-      final data = response.data;
-      final responseData = data?['responseData'];
-      final translated =
-          responseData is Map ? responseData['translatedText'] : null;
-      if (translated is! String || translated.isEmpty) {
-        throw const FormatException('MyMemory 未返回译文');
-      }
-      return _decodeHtmlEntities(translated);
-    }));
+    // Anonymous service has a low quota. Limit concurrency to four requests
+    // instead of flooding it with an entire game's dialogue at once.
+    final results = <String>[];
+    for (var start = 0; start < items.length; start += 4) {
+      final end = (start + 4).clamp(0, items.length).toInt();
+      final wave = items.sublist(start, end);
+      final translatedWave = await Future.wait(wave.map((item) async {
+        final response = await _dio.get<Map<String, dynamic>>(
+          'https://api.mymemory.translated.net/get',
+          queryParameters: {
+            'q': item['source'] ?? '',
+            'langpair': '$from|$to',
+          },
+        );
+        final data = response.data;
+        final responseData = data?['responseData'];
+        final translated =
+            responseData is Map ? responseData['translatedText'] : null;
+        if (translated is! String || translated.isEmpty) {
+          throw const FormatException('MyMemory 未返回译文');
+        }
+        return _decodeHtmlEntities(translated);
+      }));
+      results.addAll(translatedWave);
+    }
     return results;
   }
 
