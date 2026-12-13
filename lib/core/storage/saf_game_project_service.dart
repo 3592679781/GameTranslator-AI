@@ -217,7 +217,7 @@ class SafGameProjectService {
       }
     }
     await workspace.delete(recursive: true);
-    throw const FormatException("未识别到支持的游戏目录。请确认选择的是游戏根目录，且包含 RPG Maker data、Ren'Py game/tl 或 BepInEx/Translation。");
+    throw const FormatException("未识别到支持的游戏目录。请确认选择的是游戏根目录，且包含 RPG Maker data、Ren'Py game/tl、Unity 标记文件或 XUnity 翻译目录。");
   }
 
   bool _isEngineFile(String relativePath) {
@@ -228,7 +228,8 @@ class SafGameProjectService {
     if (path.endsWith('.rpy') && (path.startsWith('game/tl/') || path.startsWith('game/'))) return true;
     if (name.toLowerCase() == 'unitycrashhandler64.exe') return true;
     if (path.endsWith('.txt') &&
-        (path.contains('BepInEx/Translation/') || path.contains('BepInEx/config/Translation/')) &&
+        (path.contains('BepInEx/Translation/') || path.contains('BepInEx/config/Translation/') ||
+         path.contains('AutoTranslator/Translation/') || path.startsWith('Translation/')) &&
         !const {'_Substitutions.txt', '_Preprocessors.txt'}.contains(name)) return true;
     return false;
   }

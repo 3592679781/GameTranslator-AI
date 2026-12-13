@@ -8,22 +8,27 @@ import '../engine_adapter.dart';
 class XUnityAdapter implements EngineAdapter {
   @override String get id => 'xunity';
   @override String get displayName => 'Unity（XUnity.AutoTranslator）';
-  @override Future<bool> detect(String directoryUri) async =>
-      await Directory(p.join(directoryUri, 'BepInEx', 'Translation')).exists() ||
-      await Directory(p.join(directoryUri, 'BepInEx', 'config', 'Translation')).exists() ||
-      await File(p.join(directoryUri, 'UnityCrashHandler64.exe')).exists();
+  List<Directory> _translationRoots(String directoryUri) => [
+    Directory(p.join(directoryUri, 'BepInEx', 'Translation')),
+    Directory(p.join(directoryUri, 'BepInEx', 'config', 'Translation')),
+    Directory(p.join(directoryUri, 'AutoTranslator', 'Translation')),
+    Directory(p.join(directoryUri, 'Translation')),
+  ];
+
+  @override
+  Future<bool> detect(String directoryUri) async =>
+      await File(p.join(directoryUri, 'UnityCrashHandler64.exe')).exists() ||
+      await File(p.join(directoryUri, 'UnityPlayer.dll')).exists() ||
+      await File(p.join(directoryUri, 'GameAssembly.dll')).exists() ||
+      await _translationRoots(directoryUri).any((root) => root.exists());
 
   @override
   Future<List<TranslationEntry>> extract(String directoryUri) async {
-    final candidates = [
-      Directory(p.join(directoryUri, 'BepInEx', 'Translation')),
-      Directory(p.join(directoryUri, 'BepInEx', 'config', 'Translation')),
-    ];
-    final root = candidates.firstWhere((d) => d.existsSync(), orElse: () => candidates.first);
     final entries = <TranslationEntry>[];
-    if (!await root.exists()) return entries;
-    await for (final entity in root.list(recursive: true)) {
-      if (entity is! File || !entity.path.endsWith('.txt') || const {'_Substitutions.txt', '_Preprocessors.txt'}.contains(p.basename(entity.path))) continue;
+    for (final root in _translationRoots(directoryUri)) {
+      if (!await root.exists()) continue;
+      await for (final entity in root.list(recursive: true)) {
+      if (entity is! File || !entity.path.toLowerCase().endsWith('.txt') || const {'_Substitutions.txt', '_Preprocessors.txt'}.contains(p.basename(entity.path))) continue;
       final lines = await entity.readAsLines();
       for (var i=0;i<lines.length;i++) {
         final line = lines[i];
@@ -33,6 +38,7 @@ class XUnityAdapter implements EngineAdapter {
         if (source.trim().isEmpty) continue;
         final locator = 'line:${i+1}';
         entries.add(TranslationEntry(id: sha1.convert(utf8.encode('xunity|${p.relative(entity.path, from: directoryUri)}|$locator')).toString(), file: p.relative(entity.path, from: directoryUri), locator: locator, source: source));
+      }
       }
     }
     return entries;

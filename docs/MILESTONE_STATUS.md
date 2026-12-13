@@ -31,3 +31,6 @@ Latest update: project removal now clears the selected app workspace, extracted 
 
 
 Unity detection update: the project importer recognizes `UnityCrashHandler64.exe` as a Unity-game marker. This does not treat the crash handler as the Unity runtime or imply that Unity asset bundles are parsed. Text extraction and write-back remain supported through XUnity.AutoTranslator cache files under BepInEx/Translation. Failed recognition now displays a stopped failure progress state and allows a fresh folder selection.
+
+
+Unity compatibility increment: XUnity text cache discovery supports `BepInEx/Translation`, `BepInEx/config/Translation`, `AutoTranslator/Translation`, and root `Translation` layouts. Unity identification accepts `UnityCrashHandler64.exe`, `UnityPlayer.dll`, or `GameAssembly.dll` markers. The app explicitly reports when a Unity game is identified but no XUnity cache is present; native AssetBundle/Mono/IL2CPP resource parsing remains a future milestone, not a claimed current feature.

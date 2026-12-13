@@ -117,7 +117,12 @@ class _ProjectsPageState extends ConsumerState<ProjectsPage> {
     try {
       final found = await ref.read(safGameProjectServiceProvider).extract(current);
       if (!mounted) return;
-      setState(() { entries = found; message = '文本提取完成：${found.length} 条'; });
+      setState(() {
+        entries = found;
+        message = found.isEmpty && current.engineId == 'xunity'
+            ? '已识别 Unity 游戏，但没有找到 XUnity 翻译缓存。请先安装/运行 XUnity.AutoTranslator，或检查 BepInEx/Translation、AutoTranslator/Translation 目录。Unity 原生资源解析尚未启用。'
+            : '文本提取完成：${found.length} 条';
+      });
       ref.read(projectSessionProvider.notifier).setEntries(found);
         final projectId = ref.read(entryRepositoryProvider).projectIdFor(current.rootUri);
         await ref.read(entryRepositoryProvider).replaceEntries(projectId, found);
@@ -180,7 +185,7 @@ class _ProjectsPageState extends ConsumerState<ProjectsPage> {
     SliverPadding(padding: const EdgeInsets.fromLTRB(20, 0, 20, 24), sliver: SliverList(delegate: SliverChildListDelegate([
       const _EngineCard(icon: Icons.account_tree_outlined, name: 'RPG Maker MV / MZ', detail: '地图事件、数据库、系统文本', tag: '第一优先'),
       const _EngineCard(icon: Icons.article_outlined, name: 'Ren\'Py', detail: '官方 tl 翻译文件导入与写回', tag: '第二优先'),
-      const _EngineCard(icon: Icons.videogame_asset_outlined, name: 'Unity · XUnity', detail: '识别 UnityCrashHandler64.exe；检测 BepInEx/Translation 后导入缓存并导出译文', tag: '第三优先'),
+      const _EngineCard(icon: Icons.videogame_asset_outlined, name: 'Unity · XUnity', detail: '识别 UnityCrashHandler64.exe / UnityPlayer.dll / GameAssembly.dll；支持多种 XUnity 翻译目录', tag: '第三优先'),
       const SizedBox(height: 10),
       const Card(child: ListTile(leading: Icon(Icons.shield_outlined), title: Text('安全写回'), subtitle: Text('写回时先将原始文件备份到同一游戏目录，再替换译文文件。'))),
     ]))),
