@@ -1,0 +1,77 @@
+import '../models/entry.dart';
+import 'llm_client.dart';
+import 'placeholder_guard.dart';
+
+typedef TranslationProgress = void Function(int completed, int total);
+typedef TranslationBatchCompleted = Future<void> Function(List<TranslationEntry> entries);
+
+class TranslationService {
+  TranslationService(this.client, {PlaceholderGuard? guard}) : _guard = guard ?? PlaceholderGuard();
+  final LlmClient client;
+  final PlaceholderGuard _guard;
+
+  Future<List<TranslationEntry>> translate({
+    required List<TranslationEntry> entries,
+    required String sourceLanguage,
+    required String targetLanguage,
+    Map<String, String> glossary = const {},
+    int batchSize = 20,
+    int contextWindow = 2,
+    int maxRetries = 3,
+    TranslationProgress? onProgress,
+    TranslationBatchCompleted? onBatchCompleted,
+  }) async {
+    if (batchSize < 1 || batchSize > 100) throw ArgumentError.value(batchSize, 'batchSize', '必须在 1–100 之间');
+    if (contextWindow < 0) throw ArgumentError.value(contextWindow, 'contextWindow', '不能小于 0');
+    if (maxRetries < 0 || maxRetries > 8) throw ArgumentError.value(maxRetries, 'maxRetries', '必须在 0–8 之间');
+    final output = [...entries];
+    var completed = output.where((e) => e.target?.isNotEmpty == true).length;
+    onProgress?.call(completed, output.length);
+    for (var start = 0; start < output.length; start += batchSize) {
+      final end = (start + batchSize).clamp(0, output.length).toInt();
+      final indexes = [for (var i = start; i < end; i++) if (output[i].target?.isNotEmpty != true) i];
+      if (indexes.isEmpty) continue;
+      final protected = <ProtectedText>[];
+      final payload = <Map<String, String>>[];
+      for (final index in indexes) {
+        final entry = output[index];
+        final item = _guard.protect(entry.source);
+        protected.add(item);
+        final before = output.sublist((index - contextWindow).clamp(0, output.length).toInt(), index)
+            .map((e) => e.target ?? e.source).join('\n');
+        final after = output.sublist(index + 1, (index + contextWindow + 1).clamp(0, output.length).toInt())
+            .map((e) => e.target ?? e.source).join('\n');
+        payload.add({'source': item.text, 'speaker': entry.speaker ?? '', 'context': '前文：$before\n后文：$after'});
+      }
+      Object? lastError;
+      var translated = <String>[];
+      for (var attempt = 0; attempt <= maxRetries; attempt++) {
+        try {
+          translated = await client.translateBatch(payload, sourceLanguage: sourceLanguage, targetLanguage: targetLanguage, glossary: glossary);
+          for (var i = 0; i < translated.length; i++) { translated[i] = _guard.restore(translated[i], protected[i]); }
+          lastError = null;
+          break;
+        } catch (error) {
+          lastError = error;
+          if (attempt == maxRetries) break;
+          await Future<void>.delayed(Duration(milliseconds: 700 * (1 << attempt)));
+        }
+      }
+      if (lastError != null) throw TranslationBatchException(indexes, lastError);
+      for (var i = 0; i < indexes.length; i++) {
+        output[indexes[i]] = output[indexes[i]].copyWith(target: translated[i], status: EntryStatus.translated);
+        completed++;
+      }
+      onProgress?.call(completed, output.length);
+      await onBatchCompleted?.call(List.unmodifiable(output));
+    }
+    return output;
+  }
+}
+
+class TranslationBatchException implements Exception {
+  const TranslationBatchException(this.entryIndexes, this.cause);
+  final List<int> entryIndexes;
+  final Object cause;
+  @override String toString() => '翻译批次失败（条目索引：${entryIndexes.join(', ')}）：$cause';
+}
