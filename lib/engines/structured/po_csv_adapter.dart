@@ -279,7 +279,7 @@ abstract class _PoCsvAdapter implements EngineAdapter {
       } else if (!quoted) {
         if (ch == ',') comma++;
         if (ch == ';') semicolon++;
-        if (ch == '\\t') tab++;
+        if (ch == '\t') tab++;
       }
     }
     if (semicolon > comma && semicolon >= tab) return ';';
