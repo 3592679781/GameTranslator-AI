@@ -155,6 +155,15 @@ class _TranslationPageState extends ConsumerState<TranslationPage> {
             icon: Icon(paused ? Icons.play_arrow : Icons.pause),
             label: Text(paused ? '继续翻译' : '暂停翻译（完成当前批次后暂停）'),
           )),
+          const SizedBox(height: 8),
+          SizedBox(width: double.infinity, child: OutlinedButton.icon(
+            onPressed: _control == null ? null : () {
+              _control!.cancel();
+              setState(() { paused = false; message = '正在停止任务，当前批次结束后会安全退出…'; messageOk = null; });
+            },
+            icon: const Icon(Icons.stop_circle_outlined),
+            label: const Text('停止任务并保存进度'),
+          )),
         ],
         if (translated > 0) ...[const SizedBox(height: 8), SizedBox(width: double.infinity, child: OutlinedButton.icon(onPressed: running || writingBack ? null : _writeBack, icon: Icon(writingBack ? Icons.hourglass_top : Icons.save_alt), label: Text(writingBack ? '正在写回…' : '备份并写回游戏文件')))],
         if (message != null) Padding(padding: const EdgeInsets.only(top: 10), child: Text(message!, style: Theme.of(context).textTheme.bodySmall?.copyWith(color: messageOk == false ? Theme.of(context).colorScheme.error : messageOk == true ? Colors.green : Theme.of(context).colorScheme.onSurfaceVariant))),
