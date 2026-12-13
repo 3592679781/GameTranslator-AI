@@ -62,6 +62,19 @@ void main() {
       expect(await script.readAsString(), '用户已修改\n');
     });
 
+
+    test('preserves UTF-8 BOM when writing translated text', () async {
+      final script = File('${data.path}/Bom.txt');
+      await script.writeAsBytes([0xEF, 0xBB, 0xBF, ...'原文\\n'.codeUnits]);
+      final adapter = WolfRpgAdapter();
+      final entry = (await adapter.extract(root.path)).single;
+
+      await adapter.apply(root.path, [entry.copyWith(target: 'translated')], createBackup: true);
+      final bytes = await script.readAsBytes();
+      expect(bytes.take(3), [0xEF, 0xBB, 0xBF]);
+      expect(String.fromCharCodes(bytes.skip(3)), 'translated\\n');
+    });
+
     test('does not extract binary or Shift-JIS text as garbled UTF-8', () async {
       final binary = File('${data.path}/Legacy.txt');
       await binary.writeAsBytes([0x82, 0xA0, 0x82, 0xA2]);
