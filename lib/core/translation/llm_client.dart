@@ -29,8 +29,7 @@ class LlmClient {
   final Dio _dio;
   int _keyIndex = 0;
 
-  /// Fetch model IDs from an OpenAI-compatible provider's /models endpoint.
-  /// The caller can choose one of the returned IDs without hard-coding a catalog.
+  /// Fetch the current model catalog from an OpenAI-compatible provider.
   Future<List<String>> fetchModels() async {
     if (config.provider != 'ai') {
       throw StateError('当前翻译服务不提供 OpenAI 兼容模型列表');
@@ -40,7 +39,6 @@ class LlmClient {
     }
     final response = await _dio.get<dynamic>(
       '${config.baseUrl.replaceFirst(RegExp(r'/+
-    List<Map<String, String>> items, {
     required String sourceLanguage,
     required String targetLanguage,
     Map<String, String> glossary = const {},
@@ -121,13 +119,16 @@ class LlmClient {
     String source,
     String target,
   ) async {
-    final from = _languageCode(source).replaceAll('zh-Hans', 'zh-CN').replaceAll('zh-Hant', 'zh-TW');
-    final to = _languageCode(target).replaceAll('zh-Hans', 'zh-CN').replaceAll('zh-Hant', 'zh-TW');
+    final from = _languageCode(source)
+        .replaceAll('zh-Hans', 'zh-CN')
+        .replaceAll('zh-Hant', 'zh-TW');
+    final to = _languageCode(target)
+        .replaceAll('zh-Hans', 'zh-CN')
+        .replaceAll('zh-Hant', 'zh-TW');
     if (from.isEmpty || to.isEmpty) {
       throw ArgumentError('MyMemory 必须指定源语言和目标语言');
     }
-    // MyMemory is a small free fallback (anonymous quota is limited).
-    // Keep each request short and preserve the original item order.
+    // Anonymous service has a low quota; keep calls bounded and ordered.
     final results = await Future.wait(items.map((item) async {
       final response = await _dio.get<Map<String, dynamic>>(
         'https://api.mymemory.translated.net/get',
@@ -137,9 +138,9 @@ class LlmClient {
         },
       );
       final data = response.data;
-      final translated = data?['responseData'] is Map
-          ? (data!['responseData'] as Map)['translatedText']
-          : null;
+      final responseData = data?['responseData'];
+      final translated =
+          responseData is Map ? responseData['translatedText'] : null;
       if (translated is! String || translated.isEmpty) {
         throw const FormatException('MyMemory 未返回译文');
       }
@@ -235,7 +236,9 @@ class LlmClient {
     );
     final data = response.data;
     final rows = data is Map ? data['data'] : null;
-    if (rows is! List) throw const FormatException('模型列表格式不正确：缺少 data 数组');
+    if (rows is! List) {
+      throw const FormatException('模型列表格式不正确：缺少 data 数组');
+    }
     final models = rows
         .whereType<Map>()
         .map((row) => row['id'])
