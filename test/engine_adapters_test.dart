@@ -41,7 +41,7 @@ void main() {
       expect(await file.readAsString(), contains('第一行译文'));
       expect(await file.readAsString(), contains('第二行译文'));
       final roundTrip = await adapter.extract(root.path);
-      expect(roundTrip.map((entry) => entry.source), contains('第一行译文\\n第二行译文'));
+      expect(roundTrip.map((entry) => entry.source), contains('第一行译文\n第二行译文'));
       expect(roundTrip.map((entry) => entry.source), containsAll(['译文', '译文']));
     });
 
@@ -86,16 +86,16 @@ void main() {
       await dir.create(recursive: true);
       final file = File('${dir.path}/script.rpy');
       await file.writeAsString(
-        'translate chinese strings:\\n'
-        '    old "Hello"\\n'
-        '    new "Hello"\\n',
+        'translate chinese strings:\n'
+        '    old "Hello"\n'
+        '    new "Hello"\n',
       );
       final adapter = RenpyAdapter();
       final entries = await adapter.extract(root.path);
       await file.writeAsString(
-        'translate chinese strings:\\n'
-        '    old "Hello"\\n'
-        '    new "Changed by another editor"\\n',
+        'translate chinese strings:\n'
+        '    old "Hello"\n'
+        '    new "Changed by another editor"\n',
       );
       final changed = await file.readAsString();
       await expectLater(
@@ -111,25 +111,25 @@ void main() {
       await dir.create(recursive: true);
       final file = File('${dir.path}/multi.rpy');
       await file.writeAsString(
-        'translate chinese strings:\\n'
-        '    old """First\\n'
-        'line"""\\n'
-        '    new """First\\n'
-        'line"""\\n'
-        '    old """Second\\n'
-        'line"""\\n'
-        '    new """Second\\n'
-        'line"""\\n',
+        'translate chinese strings:\n'
+        '    old """First\n'
+        'line"""\n'
+        '    new """First\n'
+        'line"""\n'
+        '    old """Second\n'
+        'line"""\n'
+        '    new """Second\n'
+        'line"""\n',
       );
       final adapter = RenpyAdapter();
       final entries = await adapter.extract(root.path);
       expect(entries, hasLength(2));
       await adapter.apply(root.path, [
-        entries[0].copyWith(target: '第一条\\n内容\\n增加一行'),
+        entries[0].copyWith(target: '第一条\n内容\n增加一行'),
         entries[1].copyWith(target: '第二条'),
       ], createBackup: true);
       final result = await file.readAsString();
-      expect(result, contains('new """第一条\\n内容\\n增加一行"""'));
+      expect(result, contains('new """第一条\n内容\n增加一行"""'));
       expect(result, contains('new """第二条"""'));
       expect(await adapter.extract(root.path), hasLength(2));
     });
