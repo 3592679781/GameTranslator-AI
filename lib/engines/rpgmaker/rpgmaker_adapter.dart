@@ -70,6 +70,16 @@ class RpgMakerAdapter implements EngineAdapter {
             continue;
           }
         }
+        // RPG Maker MZ Show Text (101) can carry a speaker name in
+        // parameters[4]. MV files normally omit this field.
+        if (child is Map && child['code'] == 101 && child['parameters'] is List) {
+          final parameters = child['parameters'] as List;
+          if (parameters.length > 4 &&
+              parameters[4] is String &&
+              (parameters[4] as String).trim().isNotEmpty) {
+            out.add(_entry(file, '$childPath.parameters[4]', parameters[4] as String));
+          }
+        }
         if (child is Map && child['code'] == 102 && child['parameters'] is List && (child['parameters'] as List).isNotEmpty) {
           final options = child['parameters'][0];
           if (options is List) {
