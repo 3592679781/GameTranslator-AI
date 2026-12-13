@@ -145,7 +145,7 @@ class WolfRpgAdapter implements EngineAdapter {
       final nativeFiles = <String>[];
       await for (final entity in root.list(recursive: true, followLinks: false)) {
         if (entity is! File) continue;
-        final relative = p.relative(entity.path, from: root.path).replaceAll('\\\\', '/');
+        final relative = p.relative(entity.path, from: root.path).replaceAll('\\', '/');
         final lower = relative.toLowerCase();
         if (((lower.startsWith('basicdata/') || lower.contains('/basicdata/')) &&
                 (lower.endsWith('.dat') || lower.endsWith('.project')) &&
