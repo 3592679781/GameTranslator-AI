@@ -11,6 +11,7 @@
 - Added Android foreground translation notification with progress updates.
 - Added project-import scanning and file-read progress reporting.
 - Added built-in source/target language presets, automatic source detection and custom language entry.
+- Added persistent translation task logs, recent task history, and interrupted-session recovery guidance.
 - Added CI checks for analysis, tests, release APK build and artifact upload.
 
 This is a development build. Real-device compatibility testing with representative games is still required.

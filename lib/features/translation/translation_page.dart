@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/storage/storage_providers.dart';
+import '../../core/storage/task_log_repository.dart';
 import '../../core/background/foreground_translation_service.dart';
 import '../../core/models/entry.dart';
 import '../../core/translation/llm_client.dart';
@@ -56,6 +57,83 @@ class _TranslationPageState extends ConsumerState<TranslationPage> {
   int total = 0;
   String? message;
   bool? messageOk;
+  String? _activeTaskId;
+  String? _activeProjectId;
+  String? _activeProjectName;
+
+  Future<void> _recordTaskEvent({
+    required String taskId,
+    required String projectId,
+    required String projectName,
+    required String event,
+    required String message,
+    int? completed,
+    int? total,
+  }) async {
+    try {
+      await ref.read(taskLogRepositoryProvider).add(
+        taskId: taskId,
+        projectId: projectId,
+        projectName: projectName,
+        event: event,
+        message: message,
+        completed: completed,
+        total: total,
+      );
+      if (mounted) ref.invalidate(taskLogsProvider(projectId));
+    } catch (_) {
+      // Logging is best-effort and must never interrupt a translation batch.
+    }
+  }
+
+  void _recordActiveTaskEvent({
+    required String event,
+    required String message,
+  }) {
+    final taskId = _activeTaskId;
+    final projectId = _activeProjectId;
+    final projectName = _activeProjectName;
+    if (taskId == null || projectId == null || projectName == null) return;
+    unawaited(_recordTaskEvent(
+      taskId: taskId,
+      projectId: projectId,
+      projectName: projectName,
+      event: event,
+      message: message,
+      completed: completed,
+      total: total,
+    ));
+  }
+
+  String _taskEventTitle(String event) => switch (event) {
+    'started' => '任务已启动',
+    'batch_saved' => '批次已保存',
+    'paused' => '已暂停',
+    'resumed' => '已继续',
+    'stop_requested' => '正在停止',
+    'cancelled' => '任务已停止',
+    'completed' => '任务已完成',
+    'failed' => '任务失败',
+    _ => event,
+  };
+
+  IconData _taskEventIcon(String event) => switch (event) {
+    'completed' => Icons.check_circle_outline,
+    'failed' => Icons.error_outline,
+    'paused' => Icons.pause_circle_outline,
+    'cancelled' || 'stop_requested' => Icons.stop_circle_outlined,
+    'batch_saved' => Icons.save_outlined,
+    _ => Icons.history,
+  };
+
+  String _formatTaskLogTime(int timestamp) {
+    final date = DateTime.fromMillisecondsSinceEpoch(timestamp);
+    final month = date.month.toString().padLeft(2, '0');
+    final day = date.day.toString().padLeft(2, '0');
+    final hour = date.hour.toString().padLeft(2, '0');
+    final minute = date.minute.toString().padLeft(2, '0');
+    return '$month-$day $hour:$minute';
+  }
 
   String _languageLabel(String value) {
     if (value == 'auto') return '自动检测';
@@ -167,18 +245,31 @@ class _TranslationPageState extends ConsumerState<TranslationPage> {
       return;
     }
     final control = TranslationTaskControl();
+    final repository = ref.read(entryRepositoryProvider);
+    final projectId = repository.projectIdFor(project.rootUri);
+    final taskId = DateTime.now().microsecondsSinceEpoch.toString();
+    _activeTaskId = taskId;
+    _activeProjectId = projectId;
+    _activeProjectName = project.name;
     var foregroundStarted = false;
     _control = control;
     setState(() { running = true; paused = false; completed = session.entries.where((e) => e.target?.isNotEmpty == true).length; total = session.entries.length; message = '正在准备翻译…'; messageOk = null; });
     try {
+      await _recordTaskEvent(
+        taskId: taskId,
+        projectId: projectId,
+        projectName: project.name,
+        event: 'started',
+        message: '开始翻译，共 ${session.entries.length} 条文本。',
+        completed: completed,
+        total: total,
+      );
       final settings = await ref.read(settingsRepositoryProvider).load();
       if (settings.apiKeys.isEmpty) throw StateError('请先在「设置」页面配置 API Key');
       await ForegroundTranslationService.start();
       foregroundStarted = true;
-      final repository = ref.read(entryRepositoryProvider);
       final glossaryTerms = await ref.read(glossaryRepositoryProvider).load();
       final glossary = {for (final term in glossaryTerms) term.source: term.target};
-      final projectId = repository.projectIdFor(project.rootUri);
       final service = TranslationService(LlmClient(settings.toLlmConfig()));
       final result = await service.translate(
         entries: session.entries,
@@ -192,18 +283,56 @@ class _TranslationPageState extends ConsumerState<TranslationPage> {
         onBatchCompleted: (updated) async {
           ref.read(projectSessionProvider.notifier).updateEntries(updated);
           await repository.saveEntries(projectId, updated);
+          await _recordTaskEvent(
+            taskId: taskId,
+            projectId: projectId,
+            projectName: project.name,
+            event: 'batch_saved',
+            message: '已安全保存翻译批次。',
+            completed: updated.where((entry) => entry.target?.isNotEmpty == true).length,
+            total: updated.length,
+          );
         },
         control: control,
       );
       ref.read(projectSessionProvider.notifier).updateEntries(result);
+      await _recordTaskEvent(
+        taskId: taskId,
+        projectId: projectId,
+        projectName: project.name,
+        event: 'completed',
+        message: '翻译完成：${result.where((entry) => entry.target?.isNotEmpty == true).length} / ${result.length} 条。',
+        completed: result.where((entry) => entry.target?.isNotEmpty == true).length,
+        total: result.length,
+      );
       if (mounted) setState(() { message = '翻译完成：${result.where((e) => e.target?.isNotEmpty == true).length} / ${result.length} 条'; messageOk = true; });
     } catch (error) {
-      if (mounted) setState(() { message = '翻译中断：$error。已完成批次已保存，可再次开始续翻。'; messageOk = false; });
+      final wasCancelled = error is TranslationCancelledException;
+      await _recordTaskEvent(
+        taskId: taskId,
+        projectId: projectId,
+        projectName: project.name,
+        event: wasCancelled ? 'cancelled' : 'failed',
+        message: wasCancelled
+            ? '任务已停止，已完成批次已保存，可继续翻译剩余文本。'
+            : '翻译失败：$error。已完成批次已保存。',
+        completed: completed,
+        total: total,
+      );
+      if (mounted) setState(() {
+        message = wasCancelled
+            ? '任务已停止，已完成批次已保存，可再次开始续翻。'
+            : '翻译中断：$error。已完成批次已保存，可再次开始续翻。';
+        messageOk = !wasCancelled;
+      });
     } finally {
       if (foregroundStarted) {
         try { await ForegroundTranslationService.stop(); } catch (_) {}
       }
       _control = null;
+      _activeTaskId = null;
+      _activeProjectId = null;
+      _activeProjectName = null;
       if (mounted) setState(() { running = false; paused = false; });
     }
   }
@@ -262,6 +391,12 @@ class _TranslationPageState extends ConsumerState<TranslationPage> {
     final session = ref.watch(projectSessionProvider);
     final entries = session.entries;
     final translated = entries.where((e) => e.target?.isNotEmpty == true).length;
+    final projectId = session.project == null
+        ? null
+        : ref.read(entryRepositoryProvider).projectIdFor(session.project!.rootUri);
+    final taskLogAsync = projectId == null
+        ? null
+        : ref.watch(taskLogsProvider(projectId));
     return ListView(padding: const EdgeInsets.all(20), children: [
       Text('翻译任务', style: Theme.of(context).textTheme.headlineMedium?.copyWith(fontWeight: FontWeight.w800)),
       const SizedBox(height: 6), const Text('三个引擎共用同一套 AI 翻译核心。'),
@@ -294,8 +429,15 @@ class _TranslationPageState extends ConsumerState<TranslationPage> {
           SizedBox(width: double.infinity, child: OutlinedButton.icon(
             onPressed: _control == null ? null : () {
               setState(() {
-                if (paused) { _control!.resume(); paused = false; }
-                else { _control!.pause(); paused = true; }
+                if (paused) {
+                  _control!.resume();
+                  paused = false;
+                  _recordActiveTaskEvent(event: 'resumed', message: '用户继续了翻译任务。');
+                } else {
+                  _control!.pause();
+                  paused = true;
+                  _recordActiveTaskEvent(event: 'paused', message: '用户请求暂停；当前批次结束后暂停。');
+                }
               });
             },
             icon: Icon(paused ? Icons.play_arrow : Icons.pause),
@@ -305,6 +447,7 @@ class _TranslationPageState extends ConsumerState<TranslationPage> {
           SizedBox(width: double.infinity, child: OutlinedButton.icon(
             onPressed: _control == null ? null : () {
               _control!.cancel();
+              _recordActiveTaskEvent(event: 'stop_requested', message: '用户请求安全停止，当前批次结束后退出。');
               setState(() { paused = false; message = '正在停止任务，当前批次结束后会安全退出…'; messageOk = null; });
             },
             icon: const Icon(Icons.stop_circle_outlined),
@@ -314,6 +457,55 @@ class _TranslationPageState extends ConsumerState<TranslationPage> {
         if (translated > 0) ...[const SizedBox(height: 8), SizedBox(width: double.infinity, child: OutlinedButton.icon(onPressed: running || writingBack ? null : _writeBack, icon: Icon(writingBack ? Icons.hourglass_top : Icons.save_alt), label: Text(writingBack ? '正在写回…' : '备份并写回游戏文件')))],
         if (message != null) Padding(padding: const EdgeInsets.only(top: 10), child: Text(message!, style: Theme.of(context).textTheme.bodySmall?.copyWith(color: messageOk == false ? Theme.of(context).colorScheme.error : messageOk == true ? Colors.green : Theme.of(context).colorScheme.onSurfaceVariant))),
       ]))),
+
+      if (taskLogAsync != null) ...[
+        const SizedBox(height: 18),
+        Text('最近任务记录', style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
+        const SizedBox(height: 8),
+        taskLogAsync.when(
+          loading: () => const LinearProgressIndicator(),
+          error: (error, stack) => Text('任务记录读取失败：$error', style: Theme.of(context).textTheme.bodySmall),
+          data: (items) {
+            if (items.isEmpty) {
+              return const Card(child: ListTile(
+                leading: Icon(Icons.history),
+                title: Text('暂无任务记录'),
+                subtitle: Text('开始翻译后，会在这里保留最近任务状态。'),
+              ));
+            }
+            final latestEvent = items.first.event;
+            final mayHaveBeenInterrupted = !running && const {
+              'started', 'batch_saved', 'paused', 'resumed', 'stop_requested',
+            }.contains(latestEvent);
+            return Column(
+              children: [
+                if (mayHaveBeenInterrupted)
+                  const Card(
+                    child: ListTile(
+                      leading: Icon(Icons.info_outline),
+                      title: Text('上次任务可能意外中断'),
+                      subtitle: Text('已保存的翻译批次仍在本地。再次开始翻译即可跳过已完成条目，继续剩余内容。'),
+                    ),
+                  ),
+                Card(
+                  child: Column(
+                    children: items.map((item) => ListTile(
+                      dense: true,
+                      leading: Icon(_taskEventIcon(item.event)),
+                      title: Text(_taskEventTitle(item.event)),
+                      subtitle: Text(item.message, maxLines: 2, overflow: TextOverflow.ellipsis),
+                      trailing: Text(
+                        _formatTaskLogTime(item.createdAt),
+                        style: Theme.of(context).textTheme.labelSmall,
+                      ),
+                    )).toList(),
+                  ),
+                ),
+              ],
+            );
+          },
+        ),
+      ],
       const SizedBox(height: 18),
       Text('翻译预览', style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
       const SizedBox(height: 8),
