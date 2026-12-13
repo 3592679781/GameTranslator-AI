@@ -21,7 +21,7 @@ class WolfRpgAdapter implements EngineAdapter {
   String get id => 'wolfrpg';
 
   @override
-  String get displayName => 'WOLF RPG Editor（文本资源阶段）';
+  String get displayName => 'WOLF RPG Editor（CommonEvent 旧版 + TXT）';
 
   Directory _dataDirectory(String rootPath) {
     final root = Directory(rootPath);
@@ -257,6 +257,9 @@ class WolfRpgAdapter implements EngineAdapter {
       }
       final encoded = utf8.encode(target);
       final length = encoded.length + 1;
+      if (length > WolfCommonEventParser.maxStringBytes) {
+        throw FormatException('WOLF CommonEvent 译文超过单条字符串安全上限：${entry.locator}');
+      }
       final replacement = <int>[
         length & 0xff,
         (length >> 8) & 0xff,
