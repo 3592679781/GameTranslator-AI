@@ -58,22 +58,27 @@ class XUnityAdapter implements EngineAdapter {
 
   int _findSeparator(String line) {
     for (var i = 0; i < line.length; i++) {
-      if (line[i] == '=' && (i == 0 || line[i - 1] != r'\\')) return i;
+      if (line[i] != '=') continue;
+      var backslashes = 0;
+      for (var j = i - 1; j >= 0 && line[j] == r'\' ; j--) {
+        backslashes++;
+      }
+      if (backslashes.isEven) return i;
     }
     return -1;
   }
 
   String _decode(String value) => value
-      .replaceAll(r'\\n', '\n')
-      .replaceAll(r'\\r', '\r')
-      .replaceAll(r'\\=', '=')
-      .replaceAll(r'\\\\', '\\');
+      .replaceAll(r'\n', '\n')
+      .replaceAll(r'\r', '\r')
+      .replaceAll(r'\=', '=')
+      .replaceAll(r'\\', r'\');
 
   String _encode(String value) => value
-      .replaceAll('\\', r'\\\\')
-      .replaceAll('=', r'\\=')
-      .replaceAll('\n', r'\\n')
-      .replaceAll('\r', r'\\r');
+      .replaceAll(r'\', r'\\')
+      .replaceAll('=', r'\=')
+      .replaceAll('\n', r'\n')
+      .replaceAll('\r', r'\r');
 
   /// Creates a standalone XUnity translation file in the selected language
   /// folder. Existing files are backed up before replacement.
