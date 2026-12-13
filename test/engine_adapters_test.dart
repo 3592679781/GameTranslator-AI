@@ -40,6 +40,31 @@ void main() {
       expect(await File('${file.path}.game-translator.bak').exists(), isTrue);
       expect(await file.readAsString(), contains('第一行译文'));
       expect(await file.readAsString(), contains('第二行译文'));
+      final roundTrip = await adapter.extract(root.path);
+      expect(roundTrip.map((entry) => entry.source), contains('第一行译文\\n第二行译文'));
+      expect(roundTrip.map((entry) => entry.source), containsAll(['译文', '译文']));
+    });
+
+    test('RPG Maker refuses stale source without changing file or creating backup', () async {
+      final data = Directory('${root.path}/data');
+      await data.create();
+      final file = File('${data.path}/Map001.json');
+      await file.writeAsString(jsonEncode({
+        'events': [null, {'pages': [{'list': [
+          {'code': 401, 'parameters': ['Original line']},
+        ]}]}],
+      }));
+      final adapter = RpgMakerAdapter();
+      final entries = await adapter.extract(root.path);
+      expect(entries, hasLength(1));
+      const changed = '{"events":[null,{"pages":[{"list":[{"code":401,"parameters":["Edited outside app"]}]}]}]}';
+      await file.writeAsString(changed);
+      await expectLater(
+        adapter.apply(root.path, [entries.single.copyWith(target: '译文')], createBackup: true),
+        throwsA(isA<FormatException>()),
+      );
+      expect(await file.readAsString(), changed);
+      expect(await File('${file.path}.game-translator.bak').exists(), isFalse);
     });
 
     test('RenPy imports official old/new pairs and writes new line', () async {
