@@ -35,7 +35,9 @@ class WolfRpgAdapter implements EngineAdapter {
   Future<bool> _hasMarker(String rootPath) async {
     final root = Directory(rootPath);
     final data = _dataDirectory(rootPath);
-    if (!await root.exists() || !await data.exists()) return false;
+    if (!await root.exists()) return false;
+    if (await File(p.join(root.path, '.game-translator', 'wolf-archives.txt')).exists()) return true;
+    if (!await data.exists()) return false;
     final markers = [
       File(p.join(data.path, 'BasicData', 'Game.dat')),
       File(p.join(data.path, 'BasicData', 'GamePro.dat')),
@@ -68,6 +70,13 @@ class WolfRpgAdapter implements EngineAdapter {
       throw const FormatException('未找到 WOLF RPG Editor 的 BasicData/Game.dat 标记。');
     }
     final root = Directory(directoryUri);
+    final archiveMarker = File(p.join(root.path, '.game-translator', 'wolf-archives.txt'));
+    if (await archiveMarker.exists()) {
+      final archives = await archiveMarker.readAsLines();
+      throw FormatException(
+        '检测到 WOLF RPG 封包：${archives.join('、')}。当前版本不会复制、解密或重建 .wolf 封包，因此暂时无法安全提取其中的游戏文本。',
+      );
+    }
     final result = <TranslationEntry>[];
     await for (final entity in root.list(recursive: true, followLinks: false)) {
       if (entity is! File) continue;
@@ -129,6 +138,9 @@ class WolfRpgAdapter implements EngineAdapter {
   }) async {
     if (!await _hasMarker(directoryUri)) {
       throw const FormatException('WOLF RPG 项目标记不存在，拒绝写回。');
+    }
+    if (await File(p.join(directoryUri, '.game-translator', 'wolf-archives.txt')).exists()) {
+      throw const FormatException('检测到 WOLF RPG .wolf 封包；当前版本不支持封包写回，已拒绝修改。');
     }
     final grouped = <String, List<TranslationEntry>>{};
     for (final entry in entries.where((entry) => entry.target?.isNotEmpty == true)) {
