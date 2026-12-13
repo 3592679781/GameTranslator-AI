@@ -76,6 +76,21 @@ void main() {
       expect(utf8.decode(bytes.skip(3)), 'translated\\n');
     });
 
+
+    test('reports native WOLF binary files instead of returning an empty success', () async {
+      await File('${basic.path}/SysDatabase.dat').writeAsBytes([0x57, 0x4F, 0x4C, 0x46]);
+      final adapter = WolfRpgAdapter();
+
+      await expectLater(
+        adapter.extract(root.path),
+        throwsA(isA<FormatException>().having(
+          (error) => error.message,
+          'message',
+          contains('.dat/.mps'),
+        )),
+      );
+    });
+
     test('does not extract binary or Shift-JIS text as garbled UTF-8', () async {
       final binary = File('${data.path}/Legacy.txt');
       await binary.writeAsBytes([0x82, 0xA0, 0x82, 0xA2]);
