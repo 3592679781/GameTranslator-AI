@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/storage/storage_providers.dart';
+import '../../core/background/foreground_translation_service.dart';
 import '../../core/models/entry.dart';
 import '../../core/translation/llm_client.dart';
 import '../../core/translation/translation_service.dart';
@@ -34,11 +35,14 @@ class _TranslationPageState extends ConsumerState<TranslationPage> {
       return;
     }
     final control = TranslationTaskControl();
+    var foregroundStarted = false;
     _control = control;
     setState(() { running = true; paused = false; completed = session.entries.where((e) => e.target?.isNotEmpty == true).length; total = session.entries.length; message = '正在准备翻译…'; messageOk = null; });
     try {
       final settings = await ref.read(settingsRepositoryProvider).load();
       if (settings.apiKeys.isEmpty) throw StateError('请先在「设置」页面配置 API Key');
+      await ForegroundTranslationService.start();
+      foregroundStarted = true;
       final repository = ref.read(entryRepositoryProvider);
       final glossaryTerms = await ref.read(glossaryRepositoryProvider).load();
       final glossary = {for (final term in glossaryTerms) term.source: term.target};
@@ -49,7 +53,10 @@ class _TranslationPageState extends ConsumerState<TranslationPage> {
         sourceLanguage: sourceLanguage.text.trim().isEmpty ? 'auto' : sourceLanguage.text.trim(),
         targetLanguage: targetLanguage.text.trim().isEmpty ? '简体中文' : targetLanguage.text.trim(),
         glossary: glossary,
-        onProgress: (done, count) { if (mounted) setState(() { completed = done; total = count; }); },
+        onProgress: (done, count) {
+          if (mounted) setState(() { completed = done; total = count; });
+          ForegroundTranslationService.updateProgress(done, count);
+        },
         onBatchCompleted: (updated) async {
           ref.read(projectSessionProvider.notifier).updateEntries(updated);
           await repository.saveEntries(projectId, updated);
@@ -60,7 +67,13 @@ class _TranslationPageState extends ConsumerState<TranslationPage> {
       if (mounted) setState(() { message = '翻译完成：${result.where((e) => e.target?.isNotEmpty == true).length} / ${result.length} 条'; messageOk = true; });
     } catch (error) {
       if (mounted) setState(() { message = '翻译中断：$error。已完成批次已保存，可再次开始续翻。'; messageOk = false; });
-    } finally { _control = null; if (mounted) setState(() { running = false; paused = false; }); }
+    } finally {
+      if (foregroundStarted) {
+        try { await ForegroundTranslationService.stop(); } catch (_) {}
+      }
+      _control = null;
+      if (mounted) setState(() { running = false; paused = false; });
+    }
   }
 
   Future<void> _editTranslation(TranslationEntry entry) async {
