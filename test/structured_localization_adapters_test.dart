@@ -106,6 +106,30 @@ void main() {
       expect(await File('${file.path}.game-translator.bak').exists(), isFalse);
     });
 
+    test('Visionaire CSV preserves CRLF and preflights all files before replacement', () async {
+      await File('${root.path}/adventure.ved').writeAsString('<visionaire/>');
+      final first = File('${root.path}/a.csv');
+      final second = File('${root.path}/b.csv');
+      await first.writeAsString('id,en,zh\r\n1,First,\r\n');
+      await second.writeAsString('id,en,zh\r\n2,Second,\r\n');
+      final adapter = VisionaireAdapter();
+      final entries = await adapter.extract(root.path);
+      final firstEntry = entries.singleWhere((entry) => entry.source == 'First');
+      final secondEntry = entries.singleWhere((entry) => entry.source == 'Second');
+      await second.writeAsString('id,en,zh\r\n2,Changed externally,\r\n');
+      final firstBefore = await first.readAsString();
+      await expectLater(
+        adapter.apply(root.path, [
+          firstEntry.copyWith(target: '第一'),
+          secondEntry.copyWith(target: '第二'),
+        ], createBackup: true),
+        throwsA(isA<FormatException>()),
+      );
+      expect(await first.readAsString(), firstBefore);
+      expect(firstBefore, contains('\r\n'));
+      expect(await File('${first.path}.game-translator.bak').exists(), isFalse);
+      expect(await File('${first.path}.game-translator.tmp').exists(), isFalse);
+    });
     test('Visionaire detects .ved and preserves semicolon CSV exchange format', () async {
       await File('${root.path}/adventure.ved').writeAsString('<visionaire/>');
       final file = File('${root.path}/texts.csv');
