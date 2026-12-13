@@ -1,17 +1,17 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
-/// Bounded read-only parser for modern UTF-8 WOLF database .project files.
+/// Bounded parser for the metadata companion of modern UTF-8 WOLF databases.
 ///
-/// The older SysDataBaseBasic.project layout uses Shift-JIS and is deliberately
-/// rejected until a verified CP932 decoder is available.
+/// The older SysDatabaseBasic.project CP932 layout is intentionally rejected
+/// until a verified decoder and real fixtures are available.
 class WolfDatabaseProjectParser {
   const WolfDatabaseProjectParser();
 
   static const int maxFileBytes = 64 * 1024 * 1024;
   static const int maxTypes = 10000;
   static const int maxProperties = 10000;
-  static const int maxDataTitles = 100000;
+  static const int maxRecords = 100000;
   static const int maxStringBytes = 4 * 1024 * 1024;
   static const int maxArrayItems = 1000000;
 
@@ -20,11 +20,9 @@ class WolfDatabaseProjectParser {
       throw const FormatException('WOLF database .project exceeds the 64 MiB safety limit.');
     }
     final cursor = _ProjectCursor(bytes);
-    final typeCount = cursor.readU4();
-    if (typeCount > maxTypes) {
-      throw FormatException('WOLF database .project has too many types: $typeCount');
-    }
+    final typeCount = cursor.readCount(maxTypes, 'type');
     final types = <WolfDatabaseType>[];
+
     for (var typeIndex = 0; typeIndex < typeCount; typeIndex++) {
       final name = cursor.readString();
       final propertyCount = cursor.readCount(maxProperties, 'property');
@@ -33,74 +31,52 @@ class WolfDatabaseProjectParser {
         (_) => cursor.readString(),
         growable: false,
       );
-      final dataCount = cursor.readCount(maxDataTitles, 'data title');
-      final dataTitles = List<String>.generate(
-        dataCount,
+      final recordCount = cursor.readCount(maxRecords, 'record name');
+      final recordNames = List<String>.generate(
+        recordCount,
         (_) => cursor.readString(),
         growable: false,
       );
-      final memo = cursor.readString();
+      final description = cursor.readString(allowEmbeddedNul: true);
 
-      final functionTypeCount = cursor.readU4();
-      if (functionTypeCount != 100) {
+      // The metadata block starts with one byte per property. Remaining bytes
+      // are retained as opaque metadata; their meaning varies by WOLF version.
+      final metadataLength = cursor.readCount(maxArrayItems, 'field metadata byte');
+      if (metadataLength < propertyCount) {
         throw FormatException(
-          'Unsupported WOLF database project special-function table length: $functionTypeCount (expected 100).',
+          'WOLF database .project field metadata is shorter than its property list in type $typeIndex.',
         );
       }
-      final functionTypes = List<int>.generate(100, (_) => cursor.readU1(), growable: false);
-      if (functionTypes.any((value) => value > 3)) {
-        throw FormatException('Unknown special-function type in database project type $typeIndex.');
-      }
+      final metadata = cursor.readBytes(metadataLength);
+      final fieldTypes = metadata.sublist(0, propertyCount);
 
       final stringTable = cursor.readStringArray();
-      final specialStringsLength = cursor.readCount(maxProperties, 'special-function string');
-      if (specialStringsLength != propertyCount) {
-        throw FormatException('Special-function string count does not match property count in type $typeIndex.');
-      }
-      final specialStrings = List<List<String>>.generate(
-        specialStringsLength,
-        (_) => cursor.readStringArray(),
-        growable: false,
-      );
-
-      final specialValuesLength = cursor.readCount(maxProperties, 'special-function value');
-      if (specialValuesLength != propertyCount) {
-        throw FormatException('Special-function value count does not match property count in type $typeIndex.');
-      }
-      final specialValues = List<List<int>>.generate(
-        specialValuesLength,
-        (_) => cursor.readU4Array(),
-        growable: false,
-      );
-
-      final defaultValueLength = cursor.readCount(maxProperties, 'default value');
-      if (defaultValueLength != propertyCount) {
-        throw FormatException('Default-value count does not match property count in type $typeIndex.');
-      }
-      final defaults = List<int>.generate(
-        defaultValueLength,
-        (_) => cursor.readS4(),
-        growable: false,
-      );
+      final specialFunctionStrings = cursor.readNestedStringArray();
+      final specialFunctionValues = cursor.readNestedU4Array();
+      final defaultValues = cursor.readS4Array();
 
       types.add(WolfDatabaseType(
         name: name,
         properties: List.unmodifiable(properties),
-        dataTitles: List.unmodifiable(dataTitles),
-        memo: memo,
-        specialFunctionTypes: List.unmodifiable(functionTypes),
+        recordNames: List.unmodifiable(recordNames),
+        description: description,
+        fieldTypes: List.unmodifiable(fieldTypes),
+        opaqueFieldMetadata: List.unmodifiable(metadata.sublist(propertyCount)),
         stringTable: List.unmodifiable(stringTable),
         specialFunctionStrings: List.unmodifiable(
-          specialStrings.map((items) => List<String>.unmodifiable(items)),
+          specialFunctionStrings.map(List<String>.unmodifiable),
         ),
         specialFunctionValues: List.unmodifiable(
-          specialValues.map((items) => List<int>.unmodifiable(items)),
+          specialFunctionValues.map(List<int>.unmodifiable),
         ),
-        defaultValues: List.unmodifiable(defaults),
+        defaultValues: List.unmodifiable(defaultValues),
       ));
     }
+
     if (!cursor.isAtEnd) {
-      throw FormatException('Unexpected trailing bytes in WOLF database .project (${cursor.remaining} bytes).');
+      throw FormatException(
+        'Unexpected trailing bytes in WOLF database .project (${cursor.remaining} bytes).',
+      );
     }
     return WolfDatabaseProject(types: List.unmodifiable(types));
   }
@@ -115,9 +91,10 @@ class WolfDatabaseType {
   const WolfDatabaseType({
     required this.name,
     required this.properties,
-    required this.dataTitles,
-    required this.memo,
-    required this.specialFunctionTypes,
+    required this.recordNames,
+    required this.description,
+    required this.fieldTypes,
+    required this.opaqueFieldMetadata,
     required this.stringTable,
     required this.specialFunctionStrings,
     required this.specialFunctionValues,
@@ -126,9 +103,10 @@ class WolfDatabaseType {
 
   final String name;
   final List<String> properties;
-  final List<String> dataTitles;
-  final String memo;
-  final List<int> specialFunctionTypes;
+  final List<String> recordNames;
+  final String description;
+  final List<int> fieldTypes;
+  final List<int> opaqueFieldMetadata;
   final List<String> stringTable;
   final List<List<String>> specialFunctionStrings;
   final List<List<int>> specialFunctionValues;
@@ -145,7 +123,9 @@ class _ProjectCursor {
 
   void require(int count) {
     if (count < 0 || count > remaining) {
-      throw FormatException('Truncated WOLF database .project at byte $offset (need $count, have $remaining).');
+      throw FormatException(
+        'Truncated WOLF database .project at byte $offset (need $count, have $remaining).',
+      );
     }
   }
 
@@ -156,53 +136,103 @@ class _ProjectCursor {
 
   int readU4() {
     require(4);
-    final value = ByteData.sublistView(bytes, offset, offset + 4).getUint32(0, Endian.little);
+    final value = ByteData.sublistView(bytes, offset, offset + 4)
+        .getUint32(0, Endian.little);
     offset += 4;
     return value;
   }
 
   int readS4() {
     require(4);
-    final value = ByteData.sublistView(bytes, offset, offset + 4).getInt32(0, Endian.little);
+    final value = ByteData.sublistView(bytes, offset, offset + 4)
+        .getInt32(0, Endian.little);
     offset += 4;
     return value;
   }
 
   int readCount(int maximum, String label) {
     final count = readU4();
-    if (count > maximum) throw FormatException('WOLF database .project $label count is unreasonable: $count');
+    if (count > maximum) {
+      throw FormatException(
+        'WOLF database .project $label count is unreasonable: $count',
+      );
+    }
     return count;
   }
 
-  String readString() {
-    final length = readU4();
-    if (length == 0 || length > WolfDatabaseProjectParser.maxStringBytes) {
-      throw FormatException('Invalid WOLF database .project string length: $length');
+  Uint8List readBytes(int count) {
+    require(count);
+    final result = bytes.sublist(offset, offset + count);
+    offset += count;
+    return result;
+  }
+
+  String readString({bool allowEmbeddedNul = false}) {
+    final length = readCount(maxStringBytes, 'string byte');
+    if (length == 0) {
+      throw const FormatException('Invalid empty-length WOLF database .project string.');
     }
-    require(length);
-    final raw = bytes.sublist(offset, offset + length);
-    offset += length;
-    var end = raw.length;
-    while (end > 0 && raw[end - 1] == 0) {
-      end--;
+    final raw = readBytes(length);
+    if (raw.last != 0) {
+      throw FormatException(
+        'Unterminated WOLF database .project string near byte ${offset - length}.',
+      );
+    }
+    final payload = raw.sublist(0, raw.length - 1);
+    if (!allowEmbeddedNul && payload.contains(0)) {
+      throw FormatException(
+        'Embedded NUL in WOLF database .project string near byte ${offset - length}.',
+      );
     }
     try {
-      return utf8.decode(raw.sublist(0, end), allowMalformed: false);
+      return utf8.decode(payload, allowMalformed: false);
     } on FormatException {
-      throw FormatException('WOLF database .project contains non-UTF-8 text near byte ${offset - length}.');
+      throw FormatException(
+        'WOLF database .project contains non-UTF-8 text near byte ${offset - length}.',
+      );
     }
   }
 
   List<String> readStringArray() {
-    final count = readCount(WolfDatabaseProjectParser.maxArrayItems, 'string-array');
+    final count = readCount(maxArrayItems, 'string-array');
     return List<String>.generate(count, (_) => readString(), growable: false);
   }
 
+  List<List<String>> readNestedStringArray() {
+    final count = readCount(maxProperties, 'nested string-array');
+    return List<List<String>>.generate(
+      count,
+      (_) => List<String>.unmodifiable(readStringArray()),
+      growable: false,
+    );
+  }
+
   List<int> readU4Array() {
-    final count = readCount(WolfDatabaseProjectParser.maxArrayItems, 'integer-array');
+    final count = readCount(maxArrayItems, 'integer-array');
     if (count > remaining ~/ 4) {
-      throw FormatException('Truncated WOLF database .project integer array at byte $offset.');
+      throw FormatException(
+        'Truncated WOLF database .project integer array at byte $offset.',
+      );
     }
     return List<int>.generate(count, (_) => readU4(), growable: false);
+  }
+
+  List<List<int>> readNestedU4Array() {
+    final count = readCount(maxProperties, 'nested integer-array');
+    return List<List<int>>.generate(
+      count,
+      (_) => List<int>.unmodifiable(readU4Array()),
+      growable: false,
+    );
+  }
+
+  List<int> readS4Array() {
+    final count = readCount(maxArrayItems, 'default-value');
+    if (count > remaining ~/ 4) {
+      throw FormatException(
+        'Truncated WOLF database .project default-value array at byte $offset.',
+      );
+    }
+    return List<int>.generate(count, (_) => readS4(), growable: false);
   }
 }
