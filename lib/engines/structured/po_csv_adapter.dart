@@ -181,7 +181,7 @@ abstract class _PoCsvAdapter implements EngineAdapter {
 
   @override
   Future<void> apply(String directoryUri, List<TranslationEntry> entries,
-      {required bool createBackup}) async {
+      {required bool createBackup, String? targetLanguage}) async {
     final grouped = <String, List<TranslationEntry>>{};
     for (final entry in entries.where((e) => e.target?.isNotEmpty == true)) {
       grouped.putIfAbsent(entry.file, () => []).add(entry);
