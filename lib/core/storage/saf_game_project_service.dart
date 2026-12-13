@@ -10,6 +10,7 @@ import '../../engines/renpy/renpy_adapter.dart';
 import '../../engines/xunity/xunity_adapter.dart';
 import '../../engines/structured/po_csv_adapter.dart';
 import '../../engines/kag/kag_adapter.dart';
+import '../../engines/saki/saki_adapter.dart';
 import '../models/entry.dart';
 
 
@@ -105,7 +106,7 @@ class GameProjectWorkspace {
 class SafGameProjectService {
   SafGameProjectService({Saf? saf}) : _saf = saf ?? Saf();
   final Saf _saf;
-  final List<EngineAdapter> _adapters = [RpgMakerAdapter(), RenpyAdapter(), XUnityAdapter(), GodotAdapter(), VisionaireAdapter(), TyranoScriptAdapter(), KirikiriAdapter()];
+  final List<EngineAdapter> _adapters = [RpgMakerAdapter(), RenpyAdapter(), XUnityAdapter(), GodotAdapter(), VisionaireAdapter(), TyranoScriptAdapter(), KirikiriAdapter(), SakiEngineAdapter()];
 
   Future<GameProjectWorkspace?> restoreLastProject() async {
     final prefs = await SharedPreferences.getInstance();
@@ -229,7 +230,7 @@ class SafGameProjectService {
         (path.contains('/data/') || path.startsWith('data/') || path.contains('/www/data/'))) return true;
     if (path.endsWith('.rpy') && (path.startsWith('game/tl/') || path.startsWith('game/'))) return true;
     if (path == 'project.godot' || path.endsWith('.ved')) return true;
-    if (path.toLowerCase().endsWith('.ks') || name.toLowerCase() == 'startup.tjs') return true;
+    if (path.toLowerCase().endsWith('.ks') || path.toLowerCase().endsWith('.sks') || name.toLowerCase() == 'startup.tjs') return true;
     if ((path.endsWith('.csv') || path.endsWith('.po')) &&
         (path.contains('/translations/') || path.contains('/translation/') || path.contains('/locale/') ||
          path.contains('/locales/') || path.contains('/l10n/') ||
