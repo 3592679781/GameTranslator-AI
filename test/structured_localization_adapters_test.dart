@@ -53,6 +53,59 @@ void main() {
       expect(await File('${file.path}.game-translator.bak').exists(), isTrue);
     });
 
+    test('Godot PO safely updates multiple entries including multiline msgstr', () async {
+      await File('${root.path}/project.godot').writeAsString('config_version=5\\n');
+      final dir = Directory('${root.path}/locale');
+      await dir.create();
+      final file = File('${dir.path}/multi.po');
+      await file.writeAsString(
+        'msgid ""\\n'
+        'msgstr ""\\n'
+        '"Content-Type: text/plain; charset=UTF-8\\\\n"\\n'
+        '\\n'
+        'msgctxt "first"\\n'
+        'msgid "First message"\\n'
+        'msgstr ""\\n'
+        '"old translation continuation"\\n'
+        '\\n'
+        'msgid "Second message"\\n'
+        'msgstr ""\\n',
+      );
+      final adapter = GodotAdapter();
+      final entries = await adapter.extract(root.path);
+      expect(entries.map((entry) => entry.source), ['First message', 'Second message']);
+      await adapter.apply(root.path, [
+        entries[0].copyWith(target: '第一条译文'),
+        entries[1].copyWith(target: '第二条译文'),
+      ], createBackup: true);
+      final result = await file.readAsString();
+      expect(result, contains('msgstr "第一条译文"'));
+      expect(result, contains('msgstr "第二条译文"'));
+      expect(result, isNot(contains('old translation continuation')));
+      expect(await File('${file.path}.game-translator.bak').exists(), isTrue);
+    });
+
+    test('Godot PO rejects stale msgid before creating a backup', () async {
+      await File('${root.path}/project.godot').writeAsString('config_version=5\\n');
+      final dir = Directory('${root.path}/locale');
+      await dir.create();
+      final file = File('${dir.path}/stale.po');
+      await file.writeAsString(
+        'msgid "Original"\\n'
+        'msgstr ""\\n',
+      );
+      final adapter = GodotAdapter();
+      final entries = await adapter.extract(root.path);
+      await file.writeAsString('msgid "Edited"\\nmsgstr ""\\n');
+      final changed = await file.readAsString();
+      await expectLater(
+        adapter.apply(root.path, [entries.single.copyWith(target: '译文')], createBackup: true),
+        throwsA(isA<FormatException>()),
+      );
+      expect(await file.readAsString(), changed);
+      expect(await File('${file.path}.game-translator.bak').exists(), isFalse);
+    });
+
     test('Visionaire detects .ved and preserves semicolon CSV exchange format', () async {
       await File('${root.path}/adventure.ved').writeAsString('<visionaire/>');
       final file = File('${root.path}/texts.csv');
