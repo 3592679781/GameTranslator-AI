@@ -63,6 +63,16 @@ void main() {
       expect(await adapter.extract(root.path), isEmpty);
     });
 
+    test('UnityPlayer and GameAssembly markers identify Unity builds', () async {
+      await File('${root.path}/UnityPlayer.dll').writeAsBytes([0, 1]);
+      final adapter = XUnityAdapter();
+      expect(await adapter.detect(root.path), isTrue);
+      await File('${root.path}/UnityPlayer.dll').delete();
+      await File('${root.path}/GameAssembly.dll').writeAsBytes([0, 1]);
+      expect(await adapter.detect(root.path), isTrue);
+      expect(await adapter.extract(root.path), isEmpty);
+    });
+
     test('XUnity detects and imports AutoTranslator Translation folder', () async {
       final dir = Directory('${root.path}/AutoTranslator/Translation/zh/Text');
       await dir.create(recursive: true);
