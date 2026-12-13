@@ -231,7 +231,7 @@ abstract class _PoCsvAdapter implements EngineAdapter {
       }
       rows[row][targetCol] = entry.target!;
     }
-    return rows.map(_encodeCsvRow).join('\n') + '\n';
+    return rows.map((row) => _encodeCsvRow(row, delimiter)).join('\n') + '\n';
   }
 
   String _applyPo(String file, String text, List<TranslationEntry> entries) {
