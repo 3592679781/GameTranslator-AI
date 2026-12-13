@@ -1,3 +1,4 @@
+import 'dart:async';
 import '../models/entry.dart';
 import 'llm_client.dart';
 import 'placeholder_guard.dart';
@@ -20,6 +21,7 @@ class TranslationService {
     int maxRetries = 3,
     TranslationProgress? onProgress,
     TranslationBatchCompleted? onBatchCompleted,
+    TranslationTaskControl? control,
   }) async {
     if (batchSize < 1 || batchSize > 100) throw ArgumentError.value(batchSize, 'batchSize', '必须在 1–100 之间');
     if (contextWindow < 0) throw ArgumentError.value(contextWindow, 'contextWindow', '不能小于 0');
@@ -28,6 +30,7 @@ class TranslationService {
     var completed = output.where((e) => e.target?.isNotEmpty == true).length;
     onProgress?.call(completed, output.length);
     for (var start = 0; start < output.length; start += batchSize) {
+      await control?.checkpoint();
       final end = (start + batchSize).clamp(0, output.length).toInt();
       final indexes = [for (var i = start; i < end; i++) if (output[i].target?.isNotEmpty != true) i];
       if (indexes.isEmpty) continue;
@@ -74,4 +77,47 @@ class TranslationBatchException implements Exception {
   final List<int> entryIndexes;
   final Object cause;
   @override String toString() => '翻译批次失败（条目索引：${entryIndexes.join(', ')}）：$cause';
+}
+
+/// Cooperative pause/resume/cancel control. Pausing takes effect between
+/// translation batches so an in-flight API request can finish safely.
+class TranslationTaskControl {
+  bool _paused = false;
+  bool _cancelled = false;
+  Completer<void>? _resumeSignal;
+
+  bool get isPaused => _paused;
+  bool get isCancelled => _cancelled;
+
+  void pause() {
+    if (_paused || _cancelled) return;
+    _paused = true;
+    _resumeSignal = Completer<void>();
+  }
+
+  void resume() {
+    if (!_paused) return;
+    _paused = false;
+    final signal = _resumeSignal;
+    _resumeSignal = null;
+    if (signal != null && !signal.isCompleted) signal.complete();
+  }
+
+  void cancel() {
+    _cancelled = true;
+    resume();
+  }
+
+  Future<void> checkpoint() async {
+    while (_paused && !_cancelled) {
+      await _resumeSignal?.future;
+    }
+    if (_cancelled) throw const TranslationCancelledException();
+  }
+}
+
+class TranslationCancelledException implements Exception {
+  const TranslationCancelledException();
+  @override
+  String toString() => '翻译任务已取消';
 }
