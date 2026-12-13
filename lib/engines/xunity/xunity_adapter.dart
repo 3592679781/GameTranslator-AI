@@ -51,7 +51,7 @@ class XUnityAdapter implements EngineAdapter {
   }
 
   @override
-  Future<void> apply(String directoryUri, List<TranslationEntry> entries, {required bool createBackup}) async {
+  Future<void> apply(String directoryUri, List<TranslationEntry> entries, {required bool createBackup, String? targetLanguage}) async {
     final grouped = <String,List<TranslationEntry>>{};
     for (final e in entries.where((e) => e.target?.isNotEmpty == true)) { grouped.putIfAbsent(e.file, () => []).add(e); }
     for (final group in grouped.entries) {
