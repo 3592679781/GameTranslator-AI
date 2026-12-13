@@ -38,7 +38,7 @@ void _u4Array(List<int> out, List<int> values) {
   }
 }
 
-Uint8List _projectFixture() {
+Uint8List _projectFixture({int metadataLength = 4}) {
   final out = <int>[];
   _u4(out, 1); // type count
   _str(out, 'Items');
@@ -49,20 +49,18 @@ Uint8List _projectFixture() {
   _str(out, 'Potion');
   _str(out, 'Hi-Potion');
   _str(out, 'Consumable items');
-  _u4(out, 100);
-  for (var i = 0; i < 100; i++) {
-    _u1(out, 0);
+  _u4(out, metadataLength);
+  for (var i = 0; i < metadataLength; i++) {
+    _u1(out, i == 0 ? 0 : (i == 1 ? 1 : 0x7f));
   }
   _strArray(out, ['None']);
-  _u4(out, 2);
+  _u4(out, 2); // nested string-array count
+  _strArray(out, ['first']);
   _strArray(out, []);
-  _strArray(out, []);
-  _u4(out, 2);
+  _u4(out, 2); // nested integer-array count
+  _u4Array(out, [7, 8]);
   _u4Array(out, []);
-  _u4Array(out, []);
-  _u4(out, 2);
-  _s4(out, 0);
-  _s4(out, -1);
+  _u4Array(out, [0, -1]);
   return Uint8List.fromList(out);
 }
 
@@ -70,20 +68,30 @@ void main() {
   group('WolfDatabaseProjectParser', () {
     const parser = WolfDatabaseProjectParser();
 
-    test('parses type, property, data-title and auxiliary metadata', () {
+    test('parses variable-length field metadata and companion arrays', () {
       final result = parser.parse(_projectFixture());
       expect(result.types, hasLength(1));
       final type = result.types.single;
       expect(type.name, 'Items');
       expect(type.properties, ['Name', 'Description']);
-      expect(type.dataTitles, ['Potion', 'Hi-Potion']);
-      expect(type.memo, 'Consumable items');
-      expect(type.specialFunctionTypes, hasLength(100));
+      expect(type.recordNames, ['Potion', 'Hi-Potion']);
+      expect(type.description, 'Consumable items');
+      expect(type.fieldTypes, [0, 1]);
+      expect(type.opaqueFieldMetadata, [0x7f, 0x7f]);
       expect(type.stringTable, ['None']);
+      expect(type.specialFunctionStrings, [['first'], []]);
+      expect(type.specialFunctionValues, [[7, 8], []]);
       expect(type.defaultValues, [0, -1]);
     });
 
-    test('rejects truncated and malformed project data', () {
+    test('accepts metadata blocks larger than the property count', () {
+      expect(
+        parser.parse(_projectFixture(metadataLength: 7)).types.single.fieldTypes,
+        [0, 1],
+      );
+    });
+
+    test('rejects truncated, malformed, and undersized metadata', () {
       expect(
         () => parser.parse(Uint8List.fromList([1, 0, 0])),
         throwsA(isA<FormatException>()),
@@ -91,6 +99,10 @@ void main() {
       final malformed = _projectFixture().toList()..[0] = 0xff;
       expect(
         () => parser.parse(Uint8List.fromList(malformed)),
+        throwsA(isA<FormatException>()),
+      );
+      expect(
+        () => parser.parse(_projectFixture(metadataLength: 1)),
         throwsA(isA<FormatException>()),
       );
     });
