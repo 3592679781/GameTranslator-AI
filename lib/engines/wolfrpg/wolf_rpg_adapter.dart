@@ -128,7 +128,7 @@ class WolfRpgAdapter implements EngineAdapter {
       final lines = _splitLines(original);
 
       for (final entry in group.value) {
-        final match = RegExp(r'^line:(\\d+)$').firstMatch(entry.locator);
+        final match = RegExp(r'^line:(\d+)$').firstMatch(entry.locator);
         if (match == null) throw FormatException('WOLF RPG 行定位符无效：${entry.locator}');
         final index = int.parse(match.group(1)!) - 1;
         if (index < 0 || index >= lines.length) {
@@ -160,10 +160,10 @@ class WolfRpgAdapter implements EngineAdapter {
     var index = 0;
     while (index < text.length) {
       final char = text[index];
-      if (char == '\\n' || char == '\\r') {
-        final ending = char == '\\r' && index + 1 < text.length &&
-                text[index + 1] == '\\n'
-            ? '\\r\\n'
+      if (char == '\n' || char == '\r') {
+        final ending = char == '\r' && index + 1 < text.length &&
+                text[index + 1] == '\n'
+            ? '\r\n'
             : char;
         result.add(_TextLine(text.substring(start, index), ending));
         index += ending.length;
