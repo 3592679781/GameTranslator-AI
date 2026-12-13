@@ -201,7 +201,7 @@ class SafGameProjectService {
       }
     }
     await workspace.delete(recursive: true);
-    throw const FormatException('未识别到支持的游戏目录。请确认选择的是游戏根目录，且包含 RPG Maker data、Ren\\'Py game/tl 或 BepInEx/Translation。');
+    throw const FormatException("未识别到支持的游戏目录。请确认选择的是游戏根目录，且包含 RPG Maker data、Ren'Py game/tl 或 BepInEx/Translation。");
   }
 
   bool _isEngineFile(String relativePath) {
