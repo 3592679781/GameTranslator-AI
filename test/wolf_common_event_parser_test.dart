@@ -22,7 +22,7 @@ void _tstr(List<int> out, String value) {
 
 Uint8List _fixture({bool includeText = true, bool includeRoute = false, bool includeRouteStep = false, bool includeParameterlessRouteStep = false}) {
   final out = <int>[];
-  out.addAll(const [0, 0x57, 0, 0, 0x4f, 0x4c, 0, 0x46, 0x43, 0, 3]);
+  out.addAll(const [0, 0x57, 0, 0, 0x4f, 0x4c, 0x55, 0x46, 0x43, 0, 3]);
   _u4(out, 1); // one common event
   _u1(out, 0x8e);
   _u4(out, 7); // event id
@@ -86,13 +86,15 @@ void main() {
     test('extracts text only from known show-message command', () {
       final parsed = parser.parse(_fixture());
       expect(parsed.eventCount, 1);
-      expect(parsed.versionHeader, 0);
+      expect(parsed.versionHeader, 0x55);
       expect(parsed.version, 3);
       expect(parsed.texts, hasLength(1));
       expect(parsed.texts.single.eventId, 7);
       expect(parsed.texts.single.eventTitle, 'Opening');
       expect(parsed.texts.single.source, 'Hello WOLF');
       expect(parsed.texts.single.locator, 'event:7/command:0/string:0');
+      expect(parsed.texts.single.byteOffset, greaterThan(0));
+      expect(parsed.texts.single.byteLength, greaterThan(4));
     });
 
     test('accepts an event with no commands and no text', () {
