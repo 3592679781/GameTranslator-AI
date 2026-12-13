@@ -13,7 +13,7 @@ This document defines the implementation contract for the next engine-expansion 
 | Visionaire Studio | Exported .po/.csv plus documented project markers where present | Official PO/CSV text export/import workflow | Preserve msgid/IDs and update msgstr or selected CSV locale column | Compiled game data is not to be rewritten by guessing its binary structure |
 | TyranoScript | data/scenario and .ks scripts, Tyrano project markers | Scenario dialogue with tags preserved as protected tokens | Replace only extracted text spans; preserve tags/macros/comments | Embedded JS, expressions, macros and encrypted/packed projects need separate handling |
 | Kirikiri/KAG | startup.tjs, .ks scenario files, KAG tags | KAG dialogue text while preserving [tag] and @tag commands | Replace only text spans; preserve tags and line endings | XP3 archives and encrypted scripts need separate handling |
-| SakiEngine | No stable public signature or file specification confirmed | Manual profile / user-selected text exports until format is identified | Disabled by default; never write unknown binary formats | Require representative sample files and format/version evidence |
+| SakiEngine / SakiEngine2 | Project folders with .sks scripts; SakiEngine2 also documents .rpy compatibility | SKS dialogue, narration, labels and menu choices; Ren'Py-compatible .rpy where present | Token/locator-based script-span replacement; preserve directives, language fragments and indentation | Must parse SKS grammar and inline language fragments; SakiPack archives and compiled/prebuilt assets need separate handling |
 
 ## Adapter rules
 
