@@ -30,7 +30,7 @@ WolfDatabaseProject _schema() => WolfDatabaseProject(
       properties: ['Name', 'Price', 'Description'],
       recordNames: ['Potion', 'Hi-Potion'],
       description: '',
-      fieldTypes: [0, 1, 0],
+      fieldTypes: [0, 0, 1],
       opaqueFieldMetadata: [],
       stringTable: [],
       specialFunctionStrings: [],
@@ -78,7 +78,7 @@ void main() {
         'Hi-Potion',
         'Restores more HP',
       ]);
-      expect(values.map((value) => value.isTranslatable), [true, true, true, true]);
+      expect(values.map((value) => value.isTranslatable), [true, false, true, false]);
       expect(values.first.context, 'Items / Potion / Name');
       expect(values.first.locator, 'type:0/record:0/string:0');
     });
