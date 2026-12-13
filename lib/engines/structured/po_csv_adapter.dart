@@ -111,7 +111,7 @@ abstract class _PoCsvAdapter implements EngineAdapter {
 
   int _targetColumn(List<String> header, int key, int source, String? targetLanguage) {
     final normalizedTarget = (targetLanguage ?? '').toLowerCase().replaceAll(RegExp(r'[^a-z]'), '');
-    final aliases = <String>{
+    final aliases = <String, String>{
       '简体中文': 'zh', '繁体中文': 'zhc', '英语': 'en', '日语': 'jp',
       'chinese': 'zh', 'simplifiedchinese': 'zh', 'traditionalchinese': 'zhc',
       'english': 'en', 'japanese': 'jp',
@@ -276,7 +276,7 @@ abstract class _PoCsvAdapter implements EngineAdapter {
         }
         if (line.startsWith('msgstr ') && msgid) {
           final indent = lines[i].substring(0, lines[i].length - line.length);
-          lines[i] = '$indentmsgstr ${jsonEncode(entry.target)}';
+          lines[i] = '${indent}msgstr ${jsonEncode(entry.target)}';
           var continuation = i + 1;
           while (continuation < end && lines[continuation].trimLeft().startsWith('"')) {
             lines.removeAt(continuation);
