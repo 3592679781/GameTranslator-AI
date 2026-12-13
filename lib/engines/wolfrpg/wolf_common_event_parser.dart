@@ -3,9 +3,7 @@ import 'dart:typed_data';
 
 import 'package:dart_lz4/dart_lz4.dart';
 
-/// Bounded read-only parser for legacy uncompressed WOLF CommonEvent.dat files.
-/// Supports documented v2/v3.3-era route records; newer compressed containers
-/// and route-extension bytes are intentionally outside this parser's scope.
+/// Bounded parser for legacy and WOLF 3.5+ CommonEvent.dat containers.
 class WolfCommonEventParser {
   const WolfCommonEventParser();
 
@@ -132,7 +130,10 @@ class WolfCommonEventParser {
         }
         final hasRoute = cursor.readU1();
         if (hasRoute != 0) {
-          cursor.skipRoute(hasRouteExtension: hasRouteExtension);
+          cursor.skipRoute();
+        }
+        if (hasRouteExtension) {
+          cursor.skipRouteExtension();
         }
       }
 
@@ -272,7 +273,7 @@ class _WolfCursor {
   /// Parses the documented legacy route structure used by WOLF v2/v3.3.
   /// Route records with parameters use a pair of bounded length-prefixed arrays;
   /// parameterless route opcodes carry the fixed three-byte marker.
-  void skipRoute({required bool hasRouteExtension}) {
+  void skipRoute() {
     // animation frequency, move speed, move frequency, route mode,
     // behavior flags and route options.
     skip(6);
@@ -293,13 +294,16 @@ class _WolfCursor {
         skip(u1Count);
       }
     }
-    if (hasRouteExtension) {
-      final extensionLength = readU1();
-      if (extensionLength > 2) {
-        throw FormatException('Unknown WOLF 3.5+ route extension length: $extensionLength');
-      }
-      skip(extensionLength);
+  }
+
+  /// WOLF 3.5+ adds an extension-length byte after each command's movement
+  /// specification area, even when the command has no movement route.
+  void skipRouteExtension() {
+    final extensionLength = readU1();
+    if (extensionLength > 2) {
+      throw FormatException('Unknown WOLF 3.5+ route extension length: $extensionLength');
     }
+    skip(extensionLength);
   }
 
   bool _isParameterlessRouteOpcode(int opcode) {
