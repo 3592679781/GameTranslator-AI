@@ -407,7 +407,7 @@ class _TranslationPageState extends ConsumerState<TranslationPage> {
     if (approved != true) return;
     setState(() { writingBack = true; message = '正在备份并写回…'; messageOk = null; });
     try {
-      await ref.read(safGameProjectServiceProvider).writeBack(project, session.entries);
+      await ref.read(safGameProjectServiceProvider).writeBack(project, session.entries, targetLanguage: targetLanguage);
       if (mounted) setState(() { message = '写回完成。原文件备份已保存在游戏目录中。'; messageOk = true; });
     } catch (error) {
       if (mounted) setState(() { message = '写回失败：$error。请检查文件夹授权和备份文件。'; messageOk = false; });
