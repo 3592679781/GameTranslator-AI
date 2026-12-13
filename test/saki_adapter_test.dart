@@ -20,7 +20,7 @@ void main() {
       final file = File('${scripts.path}/start.sks');
       await file.writeAsString(
         'label start\n'
-        'yk pose2 happy "/zhs 你好。/ /en Hello./\n'
+        'yk pose2 happy "/zhs 你好。/ /en Hello./"\n'
         'menu\n'
         '"给她巧克力" choice_chocolate\n'
         'endmenu\n'
