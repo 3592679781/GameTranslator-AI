@@ -71,9 +71,7 @@ class WolfCommonEventParser {
         }
         final hasRoute = cursor.readU1();
         if (hasRoute != 0) {
-          throw FormatException(
-            'CommonEvent.dat contains a movement-route block in event $eventId command $commandIndex; this parser version refuses the unparsed route layout.',
-          );
+          cursor.skipRoute();
         }
       }
 
@@ -199,6 +197,41 @@ class _WolfCursor {
       if (bytes[offset + i] != expected[i]) throw FormatException('Invalid $label at byte $offset.');
     }
     offset += expected.length;
+  }
+
+  /// Parses the documented legacy route structure used by WOLF v2/v3.3.
+  /// Route records with parameters use a pair of bounded length-prefixed arrays;
+  /// parameterless route opcodes carry the fixed three-byte marker.
+  void skipRoute() {
+    // animation frequency, move speed, move frequency, route mode,
+    // behavior flags and route options.
+    skip(6);
+    final routeCount = readU4();
+    if (routeCount > 100000) {
+      throw FormatException('WOLF movement route has too many steps: $routeCount');
+    }
+    for (var i = 0; i < routeCount; i++) {
+      final opcode = readU1();
+      if (_isParameterlessRouteOpcode(opcode)) {
+        expectBytes(const [0, 1, 0], 'parameterless movement-route payload');
+      } else {
+        final u4Count = readU1();
+        if (u4Count > 64) throw FormatException('Movement-route u4 argument count is unreasonable: $u4Count');
+        skip(u4Count * 4);
+        final u1Count = readU1();
+        if (u1Count > 64) throw FormatException('Movement-route u1 argument count is unreasonable: $u1Count');
+        skip(u1Count);
+      }
+    }
+  }
+
+  bool _isParameterlessRouteOpcode(int opcode) {
+    return (opcode >= 0x00 && opcode <= 0x14) ||
+        (opcode >= 0x16 && opcode <= 0x1b) ||
+        (opcode >= 0x20 && opcode <= 0x2b) ||
+        (opcode >= 0x30 && opcode <= 0x34) ||
+        opcode == 0x38 ||
+        opcode == 0x39;
   }
 
   String readTString() {
