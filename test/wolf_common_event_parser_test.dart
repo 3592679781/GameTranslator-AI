@@ -55,9 +55,9 @@ Uint8List _fixture({bool includeText = true, bool includeRoute = false, bool inc
         _u1(out, 0x00); // move-down route opcode
         out.addAll(const [0, 1, 0]); // parameterless payload marker
       }
-      if (includeRouteExtension) {
-        out.addAll(const [1, 0]); // one extension byte, value zero
-      }
+    }
+    if (includeRouteExtension) {
+      out.addAll(const [1, 0]); // one extension byte, value zero
     }
   }
   out.addAll(const [1, 0, 0, 0, 0]);
@@ -123,6 +123,18 @@ void main() {
       expect(parsed.isCompressed, isTrue);
       expect(parsed.eventCount, 1);
       expect(parsed.texts, hasLength(1));
+      expect(parsed.texts.single.source, 'Hello WOLF');
+    });
+
+    test('parses the v3.5+ route extension even when no movement route exists', () {
+      final raw = _fixture(includeRouteExtension: true);
+      final tail = raw.sublist(12);
+      final compressed = lz4Compress(tail);
+      final wrapped = <int>[...raw.sublist(0, 12)];
+      _u4(wrapped, tail.length);
+      _u4(wrapped, compressed.length);
+      wrapped.addAll(compressed);
+      final parsed = parser.parse(Uint8List.fromList(wrapped));
       expect(parsed.texts.single.source, 'Hello WOLF');
     });
 
