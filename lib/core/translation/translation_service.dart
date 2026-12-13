@@ -170,20 +170,48 @@ class TranslationService {
       } catch (error) {
         lastError = error;
         if (attempt == maxRetries) break;
-        // Invalid credentials and other client-side errors will not improve
-        // by retrying. Retry only transient network/server/rate-limit errors.
-        if (error is DioException) {
-          final status = error.response?.statusCode;
-          final retryable = status == null ||
-              status == 408 ||
-              status == 429 ||
-              status >= 500;
-          if (!retryable) break;
-        }
-        await Future<void>.delayed(Duration(milliseconds: 500 * (1 << attempt)));
+
+        // Retry only transient transport failures and temporary server errors.
+        // Invalid credentials, malformed model output and placeholder failures
+        // are deterministic; retrying them only makes the user wait longer.
+        if (error is! DioException) break;
+        final status = error.response?.statusCode;
+        final retryable = error.type == DioExceptionType.connectionTimeout ||
+            error.type == DioExceptionType.sendTimeout ||
+            error.type == DioExceptionType.receiveTimeout ||
+            error.type == DioExceptionType.connectionError ||
+            error.type == DioExceptionType.unknown ||
+            status == 408 ||
+            status == 429 ||
+            (status != null && status >= 500);
+        if (!retryable) break;
+
+        final retryAfter = _retryAfter(error.response?.headers);
+        final backoff = Duration(
+          milliseconds: 500 * (1 << attempt),
+        );
+        await Future<void>.delayed(
+          retryAfter != null && retryAfter > backoff ? retryAfter : backoff,
+        );
       }
     }
     return _BatchResult(indexes, error: lastError ?? StateError('未知翻译错误'));
+  }
+
+  Duration? _retryAfter(Headers? headers) {
+    final value = headers?.value('retry-after')?.trim();
+    if (value == null || value.isEmpty) return null;
+    final seconds = int.tryParse(value);
+    if (seconds != null && seconds >= 0) {
+      return Duration(seconds: seconds.clamp(0, 60));
+    }
+    final date = DateTime.tryParse(value);
+    if (date == null) return null;
+    final remaining = date.toUtc().difference(DateTime.now().toUtc());
+    if (remaining.isNegative) return Duration.zero;
+    return remaining > const Duration(seconds: 60)
+        ? const Duration(seconds: 60)
+        : remaining;
   }
 }
 
