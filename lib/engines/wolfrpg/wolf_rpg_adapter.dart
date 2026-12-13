@@ -104,8 +104,10 @@ class WolfRpgAdapter implements EngineAdapter {
         if (entity is! File) continue;
         final relative = p.relative(entity.path, from: root.path).replaceAll('\\\\', '/');
         final lower = relative.toLowerCase();
-        if ((lower.contains('/basicdata/') && (lower.endsWith('.dat') || lower.endsWith('.project'))) ||
-            (lower.contains('/mapdata/') && lower.endsWith('.mps'))) {
+        if (((lower.startsWith('basicdata/') || lower.contains('/basicdata/')) &&
+                (lower.endsWith('.dat') || lower.endsWith('.project')) &&
+                !lower.endsWith('/game.dat')) ||
+            ((lower.startsWith('mapdata/') || lower.contains('/mapdata/')) && lower.endsWith('.mps'))) {
           nativeFiles.add(relative);
         }
       }
