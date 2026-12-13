@@ -26,7 +26,7 @@ class XUnityAdapter implements EngineAdapter {
       final lines = await entity.readAsLines();
       for (var i=0;i<lines.length;i++) {
         final line = lines[i];
-        final split = line.indexOf('=');
+        final split = _findSeparator(line);
         if (split <= 0) continue;
         final source = _decode(line.substring(0, split));
         if (source.trim().isEmpty) continue;
@@ -47,13 +47,59 @@ class XUnityAdapter implements EngineAdapter {
       final lines = await file.readAsLines();
       for (final e in group.value) {
         final index = int.parse(e.locator.substring(5))-1;
-        final split = lines[index].indexOf('=');
-        lines[index] = '${lines[index].substring(0, split)}=${_encode(e.target!)}';
+        if (index < 0 || index >= lines.length) throw FormatException('XUnity 行号越界: ${e.locator}');
+        final split = _findSeparator(lines[index]);
+        if (split <= 0) throw FormatException('XUnity 行格式已变化: ${e.locator}');
+        lines[index] = '${lines[index].substring(0, split + 1)}${_encode(e.target!)}';
       }
       await file.writeAsString('${lines.join('\n')}\n', encoding: utf8);
     }
   }
 
-  String _decode(String value) => value.replaceAll('\\n', '\n').replaceAll('\\\\', '\\');
-  String _encode(String value) => value.replaceAll('\\', '\\\\').replaceAll('\n', '\\n');
+  int _findSeparator(String line) {
+    for (var i = 0; i < line.length; i++) {
+      if (line[i] == '=' && (i == 0 || line[i - 1] != r'\\')) return i;
+    }
+    return -1;
+  }
+
+  String _decode(String value) => value
+      .replaceAll(r'\\n', '\n')
+      .replaceAll(r'\\r', '\r')
+      .replaceAll(r'\\=', '=')
+      .replaceAll(r'\\\\', '\\');
+
+  String _encode(String value) => value
+      .replaceAll('\\', r'\\\\')
+      .replaceAll('=', r'\\=')
+      .replaceAll('\n', r'\\n')
+      .replaceAll('\r', r'\\r');
+
+  /// Creates a standalone XUnity translation file in the selected language
+  /// folder. Existing files are backed up before replacement.
+  Future<File> exportTranslations(
+    String directoryUri,
+    String targetLanguage,
+    List<TranslationEntry> entries,
+  ) async {
+    final output = File(p.join(
+      directoryUri, 'BepInEx', 'Translation', targetLanguage, 'Text',
+      '_GameTranslator-Export.txt',
+    ));
+    await output.parent.create(recursive: true);
+    if (await output.exists()) {
+      final backup = File('${output.path}.game-translator.bak');
+      if (!await backup.exists()) await output.copy(backup.path);
+    }
+    final rows = <String>['// GameTranslator-AI export'];
+    final seen = <String>{};
+    for (final entry in entries.where((e) => e.target?.isNotEmpty == true)) {
+      if (!seen.add(entry.source)) continue;
+      rows.add('${_encode(entry.source)}=${_encode(entry.target!)}');
+    }
+    final temp = File('${output.path}.tmp');
+    await temp.writeAsString('${rows.join('\n')}\n', encoding: utf8, flush: true);
+    await temp.rename(output.path);
+    return output;
+  }
 }
