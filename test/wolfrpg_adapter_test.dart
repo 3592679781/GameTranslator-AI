@@ -26,7 +26,7 @@ void main() {
     test('detects packed WOLF archive marker and refuses unsafe extraction', () async {
       final marker = File('${root.path}/.game-translator/wolf-archives.txt');
       await marker.parent.create(recursive: true);
-      await marker.writeAsString('Data.wolf\\n');
+      await marker.writeAsString('Data.wolf\n');
       final adapter = WolfRpgAdapter();
 
       expect(await adapter.detect(root.path), isTrue);
@@ -84,14 +84,14 @@ void main() {
 
     test('preserves UTF-8 BOM when writing translated text', () async {
       final script = File('${data.path}/Bom.txt');
-      await script.writeAsBytes([0xEF, 0xBB, 0xBF, ...utf8.encode('原文\\n')]);
+      await script.writeAsBytes([0xEF, 0xBB, 0xBF, ...utf8.encode('原文\n')]);
       final adapter = WolfRpgAdapter();
       final entry = (await adapter.extract(root.path)).single;
 
       await adapter.apply(root.path, [entry.copyWith(target: 'translated')], createBackup: true);
       final bytes = await script.readAsBytes();
       expect(bytes.take(3), [0xEF, 0xBB, 0xBF]);
-      expect(utf8.decode(bytes.skip(3)), 'translated\\n');
+      expect(utf8.decode(bytes.skip(3)), 'translated\n');
     });
 
 
