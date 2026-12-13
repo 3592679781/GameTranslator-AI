@@ -1,0 +1,104 @@
+import 'dart:async';
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../core/models/entry.dart';
+import '../../core/storage/saf_game_project_service.dart';
+import 'project_providers.dart';
+import 'project_session.dart';
+import '../../core/storage/storage_providers.dart';
+
+class ProjectsPage extends ConsumerStatefulWidget {
+  const ProjectsPage({super.key});
+  @override ConsumerState<ProjectsPage> createState() => _ProjectsPageState();
+}
+
+class _ProjectsPageState extends ConsumerState<ProjectsPage> {
+  GameProjectWorkspace? project;
+  List<TranslationEntry> entries = [];
+  bool busy = false;
+  String? message;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(Future.microtask(() async {
+      try {
+        final restored = await ref.read(safGameProjectServiceProvider).restoreLastProject();
+        if (mounted && restored != null) {
+          final repo = ref.read(entryRepositoryProvider);
+          final savedEntries = await repo.loadEntries(repo.projectIdFor(restored.rootUri));
+          if (!mounted) return;
+          setState(() { project = restored; entries = savedEntries; message = '已恢复上次项目与 ${savedEntries.length} 条文本记录'; });
+          ref.read(projectSessionProvider.notifier).setProject(restored);
+          ref.read(projectSessionProvider.notifier).setEntries(savedEntries);
+        }
+      } catch (_) { /* An expired SAF grant is handled by asking the user to reselect. */ }
+    }));
+  }
+
+  Future<void> _chooseFolder() async {
+    setState(() { busy = true; message = null; });
+    try {
+      final result = await ref.read(safGameProjectServiceProvider).pickAndImport();
+      if (!mounted) return;
+      setState(() { project = result; entries = []; message = result == null ? '已取消选择' : '已导入 ${result.fileCount} 个候选文本文件'; });
+      ref.read(projectSessionProvider.notifier).setProject(result);
+    } catch (error) {
+      if (mounted) setState(() => message = error.toString());
+    } finally { if (mounted) setState(() => busy = false); }
+  }
+
+  Future<void> _extract() async {
+    final current = project;
+    if (current == null) return;
+    setState(() { busy = true; message = null; });
+    try {
+      final found = await ref.read(safGameProjectServiceProvider).extract(current);
+      if (!mounted) return;
+      setState(() { entries = found; message = '文本提取完成：${found.length} 条'; });
+      ref.read(projectSessionProvider.notifier).setEntries(found);
+        final projectId = ref.read(entryRepositoryProvider).projectIdFor(current.rootUri);
+        await ref.read(entryRepositoryProvider).replaceEntries(projectId, found);
+    } catch (error) {
+      if (mounted) setState(() => message = '提取失败：$error');
+    } finally { if (mounted) setState(() => busy = false); }
+  }
+
+  @override
+  Widget build(BuildContext context) => CustomScrollView(slivers: [
+    SliverPadding(padding: const EdgeInsets.fromLTRB(20, 20, 20, 12), sliver: SliverToBoxAdapter(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Text('GameTranslator AI', style: Theme.of(context).textTheme.headlineMedium?.copyWith(fontWeight: FontWeight.w800)),
+      const SizedBox(height: 6), Text('手机端游戏本地化工作台', style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant)),
+      const SizedBox(height: 22),
+      Card(child: Padding(padding: const EdgeInsets.all(18), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(children: [const Icon(Icons.add_to_drive_outlined), const SizedBox(width: 10), Text('导入游戏项目', style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700))]),
+        const SizedBox(height: 8), const Text('通过 Android SAF 授权游戏目录，授权可复用。注意：部分 Android 版本禁止选择 Android/data 和 Android/obb。'),
+        const SizedBox(height: 16), SizedBox(width: double.infinity, child: FilledButton.icon(onPressed: busy ? null : _chooseFolder, icon: const Icon(Icons.folder_open), label: Text(busy ? '处理中…' : '选择游戏文件夹'))),
+        if (project != null) ...[
+          const Divider(height: 24),
+          Text(project!.name, style: const TextStyle(fontWeight: FontWeight.w700)),
+          const SizedBox(height: 4), Text('引擎：${project!.engineName}'),
+          Text('候选文件：${project!.fileCount} 个', style: Theme.of(context).textTheme.bodySmall),
+          const SizedBox(height: 12),
+          SizedBox(width: double.infinity, child: OutlinedButton.icon(onPressed: busy ? null : _extract, icon: const Icon(Icons.text_snippet_outlined), label: const Text('提取游戏文本'))),
+          if (entries.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 8), child: Text('已提取 ${entries.length} 条文本', style: TextStyle(color: Theme.of(context).colorScheme.primary, fontWeight: FontWeight.w600))),
+        ],
+        if (message != null) Padding(padding: const EdgeInsets.only(top: 10), child: Text(message!, style: Theme.of(context).textTheme.bodySmall?.copyWith(color: message!.contains('失败') || message!.contains('未识别') ? Theme.of(context).colorScheme.error : Theme.of(context).colorScheme.onSurfaceVariant))),
+      ]))),
+      const SizedBox(height: 18), Text('支持的游戏引擎', style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
+    ]))),
+    SliverPadding(padding: const EdgeInsets.fromLTRB(20, 0, 20, 24), sliver: SliverList(delegate: SliverChildListDelegate([
+      const _EngineCard(icon: Icons.account_tree_outlined, name: 'RPG Maker MV / MZ', detail: '地图事件、数据库、系统文本', tag: '第一优先'),
+      const _EngineCard(icon: Icons.article_outlined, name: 'Ren\'Py', detail: '官方 tl 翻译文件导入与写回', tag: '第二优先'),
+      const _EngineCard(icon: Icons.videogame_asset_outlined, name: 'Unity · XUnity', detail: '导入原文缓存，导出译文文件', tag: '第三优先'),
+      const SizedBox(height: 10),
+      const Card(child: ListTile(leading: Icon(Icons.shield_outlined), title: Text('安全写回'), subtitle: Text('写回时先将原始文件备份到同一游戏目录，再替换译文文件。'))),
+    ]))),
+  ]);
+}
+
+class _EngineCard extends StatelessWidget {
+  const _EngineCard({required this.icon, required this.name, required this.detail, required this.tag});
+  final IconData icon; final String name; final String detail; final String tag;
+  @override Widget build(BuildContext context) => Card(child: ListTile(leading: CircleAvatar(child: Icon(icon)), title: Text(name, style: const TextStyle(fontWeight: FontWeight.w600)), subtitle: Text(detail), trailing: Text(tag, style: Theme.of(context).textTheme.labelSmall?.copyWith(color: Theme.of(context).colorScheme.primary))));
+}
