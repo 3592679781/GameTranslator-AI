@@ -52,7 +52,7 @@ class WolfRpgAdapter implements EngineAdapter {
   Future<bool> detect(String directoryUri) => _hasMarker(directoryUri);
 
   bool _isSupportedText(String relative) {
-    final normalized = relative.replaceAll('\\\\', '/');
+    final normalized = relative.replaceAll('\\', '/');
     final lower = normalized.toLowerCase();
     return lower.startsWith('data/') && lower.endsWith('.txt') ||
         lower.startsWith('basicdata/') && lower.endsWith('.txt');
