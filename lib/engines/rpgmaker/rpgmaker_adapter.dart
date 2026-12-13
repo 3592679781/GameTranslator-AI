@@ -26,7 +26,7 @@ class RpgMakerAdapter implements EngineAdapter {
     await for (final entity in dataDir.list()) {
       if (entity is! File || !entity.path.endsWith('.json')) continue;
       final name = p.basename(entity.path);
-      if (!(name.startsWith('Map') || const {'CommonEvents.json','Troops.json','Actors.json','Classes.json','Items.json','Weapons.json','Armors.json','Skills.json','States.json','Enemies.json','System.json'}.contains(name))) continue;
+      if (!(name.startsWith('Map') || const {'CommonEvents.json','Troops.json','Actors.json','Classes.json','Items.json','Weapons.json','Armors.json','Skills.json','States.json','Enemies.json','System.json','MapInfos.json','Tilesets.json','Animations.json'}.contains(name))) continue;
       dynamic json;
       try { json = jsonDecode(await entity.readAsString()); } catch (_) { continue; }
       _walk(json, p.relative(entity.path, from: root.path), r'$', result);
@@ -79,7 +79,7 @@ class RpgMakerAdapter implements EngineAdapter {
               }
             }
           }
-        } else if (child is Map && (child['code'] == 320 || child['code'] == 324) && child['parameters'] is List) {
+        } else if (child is Map && (child['code'] == 320 || child['code'] == 324 || child['code'] == 325') && child['parameters'] is List) {
           final parameters = child['parameters'] as List;
           if (parameters.length > 1 && parameters[1] is String && (parameters[1] as String).trim().isNotEmpty) {
             out.add(_entry(file, '$childPath.parameters[1]', parameters[1] as String));
