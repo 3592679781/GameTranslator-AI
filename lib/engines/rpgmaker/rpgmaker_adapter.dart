@@ -70,6 +70,16 @@ class RpgMakerAdapter implements EngineAdapter {
             continue;
           }
         }
+        // RPG Maker MZ Show Text (101) can carry a speaker name in
+        // parameters[4]. MV files normally omit this field.
+        if (child is Map && child['code'] == 101 && child['parameters'] is List) {
+          final parameters = child['parameters'] as List;
+          if (parameters.length > 4 &&
+              parameters[4] is String &&
+              (parameters[4] as String).trim().isNotEmpty) {
+            out.add(_entry(file, '$childPath.parameters[4]', parameters[4] as String));
+          }
+        }
         if (child is Map && child['code'] == 102 && child['parameters'] is List && (child['parameters'] as List).isNotEmpty) {
           final options = child['parameters'][0];
           if (options is List) {
@@ -105,19 +115,97 @@ class RpgMakerAdapter implements EngineAdapter {
     for (final entry in entries.where((e) => e.target != null && e.target!.isNotEmpty)) {
       grouped.putIfAbsent(entry.file, () => []).add(entry);
     }
-    for (final group in grouped.entries) {
-      final file = File(p.join(directoryUri, group.key));
-      final backup = File('${file.path}.game-translator.bak');
-      if (createBackup && !await backup.exists()) await file.copy(backup.path);
-      final data = jsonDecode(await file.readAsString());
-      for (final entry in group.value) {
-        _setAtLocator(data, entry.locator, entry.target!);
+
+    // Preflight every affected file before touching any original file. This
+    // prevents a stale locator in a later map from leaving earlier maps
+    // already translated.
+    final prepared = <({File file, String original, String updated, File temp})>[];
+    try {
+      for (final group in grouped.entries) {
+        final file = File(p.join(directoryUri, group.key));
+        if (!await file.exists()) {
+          throw FileSystemException('RPG Maker JSON 文件不存在', file.path);
+        }
+        final original = await file.readAsString(encoding: utf8);
+        final data = jsonDecode(original);
+        final seenLocators = <String>{};
+
+        for (final entry in group.value) {
+          if (!seenLocators.add(entry.locator)) {
+            throw FormatException('RPG Maker 定位符重复，拒绝写回: ${entry.locator}');
+          }
+          final block = RegExp(r'#block=(\d+),(\d+)$').firstMatch(entry.locator);
+          final current = block == null
+              ? _resolvePath(data, entry.locator)
+              : _readBlockSource(data, entry.locator);
+          if (current is! String || current != entry.source) {
+            throw FormatException('RPG Maker 原文已变化，拒绝覆盖: ${entry.locator}');
+          }
+        }
+
+        for (final entry in group.value) {
+          _setAtLocator(data, entry.locator, entry.target!);
+        }
+        final updated = const JsonEncoder.withIndent('  ').convert(data);
+        jsonDecode(updated);
+        final temp = File('${file.path}.game-translator.tmp');
+        if (await temp.exists()) await temp.delete();
+        prepared.add((file: file, original: original, updated: updated, temp: temp));
+        await temp.writeAsString(updated, encoding: utf8, flush: true);
+        jsonDecode(await temp.readAsString(encoding: utf8));
       }
-      final temp = File('${file.path}.game-translator.tmp');
-      await temp.writeAsString(const JsonEncoder.withIndent('  ').convert(data), flush: true);
-      jsonDecode(await temp.readAsString());
-      await temp.rename(file.path);
+
+      // Backups are created only after all files have passed validation and
+      // their temporary JSON files have been parsed successfully.
+      if (createBackup) {
+        for (final item in prepared) {
+          final backup = File('${item.file.path}.game-translator.bak');
+          if (!await backup.exists()) {
+            await backup.writeAsString(item.original, encoding: utf8, flush: true);
+          }
+        }
+      }
+
+      // Each individual file replacement is atomic on the Android/Linux
+      // filesystem. All predictable parse/locator failures happened above.
+      for (final item in prepared) {
+        await item.temp.rename(item.file.path);
+      }
+    } finally {
+      for (final item in prepared) {
+        if (await item.temp.exists()) await item.temp.delete();
+      }
     }
+  }
+
+  String _readBlockSource(dynamic root, String locator) {
+    final match = RegExp(r'#block=(\d+),(\d+)$').firstMatch(locator);
+    if (match == null) throw FormatException('RPG Maker 文本块定位符无效: $locator');
+    final list = _resolvePath(root, locator.substring(0, match.start));
+    final start = int.parse(match.group(1)!);
+    final count = int.parse(match.group(2)!);
+    if (list is! List || count < 1 || start < 0 || start + count > list.length) {
+      throw FormatException('无法定位 RPG Maker 连续文本块: $locator');
+    }
+    final lines = <String>[];
+    int? commandCode;
+    for (var i = start; i < start + count; i++) {
+      final command = list[i];
+      if (command is! Map ||
+          (command['code'] != 401 && command['code'] != 405) ||
+          command['parameters'] is! List ||
+          (command['parameters'] as List).isEmpty ||
+          command['parameters'][0] is! String) {
+        throw FormatException('RPG Maker 文本块结构已变化: $locator');
+      }
+      final code = command['code'] as int;
+      commandCode ??= code;
+      if (code != commandCode) {
+        throw FormatException('RPG Maker 文本块命令类型不一致: $locator');
+      }
+      lines.add(command['parameters'][0] as String);
+    }
+    return lines.join('\n');
   }
 
   void _setAtLocator(dynamic root, String locator, String value) {

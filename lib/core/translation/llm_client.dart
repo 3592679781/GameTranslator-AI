@@ -17,21 +17,49 @@ class LlmConfig {
 }
 
 class LlmClient {
-  LlmClient(this.config, {Dio? dio}) : _dio = dio ?? Dio();
+  LlmClient(this.config, {Dio? dio})
+      : _dio = dio ??
+            Dio(BaseOptions(
+              connectTimeout: const Duration(seconds: 15),
+              sendTimeout: const Duration(seconds: 30),
+              receiveTimeout: const Duration(seconds: 90),
+              headers: const {'Accept': 'application/json'},
+            ));
   final LlmConfig config;
   final Dio _dio;
   int _keyIndex = 0;
 
+  Future<List<String>> fetchModels() async {
+    if (config.provider != 'ai') throw StateError('当前翻译服务不提供 OpenAI 兼容模型列表');
+    if (config.baseUrl.trim().isEmpty) throw ArgumentError('请先填写 Base URL');
+    final base = config.baseUrl.endsWith('/')
+        ? config.baseUrl.substring(0, config.baseUrl.length - 1)
+        : config.baseUrl;
+    final response = await _dio.get<dynamic>(base + '/models',
+      options: Options(headers: {
+        if (config.apiKeys.isNotEmpty) 'Authorization': 'Bearer ' + config.apiKeys.first,
+      }),
+    );
+    final data = response.data;
+    final rows = data is Map ? data['data'] : null;
+    if (rows is! List) throw const FormatException('模型列表格式不正确：缺少 data 数组');
+    final models = rows.whereType<Map>().map((row) => row['id'])
+        .whereType<String>().map((id) => id.trim()).where((id) => id.isNotEmpty)
+        .toSet().toList()..sort();
+    if (models.isEmpty) throw const FormatException('服务商没有返回可用模型');
+    return models;
+  }
   Future<List<String>> translateBatch(
     List<Map<String, String>> items, {
     required String sourceLanguage,
     required String targetLanguage,
     Map<String, String> glossary = const {},
   }) async {
-    if (config.apiKeys.isEmpty) {
+    if (config.provider != 'mymemory' && config.apiKeys.isEmpty) {
       throw StateError('请先配置对应翻译服务的 API Key');
     }
-    final key = config.apiKeys[_keyIndex++ % config.apiKeys.length];
+    final key = config.apiKeys.isEmpty ? '' : config.apiKeys[_keyIndex++ % config.apiKeys.length];
+    if (config.provider == 'mymemory') return _myMemoryTranslate(items, sourceLanguage, targetLanguage);
     if (config.provider == 'google_translate') {
       return _googleTranslate(items, key, sourceLanguage, targetLanguage);
     }
@@ -56,16 +84,53 @@ class LlmClient {
         'messages': [{'role': 'user', 'content': prompt}],
       },
     );
-    final content = response.data?['choices']?[0]?['message']?['content'] as String?;
-    if (content == null) throw const FormatException('模型未返回有效内容');
-    final cleaned = content
-        .replaceAll(RegExp(r'^\x60\x60\x60(?:json)?\s*|\s*\x60\x60\x60$', multiLine: true), '')
-        .trim();
-    final decoded = jsonDecode(cleaned);
-    if (decoded is! List ||
-        decoded.length != items.length ||
-        decoded.any((item) => item is! String)) {
-      throw const FormatException('模型返回条数或格式不正确');
+    final content = _extractMessageContent(response.data);
+    if (content == null || content.trim().isEmpty) {
+      throw const FormatException('模型未返回有效内容');
+    }
+    final decoded = _decodeTranslationArray(content);
+    if (decoded.length != items.length) {
+      throw FormatException('模型返回条数不正确：请求 ${items.length} 条，实际 ${decoded.length} 条');
+    }
+    return decoded;
+  }
+
+  /// OpenAI-compatible gateways may return plain text or an array of text
+  /// blocks. Normalize both without silently accepting missing content.
+  String? _extractMessageContent(Map<String, dynamic>? data) {
+    final choices = data?['choices'];
+    if (choices is! List || choices.isEmpty || choices.first is! Map) return null;
+    final message = (choices.first as Map)['message'];
+    if (message is! Map) return null;
+    final value = message['content'];
+    if (value is String) return value;
+    if (value is List) {
+      final parts = <String>[];
+      for (final part in value) {
+        if (part is Map && part['type'] == 'text' && part['text'] is String) {
+          parts.add(part['text'] as String);
+        }
+      }
+      return parts.isEmpty ? null : parts.join('\\n');
+    }
+    return null;
+  }
+
+  /// Accept JSON arrays wrapped in Markdown fences or brief gateway commentary.
+  List<String> _decodeTranslationArray(String content) {
+    var cleaned = content.trim();
+    cleaned = cleaned.replaceFirst(
+      RegExp(r'^\x60{3}(?:json)?\s*', caseSensitive: false), '',
+    );
+    cleaned = cleaned.replaceFirst(RegExp(r'\s*\x60{3}$'), '').trim();
+    final start = cleaned.indexOf('[');
+    final end = cleaned.lastIndexOf(']');
+    if (start < 0 || end < start) {
+      throw const FormatException('模型返回内容不是 JSON 数组');
+    }
+    final decoded = jsonDecode(cleaned.substring(start, end + 1));
+    if (decoded is! List || decoded.any((item) => item is! String)) {
+      throw const FormatException('模型返回格式不正确：数组元素必须全部为字符串');
     }
     return decoded.cast<String>();
   }
@@ -94,6 +159,27 @@ class LlmClient {
     return codes[language] ?? language;
   }
 
+  Future<List<String>> _myMemoryTranslate(List<Map<String, String>> items, String source, String target) async {
+    final from = _languageCode(source).replaceAll('zh-Hans', 'zh-CN').replaceAll('zh-Hant', 'zh-TW');
+    final to = _languageCode(target).replaceAll('zh-Hans', 'zh-CN').replaceAll('zh-Hant', 'zh-TW');
+    if (from.isEmpty || to.isEmpty) throw ArgumentError('MyMemory 必须指定源语言和目标语言');
+    final results = <String>[];
+    for (var start = 0; start < items.length; start += 4) {
+      final end = (start + 4).clamp(0, items.length).toInt();
+      final wave = items.sublist(start, end);
+      final translated = await Future.wait(wave.map((item) async {
+        final response = await _dio.get<Map<String, dynamic>>('https://api.mymemory.translated.net/get',
+          queryParameters: {'q': item['source'] ?? '', 'langpair': from + '|' + to},
+        );
+        final responseData = response.data?['responseData'];
+        final value = responseData is Map ? responseData['translatedText'] : null;
+        if (value is! String || value.isEmpty) throw const FormatException('MyMemory 未返回译文');
+        return _decodeHtmlEntities(value);
+      }));
+      results.addAll(translated);
+    }
+    return results;
+  }
   Future<List<String>> _googleTranslate(
     List<Map<String, String>> items,
     String key,

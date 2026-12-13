@@ -35,6 +35,25 @@ void main() {
       expect(await File('${file.path}.game-translator.bak').exists(), isTrue);
     });
 
+    test('KAG rejects duplicate locators without touching the script', () async {
+      final scenario = Directory('${root.path}/data/scenario');
+      await scenario.create(recursive: true);
+      final file = File('${scenario.path}/duplicate.ks');
+      await file.writeAsString('Hello [p]\\n');
+      final adapter = TyranoScriptAdapter();
+      final entry = (await adapter.extract(root.path)).single;
+      await expectLater(
+        adapter.apply(root.path, [
+          entry.copyWith(target: '你好 ⟦TAG_0⟧'),
+          entry.copyWith(target: '再见 ⟦TAG_0⟧'),
+        ], createBackup: true),
+        throwsA(isA<FormatException>()),
+      );
+      expect(await file.readAsString(), 'Hello [p]\\n');
+      expect(await File('${file.path}.game-translator.bak').exists(), isFalse);
+      expect(await File('${file.path}.game-translator.tmp').exists(), isFalse);
+    });
+
     test('Kirikiri recognizes startup.tjs and refuses a translation that drops tags', () async {
       await File('${root.path}/startup.tjs').writeAsString('System.title = "Demo";');
       final file = File('${root.path}/scene.ks');

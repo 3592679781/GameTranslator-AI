@@ -58,7 +58,7 @@ abstract class _KagAdapter implements EngineAdapter {
           inScript = true;
           continue;
         }
-        if (RegExp(r'^\[(endscript|endscript)\]').hasMatch(lower) ||
+        if (RegExp(r'^\[(endscript)\]').hasMatch(lower) ||
             RegExp(r'^@endscript\b').hasMatch(lower)) {
           inScript = false;
           continue;
@@ -120,34 +120,56 @@ abstract class _KagAdapter implements EngineAdapter {
     for (final entry in entries.where((e) => e.target?.isNotEmpty == true)) {
       grouped.putIfAbsent(entry.file, () => []).add(entry);
     }
-    for (final group in grouped.entries) {
-      final file = File(p.join(directoryUri, group.key));
-      if (!await file.exists()) throw FileSystemException('脚本文件不存在', group.key);
-      final original = await file.readAsString();
-      final lines = original.split('\n');
-      for (final entry in group.value) {
-        final match = RegExp(r'^line:(\d+)$').firstMatch(entry.locator);
-        if (match == null) throw FormatException('脚本定位信息无效: ${entry.locator}');
-        final index = int.parse(match.group(1)!) - 1;
-        if (index < 0 || index >= lines.length) throw FormatException('脚本行号越界: ${entry.locator}');
-        final hadCr = lines[index].endsWith('\r');
-        final raw = hadCr ? lines[index].substring(0, lines[index].length - 1) : lines[index];
-        final protected = _protect(raw);
-        if (protected.text != entry.source) {
-          throw FormatException('脚本原文或标签已变化，拒绝覆盖: ${entry.locator}');
+
+    final prepared = <({File file, String original, File temp})>[];
+    try {
+      for (final group in grouped.entries) {
+        final file = File(p.join(directoryUri, group.key));
+        if (!await file.exists()) throw FileSystemException('脚本文件不存在', group.key);
+        final original = await file.readAsString();
+        final lines = original.split('\n');
+        final seen = <String>{};
+        for (final entry in group.value) {
+          if (!seen.add(entry.locator)) {
+            throw FormatException('KAG 定位符重复，拒绝写回: ${entry.locator}');
+          }
+          final match = RegExp(r'^line:(\d+)$').firstMatch(entry.locator);
+          if (match == null) throw FormatException('脚本定位信息无效: ${entry.locator}');
+          final index = int.parse(match.group(1)!) - 1;
+          if (index < 0 || index >= lines.length) throw FormatException('脚本行号越界: ${entry.locator}');
+          final hadCr = lines[index].endsWith('\r');
+          final raw = hadCr ? lines[index].substring(0, lines[index].length - 1) : lines[index];
+          final protected = _protect(raw);
+          if (protected.text != entry.source) {
+            throw FormatException('脚本原文或标签已变化，拒绝覆盖: ${entry.locator}');
+          }
+          final restored = _restore(entry.target!, protected.tags);
+          lines[index] = hadCr ? '$restored\r' : restored;
         }
-        final restored = _restore(entry.target!, protected.tags);
-        lines[index] = hadCr ? '$restored\r' : restored;
+        final updated = lines.join('\n');
+        if (updated == original) continue;
+        final temp = File('${file.path}.game-translator.tmp');
+        if (await temp.exists()) await temp.delete();
+        prepared.add((file: file, original: original, temp: temp));
+        await temp.writeAsString(updated, flush: true);
+        await temp.readAsString();
       }
-      final updated = lines.join('\n');
-      if (updated == original) continue;
-      final backup = File('${file.path}.game-translator.bak');
-      if (createBackup && !await backup.exists()) await file.copy(backup.path);
-      final temp = File('${file.path}.game-translator.tmp');
-      await temp.writeAsString(updated, flush: true);
-      // Verify each changed line still tokenizes before replacing the source.
-      await temp.readAsString();
-      await temp.rename(file.path);
+
+      if (createBackup) {
+        for (final item in prepared) {
+          final backup = File('${item.file.path}.game-translator.bak');
+          if (!await backup.exists()) {
+            await backup.writeAsString(item.original, flush: true);
+          }
+        }
+      }
+      for (final item in prepared) {
+        await item.temp.rename(item.file.path);
+      }
+    } finally {
+      for (final item in prepared) {
+        if (await item.temp.exists()) await item.temp.delete();
+      }
     }
   }
 }

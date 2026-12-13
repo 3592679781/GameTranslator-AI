@@ -52,27 +52,54 @@ class XUnityAdapter implements EngineAdapter {
 
   @override
   Future<void> apply(String directoryUri, List<TranslationEntry> entries, {required bool createBackup, String? targetLanguage}) async {
-    final grouped = <String,List<TranslationEntry>>{};
-    for (final e in entries.where((e) => e.target?.isNotEmpty == true)) { grouped.putIfAbsent(e.file, () => []).add(e); }
-    for (final group in grouped.entries) {
-      final file = File(p.join(directoryUri, group.key));
-      final backup = File('${file.path}.game-translator.bak');
-      if (createBackup && !await backup.exists()) await file.copy(backup.path);
-      final lines = await file.readAsLines();
-      for (final e in group.value) {
-        final index = int.parse(e.locator.substring(5))-1;
-        if (index < 0 || index >= lines.length) throw FormatException('XUnity 行号越界: ${e.locator}');
-        final split = _findSeparator(lines[index]);
-        if (split <= 0) throw FormatException('XUnity 行格式已变化: ${e.locator}');
-        lines[index] = '${lines[index].substring(0, split + 1)}${_encode(e.target!)}';
+    final grouped = <String, List<TranslationEntry>>{};
+    for (final entry in entries.where((e) => e.target?.isNotEmpty == true)) {
+      final normalized = p.normalize(entry.file);
+      if (p.isAbsolute(normalized) || p.split(normalized).contains('..')) {
+        throw FormatException('XUnity 文件路径越界，拒绝写回: ' + entry.file);
       }
-      final temp = File('${file.path}.game-translator.tmp');
-      await temp.writeAsString('${lines.join('\n')}\n', encoding: utf8, flush: true);
-      await temp.readAsLines();
-      await temp.rename(file.path);
+      grouped.putIfAbsent(normalized, () => []).add(entry);
+    }
+    final prepared = <({File file, String original, File temp})>[];
+    try {
+      for (final group in grouped.entries) {
+        final file = File(p.join(directoryUri, group.key));
+        if (!await file.exists()) throw FileSystemException('XUnity 翻译文件不存在', file.path);
+        final original = await file.readAsString(encoding: utf8);
+        final lines = original.split('\n');
+        final seen = <String>{};
+        for (final entry in group.value) {
+          if (!seen.add(entry.locator)) throw FormatException('XUnity 定位符重复，拒绝写回: ' + entry.locator);
+          final match = RegExp(r'^line:(\d+)$').firstMatch(entry.locator);
+          if (match == null) throw FormatException('XUnity 行定位符无效: ' + entry.locator);
+          final index = int.parse(match.group(1)!) - 1;
+          if (index < 0 || index >= lines.length) throw FormatException('XUnity 行号越界: ' + entry.locator);
+          final line = lines[index];
+          final split = _findSeparator(line);
+          if (split <= 0) throw FormatException('XUnity 行格式已变化: ' + entry.locator);
+          if (_decode(line.substring(0, split)) != entry.source) throw FormatException('XUnity 原文已变化，拒绝覆盖: ' + entry.locator);
+          final hadCr = line.endsWith('\r');
+          final content = hadCr ? line.substring(0, line.length - 1) : line;
+          lines[index] = content.substring(0, split + 1) + _encode(entry.target!) + (hadCr ? '\r' : '');
+        }
+        final updated = lines.join('\n');
+        final temp = File(file.path + '.game-translator.tmp');
+        if (await temp.exists()) await temp.delete();
+        prepared.add((file: file, original: original, temp: temp));
+        await temp.writeAsString(updated, encoding: utf8, flush: true);
+        await temp.readAsString(encoding: utf8);
+      }
+      if (createBackup) {
+        for (final item in prepared) {
+          final backup = File(item.file.path + '.game-translator.bak');
+          if (!await backup.exists()) await backup.writeAsString(item.original, encoding: utf8, flush: true);
+        }
+      }
+      for (final item in prepared) { await item.temp.rename(item.file.path); }
+    } finally {
+      for (final item in prepared) { if (await item.temp.exists()) await item.temp.delete(); }
     }
   }
-
   int _findSeparator(String line) {
     for (var i = 0; i < line.length; i++) {
       if (line[i] != '=') continue;
