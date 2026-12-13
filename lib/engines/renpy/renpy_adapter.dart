@@ -174,7 +174,7 @@ class RenpyAdapter implements EngineAdapter {
         if (!seenLocators.add(entry.locator)) {
           throw FormatException('Ren\'Py 定位符重复，拒绝写回: ${entry.locator}');
         }
-        final match = RegExp(r'^new:(\\d+)-(\\d+)$').firstMatch(entry.locator);
+        final match = RegExp(r'^new:(\d+)-(\d+)$').firstMatch(entry.locator);
         if (match == null) {
           throw FormatException('无效的 Ren\'Py 定位符: ${entry.locator}');
         }
@@ -219,11 +219,11 @@ class RenpyAdapter implements EngineAdapter {
         final escaped = _escape(plan.target, plan.parsed.delimiter);
         final replacement = plan.parsed.delimiter.length == 1
             ? ['${plan.parsed.prefix}$escaped${plan.parsed.delimiter}${plan.parsed.suffix}']
-            : ('${plan.parsed.prefix}$escaped${plan.parsed.delimiter}${plan.parsed.suffix}').split('\\n');
+            : ('${plan.parsed.prefix}$escaped${plan.parsed.delimiter}${plan.parsed.suffix}').split('\n');
         lines.replaceRange(plan.start, plan.end + 1, replacement);
       }
 
-      final updated = '${lines.join('\\n')}\\n';
+      final updated = '${lines.join('\n')}\n';
       if (updated == original) continue;
       if (createBackup) {
         final backup = File('${file.path}.game-translator.bak');
