@@ -68,7 +68,7 @@ abstract class _PoCsvAdapter implements EngineAdapter {
   }
 
   List<TranslationEntry> _extractCsv(String file, String text) {
-    final rows = _parseCsv(text);
+    final rows = _parseCsv(text, _detectDelimiter(text));
     if (rows.length < 2) return const [];
     final header = rows.first.map((v) => v.trim().toLowerCase()).toList();
     final keyColumn = header.indexWhere((v) => const {'keys','key','id','msgid','identifier'}.contains(v));
@@ -202,7 +202,7 @@ abstract class _PoCsvAdapter implements EngineAdapter {
       await temp.writeAsString(updated, encoding: utf8, flush: true);
       // Parse the temporary result before replacing the source.
       if (group.key.toLowerCase().endsWith('.csv')) {
-        _parseCsv(await temp.readAsString(encoding: utf8));
+        _parseCsv(await temp.readAsString(encoding: utf8), _detectDelimiter(updated));
       } else {
         _extractPo(group.key, await temp.readAsString(encoding: utf8));
       }
@@ -259,7 +259,7 @@ abstract class _PoCsvAdapter implements EngineAdapter {
   }
 
   String _detectDelimiter(String text) {
-    final firstLine = text.split(RegExp(r'\\r?\\n')).first;
+    final firstLine = text.split(RegExp(r'\r?\n')).first;
     var quoted = false;
     var comma = 0, semicolon = 0, tab = 0;
     for (var i = 0; i < firstLine.length; i++) {
@@ -274,7 +274,7 @@ abstract class _PoCsvAdapter implements EngineAdapter {
       }
     }
     if (semicolon > comma && semicolon >= tab) return ';';
-    if (tab > comma && tab > semicolon) return '\\t';
+    if (tab > comma && tab > semicolon) return '\t';
     return ',';
   }
 
