@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -65,14 +66,14 @@ void main() {
 
     test('preserves UTF-8 BOM when writing translated text', () async {
       final script = File('${data.path}/Bom.txt');
-      await script.writeAsBytes([0xEF, 0xBB, 0xBF, ...'原文\\n'.codeUnits]);
+      await script.writeAsBytes([0xEF, 0xBB, 0xBF, ...utf8.encode('原文\\n')]);
       final adapter = WolfRpgAdapter();
       final entry = (await adapter.extract(root.path)).single;
 
       await adapter.apply(root.path, [entry.copyWith(target: 'translated')], createBackup: true);
       final bytes = await script.readAsBytes();
       expect(bytes.take(3), [0xEF, 0xBB, 0xBF]);
-      expect(String.fromCharCodes(bytes.skip(3)), 'translated\\n');
+      expect(utf8.decode(bytes.skip(3)), 'translated\\n');
     });
 
     test('does not extract binary or Shift-JIS text as garbled UTF-8', () async {
