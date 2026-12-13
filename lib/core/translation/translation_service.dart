@@ -203,7 +203,7 @@ class TranslationService {
     if (value == null || value.isEmpty) return null;
     final seconds = int.tryParse(value);
     if (seconds != null && seconds >= 0) {
-      return Duration(seconds: seconds.clamp(0, 60));
+      return Duration(seconds: seconds.clamp(0, 60).toInt());
     }
     final date = DateTime.tryParse(value);
     if (date == null) return null;
