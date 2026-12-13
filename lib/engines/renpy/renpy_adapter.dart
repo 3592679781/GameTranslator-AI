@@ -5,7 +5,7 @@ import 'package:path/path.dart' as p;
 import '../../core/models/entry.dart';
 import '../engine_adapter.dart';
 
-/// First milestone supports official tl/<language> .rpy old/new string pairs.
+/// Parses official Ren'Py tl/<language> .rpy old/new string pairs.
 class RenpyAdapter implements EngineAdapter {
   @override String get id => 'renpy';
   @override String get displayName => 'Ren\'Py';
@@ -21,9 +21,10 @@ class RenpyAdapter implements EngineAdapter {
       final lines = await entity.readAsLines();
       String? oldText;
       for (var i=0;i<lines.length;i++) {
-        final oldMatch = RegExp(r'^\s*old\s+"((?:\\.|[^"])*)"\s*$').firstMatch(lines[i]);
+        if (lines[i].trimLeft().startsWith('translate ')) oldText = null;
+        final oldMatch = RegExp(r"""^\s*old\s+"((?:\\.|[^"])*)"\s*(?:#.*)?$""").firstMatch(lines[i]);
         if (oldMatch != null) { oldText = oldMatch.group(1); continue; }
-        final newMatch = RegExp(r'^\s*new\s+"((?:\\.|[^"])*)"\s*$').firstMatch(lines[i]);
+        final newMatch = RegExp(r"""^\s*new\s+"((?:\\.|[^"])*)"\s*(?:#.*)?$""").firstMatch(lines[i]);
         if (newMatch != null && oldText != null) {
           final source = _unescape(oldText);
           final locator = 'line:${i+1}';
@@ -46,7 +47,11 @@ class RenpyAdapter implements EngineAdapter {
       for (final e in group.value) {
         final line = int.parse(e.locator.substring(5))-1;
         if (line < 0 || line >= lines.length) throw FormatException('Ren\'Py 行号越界: ${e.locator}');
-        lines[line] = lines[line].replaceFirst(RegExp(r'new\s+"(?:\\.|[^"])*"'), 'new "${_escape(e.target!)}"');
+        final expression = RegExp(r'new\s+"(?:\\.|[^"])*"');
+        if (!expression.hasMatch(lines[line])) {
+          throw FormatException('Ren\'Py new 字符串格式已变化: ${e.locator}');
+        }
+        lines[line] = lines[line].replaceFirst(expression, 'new "${_escape(e.target!)}"');
       }
       await file.writeAsString('${lines.join('\n')}\n', encoding: utf8);
     }
