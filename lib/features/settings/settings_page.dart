@@ -152,8 +152,20 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
         const [{'source': 'Hello'}], sourceLanguage: 'English', targetLanguage: '简体中文');
       if (mounted) setState(() { status = '连接成功，测试译文：${result.first}'; statusOk = true; });
     } on DioException catch (error) {
-      final detail = error.response?.data?.toString() ?? error.message ?? '网络请求失败';
-      if (mounted) setState(() { status = '接口请求失败：$detail'; statusOk = false; });
+      final code = error.response?.statusCode;
+      final body = error.response?.data?.toString() ?? error.message ?? '网络请求失败';
+      final normalized = body.toLowerCase();
+      final message = provider == 'bing_translate' &&
+              (code == 401 || body.contains('401001') || normalized.contains('credentials'))
+          ? 'Azure 认证失败：请核对 Translator Key 和资源 Region，二者必须来自同一个 Azure Translator 资源。'
+          : code == 401 || code == 403
+              ? '认证失败：API Key 无效、缺失或没有该模型的访问权限。'
+              : code == 429
+                  ? '请求过于频繁或免费额度已用完，请稍后重试或更换服务商。'
+                  : code != null && code >= 500
+                      ? '翻译服务暂时不可用（HTTP $code），请稍后重试。'
+                      : '接口请求失败：$body';
+      if (mounted) setState(() { status = message; statusOk = false; });
     } catch (error) { if (mounted) setState(() { status = '测试失败：$error'; statusOk = false; }); }
     finally { if (mounted) setState(() => testing = false); }
   }
