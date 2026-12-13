@@ -144,27 +144,72 @@ class RpgMakerAdapter implements EngineAdapter {
       return;
     }
 
-    final parts = RegExp(r'\.([^\.\[]+)|\[(\d+)\]').allMatches(locator).toList();
+    final parts = _pathSegments(locator);
+    if (parts.isEmpty) throw FormatException('JSON 定位符为空: ' + locator);
     dynamic current = root;
     for (var i = 0; i < parts.length; i++) {
-      final key = parts[i].group(1)?.replaceAll(r'\.', '.') ?? int.parse(parts[i].group(2)!);
-      if (i == parts.length - 1) {
-        if (current is Map) current[key] = value;
-        if (current is List && key is int) current[key] = value;
+      final key = parts[i];
+      final isLast = i == parts.length - 1;
+      if (current is Map && key is String) {
+        if (!current.containsKey(key)) throw FormatException('JSON 键不存在: ' + locator);
+        if (isLast) {
+          current[key] = value;
+        } else {
+          current = current[key];
+        }
+      } else if (current is List && key is int && key >= 0 && key < current.length) {
+        if (isLast) {
+          current[key] = value;
+        } else {
+          current = current[key];
+        }
       } else {
-        current = current is Map ? current[key] : (current is List && key is int ? current[key] : null);
-        if (current == null) throw FormatException('无法定位 JSON 路径: $locator');
+        throw FormatException('无法定位 JSON 路径: ' + locator);
       }
     }
   }
 
+  List<Object> _pathSegments(String locator) {
+    final result = <Object>[];
+    var i = locator.startsWith(r'$') ? 1 : 0;
+    while (i < locator.length) {
+      if (locator[i] == '.') {
+        i++;
+        final key = StringBuffer();
+        while (i < locator.length && locator[i] != '.' && locator[i] != '[') {
+          if (locator[i] == r'\' && i + 1 < locator.length) {
+            key.write(locator[i + 1]);
+            i += 2;
+          } else {
+            key.write(locator[i]);
+            i++;
+          }
+        }
+        if (key.isNotEmpty) result.add(key.toString());
+      } else if (locator[i] == '[') {
+        final close = locator.indexOf(']', i + 1);
+        if (close < 0) throw FormatException('JSON 数组定位符格式错误: ' + locator);
+        final index = int.tryParse(locator.substring(i + 1, close));
+        if (index == null) throw FormatException('JSON 数组索引无效: ' + locator);
+        result.add(index);
+        i = close + 1;
+      } else {
+        i++;
+      }
+    }
+    return result;
+  }
+
   dynamic _resolvePath(dynamic root, String locator) {
-    final parts = RegExp(r'\.([^\.\[]+)|\[(\d+)\]').allMatches(locator).toList();
     dynamic current = root;
-    for (final part in parts) {
-      final key = part.group(1)?.replaceAll(r'\.', '.') ?? int.parse(part.group(2)!);
-      current = current is Map ? current[key] : (current is List && key is int ? current[key] : null);
-      if (current == null) throw FormatException('无法定位 JSON 路径: $locator');
+    for (final key in _pathSegments(locator)) {
+      if (current is Map && key is String && current.containsKey(key)) {
+        current = current[key];
+      } else if (current is List && key is int && key >= 0 && key < current.length) {
+        current = current[key];
+      } else {
+        throw FormatException('无法定位 JSON 路径: ' + locator);
+      }
     }
     return current;
   }
