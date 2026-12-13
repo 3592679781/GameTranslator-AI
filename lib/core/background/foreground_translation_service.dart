@@ -45,7 +45,7 @@ class ForegroundTranslationService {
       callback: startCallback,
     );
     if (result is ServiceRequestFailure) {
-      throw StateError('后台服务启动失败：\${result.error}');
+      throw StateError('后台服务启动失败：${result.error}');
     }
   }
 
