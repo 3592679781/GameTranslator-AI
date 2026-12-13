@@ -31,10 +31,15 @@ class RenpyAdapter implements EngineAdapter {
       var inTranslationBlock = false;
 
       for (var i = 0; i < lines.length; i++) {
-        // Ren'Py's generated translation pairs live in translate blocks.
-        // Ignore Python translation blocks: their triple-quoted Python strings
-        // may contain lines that look like old/new pairs but are not dialogue.
-        if (RegExp(r'^translate\s+.+:\s*(?:#.*)?
+        // Translation pairs are only valid inside generated translate blocks.
+        // Python blocks can contain triple-quoted strings that resemble pairs.
+        if (RegExp(r'^translate\\s+.+:').hasMatch(lines[i])) {
+          oldText = null;
+          inTranslationBlock = !RegExp(r'\\bpython:').hasMatch(lines[i]);
+          continue;
+        }
+        if (!inTranslationBlock) continue;
+        final keyword = _keyword(lines[i]);
         if (keyword == null) continue;
         final parsed = _readQuoted(lines, i);
         if (parsed == null) continue;
@@ -175,12 +180,12 @@ class RenpyAdapter implements EngineAdapter {
             relative.startsWith('..${p.separator}') ||
             !relative.startsWith(gameTlPrefix) ||
             !relative.toLowerCase().endsWith('.rpy')) {
-          throw FormatException('Ren\\'Py 路径无效或不在 game/tl 中: ${group.key}');
+          throw FormatException('Ren\'Py 路径无效或不在 game/tl 中: ${group.key}');
         }
 
         final file = File(p.join(directoryUri, relative));
         if (!await file.exists()) {
-          throw FileSystemException('Ren\\'Py 文件不存在', file.path);
+          throw FileSystemException('Ren\'Py 文件不存在', file.path);
         }
         final original = await file.readAsString(encoding: utf8);
         final lineEnding = original.contains('\r\n') ? '\r\n' : '\n';
@@ -192,33 +197,33 @@ class RenpyAdapter implements EngineAdapter {
 
         for (final entry in group.value) {
           if (!seenLocators.add(entry.locator)) {
-            throw FormatException('Ren\\'Py 定位符重复，拒绝写回: ${entry.locator}');
+            throw FormatException('Ren\'Py 定位符重复，拒绝写回: ${entry.locator}');
           }
           final match = RegExp(r'^new:(\d+)-(\d+)$').firstMatch(entry.locator);
           if (match == null) {
-            throw FormatException('无效的 Ren\\'Py 定位符: ${entry.locator}');
+            throw FormatException('无效的 Ren\'Py 定位符: ${entry.locator}');
           }
           final startLine = int.parse(match.group(1)!) - 1;
           final endLine = int.parse(match.group(2)!) - 1;
           if (startLine < 0 || endLine < startLine || endLine >= lines.length) {
-            throw FormatException('Ren\\'Py 行号越界: ${entry.locator}');
+            throw FormatException('Ren\'Py 行号越界: ${entry.locator}');
           }
           final parsed = _readQuoted(lines, startLine);
           if (parsed == null ||
               parsed.endLine != endLine ||
               _keyword(lines[startLine]) != 'new') {
-            throw FormatException('Ren\\'Py 文件结构已变化，请重新提取: ${entry.locator}');
+            throw FormatException('Ren\'Py 文件结构已变化，请重新提取: ${entry.locator}');
           }
           Map<String, dynamic> snapshot;
           try {
             snapshot = jsonDecode(entry.context ?? '') as Map<String, dynamic>;
           } catch (_) {
-            throw FormatException('Ren\\'Py 条目缺少原文快照，请重新提取: ${entry.locator}');
+            throw FormatException('Ren\'Py 条目缺少原文快照，请重新提取: ${entry.locator}');
           }
           if (snapshot['old'] is! String ||
               snapshot['new'] is! String ||
               parsed.value != snapshot['new']) {
-            throw FormatException('Ren\\'Py 原译文已变化，拒绝覆盖: ${entry.locator}');
+            throw FormatException('Ren\'Py 原译文已变化，拒绝覆盖: ${entry.locator}');
           }
           plans.add((
             start: startLine,
@@ -231,7 +236,7 @@ class RenpyAdapter implements EngineAdapter {
         plans.sort((a, b) => b.start.compareTo(a.start));
         for (var i = 1; i < plans.length; i++) {
           if (plans[i - 1].start <= plans[i].end) {
-            throw const FormatException('Ren\\'Py 定位范围重叠，拒绝写回。');
+            throw const FormatException('Ren\'Py 定位范围重叠，拒绝写回。');
           }
         }
 
@@ -249,17 +254,17 @@ class RenpyAdapter implements EngineAdapter {
         if (updated == original) continue;
 
         final temp = File('${file.path}.game-translator.tmp');
-        await temp.writeAsString(updated, encoding: utf8, flush: true);
-        final staged = await temp.readAsString(encoding: utf8);
-        if (staged != updated) {
-          throw FormatException('Ren\\'Py 临时文件校验失败: ${group.key}');
-        }
         prepared.add((
           file: file,
           original: original,
           updated: updated,
           temp: temp,
         ));
+        await temp.writeAsString(updated, encoding: utf8, flush: true);
+        final staged = await temp.readAsString(encoding: utf8);
+        if (staged != updated) {
+          throw FormatException('Ren\'Py 临时文件校验失败: ${group.key}');
+        }
       }
 
       // All files are now validated and staged. Backups are created only after
