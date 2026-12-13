@@ -1,13 +1,13 @@
 # Delivery roadmap
 
-| Milestone | Deliverable | Acceptance |
+| Milestone | Implemented in repository | Remaining acceptance |
 |---|---|---|
-| M1 Foundation | Flutter shell, unified models, first-pass adapters, LLM client, placeholder guard, SQLite schema, CI | Source project and CI workflow are present; unit tests cover token protection |
-| M2 Android storage | SAF directory picker, persistent grants, selective import, app-private workspace, two-phase backup-before-writeback | Real-device test required, especially game folders and Android/data restrictions |
-| M3 Translation engine | Secure settings, API test, batch orchestration, placeholder guard, retry/backoff, Drift persistence | Foreground service, pause/resume, glossary persistence and real API test remain |
-| M4 RPG Maker | Robust MV/MZ extraction and locator-based writeback, backup/restore, 401 line grouping | Test at least one MV and one MZ game |
-| M5 Ren'Py | Official tl import/export and safer parser; later RPA support | Game switches to generated language and displays translated strings |
-| M6 XUnity | Cache import, substitutions support, export and directory detection | XUnity game loads exported translations |
-| M7 Polish | Editor, filters, CSV/JSON glossary, logs, localization, release hardening | Full acceptance checklist passes |
+| M1 Foundation | Flutter shell, unified models, LLM client, placeholder guard, SQLite schema and GitHub Actions | Device installation and API-provider compatibility |
+| M2 Android storage | SAF directory picker, persisted grants, selective import, app-private workspace, backup-before-writeback | Test real game folders on Android, including scoped-storage edge cases |
+| M3 Translation engine | Secure API settings, batch translation, placeholder protection, retry/backoff, batch persistence and continue-from-saved-results | Android foreground-service continuity and long-running task verification |
+| M4 RPG Maker | MV/MZ JSON extraction expanded to maps, database/system files, MapInfos, Tilesets and Animations; event dialogue/scroll text, choices and actor text; locator-based writeback | Test representative MV and MZ games, plugin-specific fields and rollback on device |
+| M5 Ren'Py | Official old/new pair parsing, escaped strings, trailing comments and guarded line-based replacement | Triple-quoted/block parsing, RPA archive workflow and in-game validation |
+| M6 XUnity | Translation cache import, escaped key/value parsing, safe line replacement and standalone language-folder export | Substitution/preprocessor workflows and in-game AutoTranslator validation |
+| M7 Polish | Persistent glossary CRUD, glossary injection into AI prompts, manual translation proofreading, cooperative pause/resume/cancel | Foreground service, glossary CSV/JSON import/export, task logs, release signing/versioning and full device QA |
 
-No milestone may write to a game directory without creating a backup first.
+No milestone may write to a game directory without creating a backup first. A passing cloud build is not a substitute for testing against actual games on Android.
