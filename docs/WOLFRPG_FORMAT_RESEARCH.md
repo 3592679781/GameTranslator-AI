@@ -1,6 +1,6 @@
 # WOLF RPG Editor format research
 
-Status: a bounded read-only `CommonEvent.dat` parser now handles the documented legacy uncompressed layout (community schemas cover WOLF v2.2x/v3.0x/v3.3x). It extracts known command 101 (Show Message / Show Text) strings and structurally skips legacy movement routes using bounded argument arrays. UTF-8 is required; Shift-JIS/CP932, WOLF 3.5+ LZ4-wrapped files, newer route extensions, native write-back and app translation-list integration are not supported. Synthetic fixtures exist; real-game fixtures are still required.
+Status: a bounded read-only `CommonEvent.dat` parser now handles the documented legacy uncompressed layout (community schemas cover WOLF v2.2x/v3.0x/v3.3x). It extracts known command 101 (Show Message / Show Text) strings and structurally skips legacy movement routes using bounded argument arrays. UTF-8 is required; Shift-JIS/CP932, WOLF 3.5+ LZ4-wrapped files and newer route extensions are not supported. Command-101 strings are integrated into the adapter and can be written back by length-prefix replacement in descending byte-offset order, with stale-source checks, backups, temporary-file validation and a full re-parse before replacement. Synthetic fixtures exist; real-game fixtures are still required.
 
 ## File families
 
@@ -31,7 +31,7 @@ These are reverse-engineered community formats and version differences matter. T
 2. **Read-only CommonEvent parser** — implemented as `wolf_common_event_parser.dart` for the documented legacy uncompressed layout. It enforces file, record, command, string, array and route-step limits; validates separators and record/footer markers; extracts command 101 message strings; and skips both parameterless and parameterized legacy movement-route steps. It does not implement the extra route extension bytes introduced in newer releases. Add official-sample and real-game fixtures before adapter integration.
 3. **Read-only database parser** — pair each `.dat` with its matching `.project`; validate type/field/data counts and only expose string-valued fields intended for display.
 4. **Read-only map parser** — parse `.mps` event/page command streams. Tile payloads are not translation text and should be skipped with strict length bounds.
-5. **Round-trip writer** — only after fixtures exist for supported engine versions. Preserve unknown bytes/fields, rebuild length prefixes, verify command counts and re-parse output before offering write-back.
+5. **Round-trip writer** — a restricted CommonEvent command-101 writer is now implemented for the legacy uncompressed layout. It preserves all bytes outside selected string spans, rebuilds length prefixes, writes from highest offset downward, creates a backup and re-parses the temporary output. Broader command types, databases, maps and newer versions still require real fixtures before write-back.
 6. **Archive support** — handle `.wolf`/DXArchive separately. Do not silently treat loose files as authoritative if the game runtime prefers a packed archive.
 
 ## Safety invariants
