@@ -152,6 +152,7 @@ class RenpyAdapter implements EngineAdapter {
     String directoryUri,
     List<TranslationEntry> entries, {
     required bool createBackup,
+    String? targetLanguage,
   }) async {
     final grouped = <String, List<TranslationEntry>>{};
     for (final entry in entries.where((e) => e.target?.isNotEmpty == true)) {
