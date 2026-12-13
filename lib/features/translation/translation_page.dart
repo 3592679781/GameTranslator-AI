@@ -1,7 +1,10 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:open_filex/open_filex.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/storage/storage_providers.dart';
+import '../../core/storage/translation_export_service.dart';
 import '../../core/background/foreground_translation_service.dart';
 import '../../core/models/entry.dart';
 import '../../core/translation/llm_client.dart';
@@ -59,6 +62,7 @@ class _TranslationPageState extends ConsumerState<TranslationPage> {
   String? _activeTaskId;
   String? _activeProjectId;
   String? _activeProjectName;
+  TranslationExport? _lastExport;
 
   Future<void> _recordTaskEvent({
     required String taskId,
@@ -297,6 +301,15 @@ class _TranslationPageState extends ConsumerState<TranslationPage> {
         control: control,
       );
       ref.read(projectSessionProvider.notifier).updateEntries(result);
+      final export = await TranslationExportService().save(
+        projectName: project.name,
+        engineId: project.engineId,
+        engineName: project.engineName,
+        sourceLanguage: sourceLanguage,
+        targetLanguage: targetLanguage,
+        entries: result,
+      );
+      if (mounted) setState(() => _lastExport = export);
       await _recordTaskEvent(
         taskId: taskId,
         projectId: projectId,
@@ -306,7 +319,21 @@ class _TranslationPageState extends ConsumerState<TranslationPage> {
         completed: result.where((entry) => entry.target?.isNotEmpty == true).length,
         total: result.length,
       );
-      if (mounted) setState(() { message = '翻译完成：${result.where((e) => e.target?.isNotEmpty == true).length} / ${result.length} 条'; messageOk = true; });
+      if (mounted) setState(() { message = '翻译完成：${result.where((e) => e.target?.isNotEmpty == true).length} / ${result.length} 条；结果已导出'; messageOk = true; });
+      if (mounted && export.translatedCount > 0) {
+        final shouldReplace = await showDialog<bool>(
+          context: context,
+          builder: (dialogContext) => AlertDialog(
+            title: const Text('翻译已完成，要替换游戏文件吗？'),
+            content: Text('译文已保存到应用导出目录。是否现在将译文写回「${project.engineName}」游戏目录？写回前会先备份原文件。你也可以稍后再操作。'),
+            actions: [
+              TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('暂不替换')),
+              FilledButton(onPressed: () => Navigator.pop(dialogContext, true), child: const Text('备份并替换')),
+            ],
+          ),
+        );
+        if (shouldReplace == true && mounted) await _writeBack(confirm: false);
+      }
     } catch (error) {
       final wasCancelled = error is TranslationCancelledException;
       await _recordTaskEvent(
@@ -368,15 +395,15 @@ class _TranslationPageState extends ConsumerState<TranslationPage> {
     controller.dispose();
   }
 
-  Future<void> _writeBack() async {
+  Future<void> _writeBack({bool confirm = true}) async {
     final session = ref.read(projectSessionProvider);
     final project = session.project;
     if (project == null || session.entries.every((e) => e.target?.isNotEmpty != true)) return;
-    final approved = await showDialog<bool>(context: context, builder: (context) => AlertDialog(
+    final approved = confirm ? await showDialog<bool>(context: context, builder: (context) => AlertDialog(
       title: const Text('写回游戏文件？'),
       content: const Text('应用会先为所有将要修改的原文件创建备份，再写入译文。建议先关闭正在运行的游戏。'),
       actions: [TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('取消')), FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('备份并写回'))],
-    ));
+    )) : true;
     if (approved != true) return;
     setState(() { writingBack = true; message = '正在备份并写回…'; messageOk = null; });
     try {
@@ -456,7 +483,51 @@ class _TranslationPageState extends ConsumerState<TranslationPage> {
           )),
         ],
         if (translated > 0) ...[const SizedBox(height: 8), SizedBox(width: double.infinity, child: OutlinedButton.icon(onPressed: running || writingBack ? null : _writeBack, icon: Icon(writingBack ? Icons.hourglass_top : Icons.save_alt), label: Text(writingBack ? '正在写回…' : '备份并写回游戏文件')))],
-        if (message != null) Padding(padding: const EdgeInsets.only(top: 10), child: Text(message!, style: Theme.of(context).textTheme.bodySmall?.copyWith(color: messageOk == false ? Theme.of(context).colorScheme.error : messageOk == true ? Colors.green : Theme.of(context).colorScheme.onSurfaceVariant))),
+        if (_lastExport != null) ...[
+        const SizedBox(height: 12),
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(12),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              const Row(children: [Icon(Icons.task_alt), SizedBox(width: 8), Expanded(child: Text('翻译结果已保存', style: TextStyle(fontWeight: FontWeight.w700)))]),
+              const SizedBox(height: 6),
+              Text('保存位置：${_lastExport!.directoryPath}', style: Theme.of(context).textTheme.bodySmall),
+              const SizedBox(height: 8),
+              Wrap(spacing: 8, runSpacing: 8, children: [
+                OutlinedButton.icon(
+                  onPressed: () async {
+                    final result = await OpenFilex.open(_lastExport!.resultFilePath);
+                    if (mounted && result.type != ResultType.done) {
+                      setState(() { message = '无法直接打开文件，请使用文件管理器访问保存路径。'; messageOk = false; });
+                    }
+                  },
+                  icon: const Icon(Icons.open_in_new),
+                  label: const Text('打开翻译结果'),
+                ),
+                OutlinedButton.icon(
+                  onPressed: () async {
+                    await Clipboard.setData(ClipboardData(text: _lastExport!.directoryPath));
+                    if (mounted) setState(() { message = '保存路径已复制'; messageOk = true; });
+                  },
+                  icon: const Icon(Icons.copy),
+                  label: const Text('复制保存路径'),
+                ),
+                OutlinedButton.icon(
+                  onPressed: () async {
+                    final result = await OpenFilex.open(_lastExport!.guideFilePath);
+                    if (mounted && result.type != ResultType.done) {
+                      setState(() { message = '无法打开替换说明，请从保存目录查看「替换说明.txt」。'; messageOk = false; });
+                    }
+                  },
+                  icon: const Icon(Icons.menu_book_outlined),
+                  label: const Text('查看本引擎替换说明'),
+                ),
+              ]),
+            ]),
+          ),
+        ),
+      ],
+      if (message != null) Padding(padding: const EdgeInsets.only(top: 10), child: Text(message!, style: Theme.of(context).textTheme.bodySmall?.copyWith(color: messageOk == false ? Theme.of(context).colorScheme.error : messageOk == true ? Colors.green : Theme.of(context).colorScheme.onSurfaceVariant))),
       ]))),
 
       if (taskLogAsync != null) ...[
