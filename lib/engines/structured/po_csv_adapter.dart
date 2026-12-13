@@ -76,7 +76,7 @@ abstract class _PoCsvAdapter implements EngineAdapter {
     final key = keyColumn < 0 ? 0 : keyColumn;
     if (rows.first.length < 2) return const [];
     final sourceColumn = _sourceColumn(header, key);
-    final targetColumn = _targetColumn(header, key, sourceColumn);
+    final targetColumn = _targetColumn(header, key, sourceColumn, null);
     final out = <TranslationEntry>[];
     for (var rowIndex = 1; rowIndex < rows.length; rowIndex++) {
       final row = rows[rowIndex];
@@ -109,10 +109,29 @@ abstract class _PoCsvAdapter implements EngineAdapter {
     return 0;
   }
 
-  int _targetColumn(List<String> header, int key, int source) {
+  int _targetColumn(List<String> header, int key, int source, String? targetLanguage) {
+    final normalizedTarget = (targetLanguage ?? '').toLowerCase().replaceAll(RegExp(r'[^a-z]'), '');
+    final aliases = <String>{
+      '简体中文': 'zh', '繁体中文': 'zhc', '英语': 'en', '日语': 'jp',
+      'chinese': 'zh', 'simplifiedchinese': 'zh', 'traditionalchinese': 'zhc',
+      'english': 'en', 'japanese': 'jp',
+    };
+    final wanted = aliases[targetLanguage?.toLowerCase() ?? ''] ?? normalizedTarget;
+    if (wanted.isNotEmpty) {
+      final wantedAliases = switch (wanted) {
+        'zh' => {'zh','zhcn','zhhans','zhs','chinese','simplifiedchinese'},
+        'zhc' => {'zhc','zhtw','zhhant','traditionalchinese'},
+        'jp' => {'jp','ja','japanese'},
+        _ => {wanted},
+      };
+      for (var i = 0; i < header.length; i++) {
+        final normalizedHeader = header[i].replaceAll(RegExp(r'[^a-z]'), '');
+        if (i != key && i != source && wantedAliases.contains(normalizedHeader)) return i;
+      }
+    }
     for (var i = 0; i < header.length; i++) {
       if (i == key || i == source) continue;
-      if (const {'zh','zh-cn','zh_cn','zh-hans','chinese','translation','translated','target'}.contains(header[i])) return i;
+      if (const {'zh','zhcn','zh_cn','zhhans','zhs','chinese','translation','translated','target'}.contains(header[i])) return i;
     }
     for (var i = header.length - 1; i >= 0; i--) {
       if (i != key && i != source) return i;
