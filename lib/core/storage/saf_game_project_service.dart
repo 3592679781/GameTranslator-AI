@@ -8,6 +8,7 @@ import '../../engines/engine_adapter.dart';
 import '../../engines/rpgmaker/rpgmaker_adapter.dart';
 import '../../engines/renpy/renpy_adapter.dart';
 import '../../engines/xunity/xunity_adapter.dart';
+import '../../engines/structured/po_csv_adapter.dart';
 import '../models/entry.dart';
 
 
@@ -103,7 +104,7 @@ class GameProjectWorkspace {
 class SafGameProjectService {
   SafGameProjectService({Saf? saf}) : _saf = saf ?? Saf();
   final Saf _saf;
-  final List<EngineAdapter> _adapters = [RpgMakerAdapter(), RenpyAdapter(), XUnityAdapter()];
+  final List<EngineAdapter> _adapters = [RpgMakerAdapter(), RenpyAdapter(), XUnityAdapter(), GodotAdapter(), VisionaireAdapter()];
 
   Future<GameProjectWorkspace?> restoreLastProject() async {
     final prefs = await SharedPreferences.getInstance();
@@ -226,6 +227,12 @@ class SafGameProjectService {
     if (path.endsWith('.json') &&
         (path.contains('/data/') || path.startsWith('data/') || path.contains('/www/data/'))) return true;
     if (path.endsWith('.rpy') && (path.startsWith('game/tl/') || path.startsWith('game/'))) return true;
+    if (path == 'project.godot' || path.endsWith('.ved')) return true;
+    if ((path.endsWith('.csv') || path.endsWith('.po')) &&
+        (path.contains('/translations/') || path.contains('/translation/') || path.contains('/locale/') ||
+         path.contains('/locales/') || path.contains('/l10n/') ||
+         (path.split('/').length <= 2 && path.toLowerCase().endsWith('.csv')) ||
+         (path.split('/').length <= 2 && path.toLowerCase().endsWith('.po')))) return true;
     if (const {'unitycrashhandler64.exe', 'unityplayer.dll', 'gameassembly.dll'}.contains(name.toLowerCase())) return true;
     if (path.endsWith('.txt') &&
         (path.contains('BepInEx/Translation/') || path.contains('BepInEx/config/Translation/') ||
@@ -273,6 +280,8 @@ class SafGameProjectService {
   String _mimeFor(String name) {
     if (name.endsWith('.json')) return 'application/json';
     if (name.endsWith('.rpy') || name.endsWith('.txt')) return 'text/plain';
+    if (name.endsWith('.csv')) return 'text/csv';
+    if (name.endsWith('.po')) return 'text/x-gettext-translation';
     return 'application/octet-stream';
   }
 }
