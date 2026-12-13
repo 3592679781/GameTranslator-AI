@@ -161,35 +161,82 @@ class RenpyAdapter implements EngineAdapter {
 
     for (final group in grouped.entries) {
       final file = File(p.join(directoryUri, group.key));
-      if (!await file.exists()) throw FileSystemException('Ren\'Py 文件不存在', file.path);
-      final backup = File('${file.path}.game-translator.bak');
-      if (createBackup && !await backup.exists()) await file.copy(backup.path);
-      final lines = await file.readAsLines();
+      if (!await file.exists()) {
+        throw FileSystemException('Ren\'Py 文件不存在', file.path);
+      }
+      final original = await file.readAsString(encoding: utf8);
+      final lines = const LineSplitter().convert(original);
+      final seenLocators = <String>{};
+      final plans = <({int start, int end, _QuotedText parsed, String target})>[];
 
+      // Validate all saved source snapshots against the untouched file first.
       for (final entry in group.value) {
-        final match = RegExp(r'^new:(\d+)-(\d+)$').firstMatch(entry.locator);
-        if (match == null) throw FormatException('无效的 Ren\'Py 定位符: ${entry.locator}');
-        final start = int.parse(match.group(1)!) - 1;
-        final end = int.parse(match.group(2)!) - 1;
-        if (start < 0 || end < start || end >= lines.length) {
+        if (!seenLocators.add(entry.locator)) {
+          throw FormatException('Ren\'Py 定位符重复，拒绝写回: ${entry.locator}');
+        }
+        final match = RegExp(r'^new:(\\d+)-(\\d+)$').firstMatch(entry.locator);
+        if (match == null) {
+          throw FormatException('无效的 Ren\'Py 定位符: ${entry.locator}');
+        }
+        final startLine = int.parse(match.group(1)!) - 1;
+        final endLine = int.parse(match.group(2)!) - 1;
+        if (startLine < 0 || endLine < startLine || endLine >= lines.length) {
           throw FormatException('Ren\'Py 行号越界: ${entry.locator}');
         }
-        final parsed = _readQuoted(lines, start);
-        if (parsed == null || parsed.endLine != end || _keyword(lines[start]) != 'new') {
+        final parsed = _readQuoted(lines, startLine);
+        if (parsed == null || parsed.endLine != endLine || _keyword(lines[startLine]) != 'new') {
           throw FormatException('Ren\'Py 文件结构已变化，请重新提取: ${entry.locator}');
         }
-
-        final escaped = _escape(entry.target!, parsed.delimiter);
-        final replacement = parsed.delimiter.length == 1
-            ? ['${parsed.prefix}$escaped${parsed.delimiter}${parsed.suffix}']
-            : ('${parsed.prefix}$escaped${parsed.delimiter}${parsed.suffix}').split('\n');
-        lines.replaceRange(start, end + 1, replacement);
+        Map<String, dynamic> snapshot;
+        try {
+          snapshot = jsonDecode(entry.context ?? '') as Map<String, dynamic>;
+        } catch (_) {
+          throw FormatException('Ren\'Py 条目缺少原文快照，请重新提取: ${entry.locator}');
+        }
+        if (snapshot['old'] is! String ||
+            snapshot['new'] is! String ||
+            parsed.value != snapshot['new']) {
+          throw FormatException('Ren\'Py 原译文已变化，拒绝覆盖: ${entry.locator}');
+        }
+        plans.add((
+          start: startLine,
+          end: endLine,
+          parsed: parsed,
+          target: entry.target!,
+        ));
       }
 
+      plans.sort((a, b) => b.start.compareTo(a.start));
+      for (var i = 1; i < plans.length; i++) {
+        if (plans[i - 1].start <= plans[i].end) {
+          throw const FormatException('Ren\'Py 定位范围重叠，拒绝写回。');
+        }
+      }
+
+      // Apply from bottom to top so multiline replacements do not shift
+      // the saved line numbers of entries that have not yet been replaced.
+      for (final plan in plans) {
+        final escaped = _escape(plan.target, plan.parsed.delimiter);
+        final replacement = plan.parsed.delimiter.length == 1
+            ? ['${plan.parsed.prefix}$escaped${plan.parsed.delimiter}${plan.parsed.suffix}']
+            : ('${plan.parsed.prefix}$escaped${plan.parsed.delimiter}${plan.parsed.suffix}').split('\\n');
+        lines.replaceRange(plan.start, plan.end + 1, replacement);
+      }
+
+      final updated = '${lines.join('\\n')}\\n';
+      if (updated == original) continue;
+      if (createBackup) {
+        final backup = File('${file.path}.game-translator.bak');
+        if (!await backup.exists()) await file.copy(backup.path);
+      }
       final temp = File('${file.path}.game-translator.tmp');
-      await temp.writeAsString('${lines.join('\n')}\n', encoding: utf8, flush: true);
-      await temp.readAsLines();
-      await temp.rename(file.path);
+      try {
+        await temp.writeAsString(updated, encoding: utf8, flush: true);
+        await temp.readAsLines();
+        await temp.rename(file.path);
+      } finally {
+        if (await temp.exists()) await temp.delete();
+      }
     }
   }
 }
