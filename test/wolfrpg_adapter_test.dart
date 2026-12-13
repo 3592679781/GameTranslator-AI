@@ -90,8 +90,8 @@ void main() {
 
       await adapter.apply(root.path, [entry.copyWith(target: 'translated')], createBackup: true);
       final bytes = await script.readAsBytes();
-      expect(bytes.take(3), [0xEF, 0xBB, 0xBF]);
-      expect(utf8.decode(bytes.skip(3)), 'translated\n');
+      expect(bytes.take(3).toList(), [0xEF, 0xBB, 0xBF]);
+      expect(utf8.decode(bytes.skip(3).toList()), 'translated\n');
     });
 
 
