@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter_foreground_task/flutter_foreground_task.dart';
 
 /// Keeps the Android process in foreground while the UI isolate translates.
@@ -73,16 +74,16 @@ void startCallback() {
 class _TranslationForegroundTaskHandler extends TaskHandler {
   @override
   Future<void> onStart(DateTime timestamp, TaskStarter starter) async {
-    FlutterForegroundTask.updateService(
+    await FlutterForegroundTask.updateService(
       notificationText: '翻译任务已启动，完成的批次会持续保存',
     );
   }
 
   @override
   void onRepeatEvent(DateTime timestamp) {
-    FlutterForegroundTask.updateService(
+    unawaited(FlutterForegroundTask.updateService(
       notificationText: '后台翻译服务运行中',
-    );
+    ));
   }
 
   @override
