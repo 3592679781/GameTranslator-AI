@@ -1,8 +1,9 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
-/// Read-only parser for the documented WOLF RPG v2/v3 CommonEvent.dat layout.
-/// Compressed/newer variants and route-bearing commands are intentionally rejected.
+/// Bounded read-only parser for legacy uncompressed WOLF CommonEvent.dat files.
+/// Supports documented v2/v3.3-era route records; newer compressed containers
+/// and route-extension bytes are intentionally outside this parser's scope.
 class WolfCommonEventParser {
   const WolfCommonEventParser();
 
@@ -58,14 +59,16 @@ class WolfCommonEventParser {
         cursor.readU1(); // branch depth
         final stringCount = cursor.readU1();
         for (var stringIndex = 0; stringIndex < stringCount; stringIndex++) {
-          final text = cursor.readTString();
-          if (commandType == 101 && text.trim().isNotEmpty) {
+          final span = cursor.readTStringWithSpan();
+          if (commandType == 101 && span.value.trim().isNotEmpty) {
             texts.add(WolfCommonEventText(
               eventId: eventId,
               eventTitle: title,
               commandIndex: commandIndex,
               stringIndex: stringIndex,
-              source: text,
+              source: span.value,
+              byteOffset: span.byteOffset,
+              byteLength: span.byteLength,
             ));
           }
         }
@@ -145,12 +148,18 @@ class WolfCommonEventText {
     required this.commandIndex,
     required this.stringIndex,
     required this.source,
+    required this.byteOffset,
+    required this.byteLength,
   });
   final int eventId;
   final String eventTitle;
   final int commandIndex;
   final int stringIndex;
   final String source;
+  /// Offset of the four-byte string length prefix in the original file.
+  final int byteOffset;
+  /// Total original byte span: four-byte length prefix plus string bytes.
+  final int byteLength;
   String get locator => 'event:$eventId/command:$commandIndex/string:$stringIndex';
 }
 
@@ -234,7 +243,10 @@ class _WolfCursor {
         opcode == 0x39;
   }
 
-  String readTString() {
+  String readTString() => readTStringWithSpan().value;
+
+  ({String value, int byteOffset, int byteLength}) readTStringWithSpan() {
+    final byteOffset = offset;
     final length = readU4();
     if (length > WolfCommonEventParser.maxStringBytes) {
       throw FormatException('WOLF string length exceeds safety limit: $length');
@@ -245,7 +257,11 @@ class _WolfCursor {
     var end = raw.length;
     while (end > 0 && raw[end - 1] == 0) end--;
     try {
-      return utf8.decode(raw.sublist(0, end), allowMalformed: false);
+      return (
+        value: utf8.decode(raw.sublist(0, end), allowMalformed: false),
+        byteOffset: byteOffset,
+        byteLength: 4 + length,
+      );
     } on FormatException {
       throw FormatException('Invalid UTF-8 WOLF string near byte ${offset - length}. Shift-JIS/CP932 is not supported by this parser.');
     }
