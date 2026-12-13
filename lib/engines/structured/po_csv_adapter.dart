@@ -211,7 +211,8 @@ abstract class _PoCsvAdapter implements EngineAdapter {
   }
 
   String _applyCsv(String file, String text, List<TranslationEntry> entries) {
-    final rows = _parseCsv(text);
+    final delimiter = _detectDelimiter(text);
+    final rows = _parseCsv(text, delimiter);
     for (final entry in entries) {
       final match = RegExp(r'^csv:(\d+):(\d+):(\d+)$').firstMatch(entry.locator);
       if (match == null) throw FormatException('CSV 定位信息无效: ${entry.locator}');
@@ -257,7 +258,27 @@ abstract class _PoCsvAdapter implements EngineAdapter {
     return lines.join('\n') + '\n';
   }
 
-  List<List<String>> _parseCsv(String text) {
+  String _detectDelimiter(String text) {
+    final firstLine = text.split(RegExp(r'\\r?\\n')).first;
+    var quoted = false;
+    var comma = 0, semicolon = 0, tab = 0;
+    for (var i = 0; i < firstLine.length; i++) {
+      final ch = firstLine[i];
+      if (ch == '"') {
+        if (quoted && i + 1 < firstLine.length && firstLine[i + 1] == '"') { i++; continue; }
+        quoted = !quoted;
+      } else if (!quoted) {
+        if (ch == ',') comma++;
+        if (ch == ';') semicolon++;
+        if (ch == '\\t') tab++;
+      }
+    }
+    if (semicolon > comma && semicolon >= tab) return ';';
+    if (tab > comma && tab > semicolon) return '\\t';
+    return ',';
+  }
+
+  List<List<String>> _parseCsv(String text, String delimiter) {
     final rows = <List<String>>[];
     var row = <String>[];
     final cell = StringBuffer();
@@ -302,13 +323,13 @@ abstract class _PoCsvAdapter implements EngineAdapter {
     return rows;
   }
 
-  String _encodeCsvRow(List<String> row) => row.map((value) {
-    if (value.contains('"') || value.contains(',') || value.contains(';') ||
+  String _encodeCsvRow(List<String> row, String delimiter) => row.map((value) {
+    if (value.contains('"') || value.contains(delimiter) ||
         value.contains('\n') || value.contains('\r')) {
       return '"${value.replaceAll('"', '""')}"';
     }
     return value;
-  }).join(',');
+  }).join(delimiter);
 }
 
 class GodotAdapter extends _PoCsvAdapter {
