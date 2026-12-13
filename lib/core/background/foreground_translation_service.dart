@@ -49,6 +49,13 @@ class ForegroundTranslationService {
     }
   }
 
+  static Future<void> updateProgress(int completed, int total) async {
+    if (!await FlutterForegroundTask.isRunningService) return;
+    await FlutterForegroundTask.updateService(
+      notificationText: '翻译进度：$completed / $total 条',
+    );
+  }
+
   static Future<void> stop() async {
     if (!await FlutterForegroundTask.isRunningService) return;
     final result = await FlutterForegroundTask.stopService();
