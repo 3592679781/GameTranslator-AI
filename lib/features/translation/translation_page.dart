@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/storage/storage_providers.dart';
@@ -55,7 +56,7 @@ class _TranslationPageState extends ConsumerState<TranslationPage> {
         glossary: glossary,
         onProgress: (done, count) {
           if (mounted) setState(() { completed = done; total = count; });
-          ForegroundTranslationService.updateProgress(done, count);
+          unawaited(ForegroundTranslationService.updateProgress(done, count));
         },
         onBatchCompleted: (updated) async {
           ref.read(projectSessionProvider.notifier).updateEntries(updated);
