@@ -1,19 +1,22 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
 import 'package:path/path.dart' as p;
 
 import '../../core/models/entry.dart';
 import '../engine_adapter.dart';
+import 'wolf_common_event_parser.dart';
 
 /// Conservative first-stage WOLF RPG Editor adapter.
 ///
-/// WOLF's native .dat/.mps records are binary command/data structures. This
-/// adapter deliberately handles only loose UTF-8 .txt resources under Data/.
-/// Native binary extraction and .wolf archive support are separate milestones;
-/// never decode or rewrite those files as if they were plain text.
+/// WOLF native support is scoped to legacy uncompressed CommonEvent.dat
+/// message strings plus loose UTF-8 .txt resources. Other native .dat/.mps
+/// files, newer LZ4 containers and .wolf archives remain unsupported.
 class WolfRpgAdapter implements EngineAdapter {
+  final WolfCommonEventParser _commonEventParser = const WolfCommonEventParser();
+
   @override
   String get id => 'wolfrpg';
 
@@ -64,6 +67,12 @@ class WolfRpgAdapter implements EngineAdapter {
         lower.startsWith('basicdata/') && lower.endsWith('.txt');
   }
 
+  bool _isCommonEventFile(String relative) {
+    final lower = relative.replaceAll('\\', '/').toLowerCase();
+    return lower == 'basicdata/commonevent.dat' ||
+        lower.endsWith('/basicdata/commonevent.dat');
+  }
+
   @override
   Future<List<TranslationEntry>> extract(String directoryUri) async {
     if (!await _hasMarker(directoryUri)) {
@@ -78,9 +87,29 @@ class WolfRpgAdapter implements EngineAdapter {
       );
     }
     final result = <TranslationEntry>[];
+    final unsupportedCommonEvents = <String>[];
     await for (final entity in root.list(recursive: true, followLinks: false)) {
       if (entity is! File) continue;
       final relative = p.relative(entity.path, from: root.path);
+      if (_isCommonEventFile(relative)) {
+        try {
+          final parsed = _commonEventParser.parse(
+            Uint8List.fromList(await entity.readAsBytes()),
+          );
+          for (final text in parsed.texts) {
+            result.add(TranslationEntry(
+              id: sha1.convert(utf8.encode('wolfrpg|$relative|${text.locator}')).toString(),
+              file: relative,
+              locator: text.locator,
+              source: text.source,
+              context: 'WOLF RPG CommonEvent.dat / event ${text.eventId} / ${text.eventTitle}',
+            ));
+          }
+        } on FormatException catch (error) {
+          unsupportedCommonEvents.add('$relative：${error.message}');
+        }
+        continue;
+      }
       if (!_isSupportedText(relative)) continue;
 
       final bytes = await entity.readAsBytes();
@@ -106,6 +135,11 @@ class WolfRpgAdapter implements EngineAdapter {
           context: 'WOLF RPG loose UTF-8 text resource',
         ));
       }
+    }
+    if (unsupportedCommonEvents.isNotEmpty) {
+      throw FormatException(
+        '发现暂不支持的 WOLF CommonEvent.dat 格式：${unsupportedCommonEvents.join('；')}。当前仅支持旧版未压缩 UTF-8 文件；3.5+ LZ4、Shift-JIS/CP932 和新版路线扩展暂不支持。',
+      );
     }
     if (result.isEmpty) {
       final nativeFiles = <String>[];
@@ -144,7 +178,7 @@ class WolfRpgAdapter implements EngineAdapter {
     }
     final grouped = <String, List<TranslationEntry>>{};
     for (final entry in entries.where((entry) => entry.target?.isNotEmpty == true)) {
-      if (!_isSupportedText(entry.file)) {
+      if (!_isSupportedText(entry.file) && !_isCommonEventFile(entry.file)) {
         throw FormatException('当前 WOLF RPG 阶段不支持写回此文件：${entry.file}');
       }
       grouped.putIfAbsent(entry.file, () => []).add(entry);
@@ -159,6 +193,10 @@ class WolfRpgAdapter implements EngineAdapter {
       }
       final file = File(p.join(root.path, relative));
       if (!await file.exists()) throw FileSystemException('待写回文件不存在', relative);
+      if (_isCommonEventFile(relative)) {
+        await _applyCommonEventFile(file, group.value, createBackup: createBackup);
+        continue;
+      }
       final originalBytes = await file.readAsBytes();
       final hasBom = _hasUtf8Bom(originalBytes);
       final original = utf8.decode(hasBom ? originalBytes.sublist(3) : originalBytes, allowMalformed: false);
@@ -189,6 +227,88 @@ class WolfRpgAdapter implements EngineAdapter {
       final check = await temp.readAsString(encoding: utf8);
       if (check != updated) throw const FormatException('WOLF RPG 临时文件校验失败。');
       await temp.rename(file.path);
+    }
+  }
+
+  Future<void> _applyCommonEventFile(
+    File file,
+    List<TranslationEntry> entries, {
+    required bool createBackup,
+  }) async {
+    final originalBytes = await file.readAsBytes();
+    final parsed = _commonEventParser.parse(Uint8List.fromList(originalBytes));
+    final patches = <({int offset, int length, String locator, String target, List<int> bytes})>[];
+    final seenLocators = <String>{};
+    for (final entry in entries) {
+      if (!seenLocators.add(entry.locator)) {
+        throw FormatException('WOLF CommonEvent 重复定位符：${entry.locator}');
+      }
+      final matches = parsed.texts.where((item) => item.locator == entry.locator).toList();
+      if (matches.length != 1) {
+        throw FormatException('WOLF CommonEvent 定位符不存在或不唯一：${entry.locator}');
+      }
+      final current = matches.single;
+      if (current.source != entry.source) {
+        throw FormatException('WOLF CommonEvent 原文已变化，拒绝覆盖：${entry.locator}');
+      }
+      final target = entry.target!;
+      if (target.codeUnits.contains(0)) {
+        throw FormatException('WOLF CommonEvent 译文不能包含 NUL 字符：${entry.locator}');
+      }
+      final encoded = utf8.encode(target);
+      final length = encoded.length + 1;
+      final replacement = <int>[
+        length & 0xff,
+        (length >> 8) & 0xff,
+        (length >> 16) & 0xff,
+        (length >> 24) & 0xff,
+        ...encoded,
+        0,
+      ];
+      patches.add((
+        offset: current.byteOffset,
+        length: current.byteLength,
+        locator: current.locator,
+        target: target,
+        bytes: replacement,
+      ));
+    }
+    patches.sort((a, b) => b.offset.compareTo(a.offset));
+    final updatedBytes = originalBytes.toList();
+    var previousStart = originalBytes.length + 1;
+    for (final patch in patches) {
+      if (patch.offset + patch.length > previousStart) {
+        throw FormatException('WOLF CommonEvent 字符串区间重叠：${patch.locator}');
+      }
+      updatedBytes.replaceRange(
+        patch.offset,
+        patch.offset + patch.length,
+        patch.bytes,
+      );
+      previousStart = patch.offset;
+    }
+
+    final verified = _commonEventParser.parse(Uint8List.fromList(updatedBytes));
+    for (final patch in patches) {
+      final match = verified.texts.where((item) => item.locator == patch.locator);
+      if (match.length != 1 || match.single.source != patch.target) {
+        throw FormatException('WOLF CommonEvent 写回后校验失败：${patch.locator}');
+      }
+    }
+
+    final backup = File('${file.path}.game-translator.bak');
+    if (createBackup && !await backup.exists()) {
+      await backup.writeAsBytes(originalBytes, flush: true);
+    }
+    final temp = File('${file.path}.game-translator.tmp');
+    try {
+      await temp.writeAsBytes(updatedBytes, flush: true);
+      final tempBytes = await temp.readAsBytes();
+      _commonEventParser.parse(Uint8List.fromList(tempBytes));
+      await temp.rename(file.path);
+    } catch (_) {
+      if (await temp.exists()) await temp.delete();
+      rethrow;
     }
   }
 
