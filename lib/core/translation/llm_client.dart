@@ -29,16 +29,15 @@ class LlmClient {
   final Dio _dio;
   int _keyIndex = 0;
 
-  /// Fetch the current model catalog from an OpenAI-compatible provider.
+  /// Fetch model IDs from an OpenAI-compatible provider's /models endpoint.
   Future<List<String>> fetchModels() async {
     if (config.provider != 'ai') {
       throw StateError('当前翻译服务不提供 OpenAI 兼容模型列表');
     }
-    if (config.baseUrl.trim().isEmpty) {
-      throw ArgumentError('请先填写 Base URL');
-    }
+    if (config.baseUrl.trim().isEmpty) throw ArgumentError('请先填写 Base URL');
     final response = await _dio.get<dynamic>(
       '${config.baseUrl.replaceFirst(RegExp(r'/+
+    List<Map<String, String>> items, {
     required String sourceLanguage,
     required String targetLanguage,
     Map<String, String> glossary = const {},
@@ -46,9 +45,7 @@ class LlmClient {
     if (config.provider != 'mymemory' && config.apiKeys.isEmpty) {
       throw StateError('请先配置对应翻译服务的 API Key');
     }
-    final key = config.apiKeys.isEmpty
-        ? ''
-        : config.apiKeys[_keyIndex++ % config.apiKeys.length];
+    final key = config.apiKeys.isEmpty ? '' : config.apiKeys[_keyIndex++ % config.apiKeys.length];
     if (config.provider == 'mymemory') {
       return _myMemoryTranslate(items, sourceLanguage, targetLanguage);
     }
@@ -114,48 +111,28 @@ class LlmClient {
     return codes[language] ?? language;
   }
 
-  Future<List<String>> _myMemoryTranslate(
-    List<Map<String, String>> items,
-    String source,
-    String target,
-  ) async {
-    final from = _languageCode(source)
-        .replaceAll('zh-Hans', 'zh-CN')
-        .replaceAll('zh-Hant', 'zh-TW');
-    final to = _languageCode(target)
-        .replaceAll('zh-Hans', 'zh-CN')
-        .replaceAll('zh-Hant', 'zh-TW');
-    if (from.isEmpty || to.isEmpty) {
-      throw ArgumentError('MyMemory 必须指定源语言和目标语言');
-    }
-    // Anonymous service has a low quota. Limit concurrency to four requests
-    // instead of flooding it with an entire game's dialogue at once.
+  Future<List<String>> _myMemoryTranslate(List<Map<String, String>> items, String source, String target) async {
+    final from = _languageCode(source).replaceAll('zh-Hans', 'zh-CN').replaceAll('zh-Hant', 'zh-TW');
+    final to = _languageCode(target).replaceAll('zh-Hans', 'zh-CN').replaceAll('zh-Hant', 'zh-TW');
+    if (from.isEmpty || to.isEmpty) throw ArgumentError('MyMemory 必须指定源语言和目标语言');
     final results = <String>[];
     for (var start = 0; start < items.length; start += 4) {
       final end = (start + 4).clamp(0, items.length).toInt();
       final wave = items.sublist(start, end);
-      final translatedWave = await Future.wait(wave.map((item) async {
+      final translated = await Future.wait(wave.map((item) async {
         final response = await _dio.get<Map<String, dynamic>>(
           'https://api.mymemory.translated.net/get',
-          queryParameters: {
-            'q': item['source'] ?? '',
-            'langpair': '$from|$to',
-          },
+          queryParameters: {'q': item['source'] ?? '', 'langpair': '$from|$to'},
         );
-        final data = response.data;
-        final responseData = data?['responseData'];
-        final translated =
-            responseData is Map ? responseData['translatedText'] : null;
-        if (translated is! String || translated.isEmpty) {
-          throw const FormatException('MyMemory 未返回译文');
-        }
-        return _decodeHtmlEntities(translated);
+        final responseData = response.data?['responseData'];
+        final value = responseData is Map ? responseData['translatedText'] : null;
+        if (value is! String || value.isEmpty) throw const FormatException('MyMemory 未返回译文');
+        return _decodeHtmlEntities(value);
       }));
-      results.addAll(translatedWave);
+      results.addAll(translated);
     }
     return results;
   }
-
   Future<List<String>> _googleTranslate(
     List<Map<String, String>> items,
     String key,
@@ -237,28 +214,18 @@ class LlmClient {
 }
 ), '')}/models',
       options: Options(headers: {
-        if (config.apiKeys.isNotEmpty)
-          'Authorization': 'Bearer ${config.apiKeys.first}',
+        if (config.apiKeys.isNotEmpty) 'Authorization': 'Bearer ${config.apiKeys.first}',
       }),
     );
     final data = response.data;
     final rows = data is Map ? data['data'] : null;
-    if (rows is! List) {
-      throw const FormatException('模型列表格式不正确：缺少 data 数组');
-    }
-    final models = rows
-        .whereType<Map>()
-        .map((row) => row['id'])
-        .whereType<String>()
-        .map((id) => id.trim())
-        .where((id) => id.isNotEmpty)
-        .toSet()
-        .toList()
-      ..sort();
+    if (rows is! List) throw const FormatException('模型列表格式不正确：缺少 data 数组');
+    final models = rows.whereType<Map>().map((row) => row['id'])
+        .whereType<String>().map((id) => id.trim()).where((id) => id.isNotEmpty)
+        .toSet().toList()..sort();
     if (models.isEmpty) throw const FormatException('服务商没有返回可用模型');
     return models;
   }
-
   Future<List<String>> translateBatch(
     List<Map<String, String>> items, {
     required String sourceLanguage,
