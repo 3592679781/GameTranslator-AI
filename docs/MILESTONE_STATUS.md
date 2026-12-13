@@ -28,3 +28,6 @@ The app version has been bumped to 0.2.0+2. Full real-device QA is still require
 
 
 Latest update: project removal now clears the selected app workspace, extracted entries, and task logs while preserving the original game directory. Translation provider choices now include Google Cloud Translation Basic (first 500k chars/month free) and Microsoft Translator Azure F0 (2M chars/month free), in addition to AI model providers. These machine-translation providers do not consume the custom glossary/context prompt; AI providers remain the glossary-aware option. Credentials are user-supplied and stored via secure storage.
+
+
+Unity detection update: the project importer recognizes `UnityCrashHandler64.exe` as a Unity-game marker. This does not treat the crash handler as the Unity runtime or imply that Unity asset bundles are parsed. Text extraction and write-back remain supported through XUnity.AutoTranslator cache files under BepInEx/Translation. Failed recognition now displays a stopped failure progress state and allows a fresh folder selection.

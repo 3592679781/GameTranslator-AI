@@ -11,7 +11,7 @@ import '../../engines/xunity/xunity_adapter.dart';
 import '../models/entry.dart';
 
 
-enum ProjectImportStage { selecting, scanning, copying, detecting, complete }
+enum ProjectImportStage { selecting, scanning, copying, detecting, complete, failed }
 
 class ProjectImportProgress {
   const ProjectImportProgress({
@@ -36,6 +36,8 @@ class ProjectImportProgress {
         return total == 0 ? 0 : completed / total;
       case ProjectImportStage.complete:
         return 1;
+      case ProjectImportStage.failed:
+        return 0;
     }
   }
 
@@ -51,6 +53,8 @@ class ProjectImportProgress {
         return '正在识别游戏引擎';
       case ProjectImportStage.complete:
         return '游戏文件读取完成';
+      case ProjectImportStage.failed:
+        return '识别失败，读取进度已停止';
     }
   }
 
@@ -68,6 +72,8 @@ class ProjectImportProgress {
         return '已读取 $completed 个文件，正在检查项目结构。';
       case ProjectImportStage.complete:
         return '共读取 $completed 个候选文本文件。';
+      case ProjectImportStage.failed:
+        return '已停止识别；可以重新选择正确的游戏根目录。';
     }
   }
 }
@@ -220,6 +226,7 @@ class SafGameProjectService {
     if (path.endsWith('.json') &&
         (path.contains('/data/') || path.startsWith('data/') || path.contains('/www/data/'))) return true;
     if (path.endsWith('.rpy') && (path.startsWith('game/tl/') || path.startsWith('game/'))) return true;
+    if (name.toLowerCase() == 'unitycrashhandler64.exe') return true;
     if (path.endsWith('.txt') &&
         (path.contains('BepInEx/Translation/') || path.contains('BepInEx/config/Translation/')) &&
         !const {'_Substitutions.txt', '_Preprocessors.txt'}.contains(name)) return true;

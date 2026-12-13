@@ -56,6 +56,13 @@ void main() {
       expect(await File('${file.path}.game-translator.bak').exists(), isTrue);
     });
 
+    test('UnityCrashHandler64 marker identifies a Unity game without claiming XUnity text exists', () async {
+      await File('${root.path}/UnityCrashHandler64.exe').writeAsBytes([0, 1, 2, 3]);
+      final adapter = XUnityAdapter();
+      expect(await adapter.detect(root.path), isTrue);
+      expect(await adapter.extract(root.path), isEmpty);
+    });
+
     test('XUnity imports cache and writes translation while preserving key', () async {
       final dir = Directory('${root.path}/BepInEx/Translation/zh/Text');
       await dir.create(recursive: true);

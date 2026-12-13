@@ -7,10 +7,11 @@ import '../engine_adapter.dart';
 
 class XUnityAdapter implements EngineAdapter {
   @override String get id => 'xunity';
-  @override String get displayName => 'Unity · XUnity.AutoTranslator';
+  @override String get displayName => 'Unity（XUnity.AutoTranslator）';
   @override Future<bool> detect(String directoryUri) async =>
       await Directory(p.join(directoryUri, 'BepInEx', 'Translation')).exists() ||
-      await Directory(p.join(directoryUri, 'BepInEx', 'config', 'Translation')).exists();
+      await Directory(p.join(directoryUri, 'BepInEx', 'config', 'Translation')).exists() ||
+      await File(p.join(directoryUri, 'UnityCrashHandler64.exe')).exists();
 
   @override
   Future<List<TranslationEntry>> extract(String directoryUri) async {

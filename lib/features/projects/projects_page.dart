@@ -61,7 +61,15 @@ class _ProjectsPageState extends ConsumerState<ProjectsPage> {
       });
       ref.read(projectSessionProvider.notifier).setProject(result);
     } catch (error) {
-      if (mounted) setState(() => message = '导入失败：$error');
+      if (mounted) setState(() {
+        importProgress = ProjectImportProgress(
+          stage: ProjectImportStage.failed,
+          completed: importProgress?.completed ?? 0,
+          total: importProgress?.total ?? 0,
+          currentFile: importProgress?.currentFile,
+        );
+        message = '导入失败：$error';
+      });
     } finally {
       if (mounted) setState(() => busy = false);
     }
@@ -172,7 +180,7 @@ class _ProjectsPageState extends ConsumerState<ProjectsPage> {
     SliverPadding(padding: const EdgeInsets.fromLTRB(20, 0, 20, 24), sliver: SliverList(delegate: SliverChildListDelegate([
       const _EngineCard(icon: Icons.account_tree_outlined, name: 'RPG Maker MV / MZ', detail: '地图事件、数据库、系统文本', tag: '第一优先'),
       const _EngineCard(icon: Icons.article_outlined, name: 'Ren\'Py', detail: '官方 tl 翻译文件导入与写回', tag: '第二优先'),
-      const _EngineCard(icon: Icons.videogame_asset_outlined, name: 'Unity · XUnity', detail: '导入原文缓存，导出译文文件', tag: '第三优先'),
+      const _EngineCard(icon: Icons.videogame_asset_outlined, name: 'Unity · XUnity', detail: '识别 UnityCrashHandler64.exe；检测 BepInEx/Translation 后导入缓存并导出译文', tag: '第三优先'),
       const SizedBox(height: 10),
       const Card(child: ListTile(leading: Icon(Icons.shield_outlined), title: Text('安全写回'), subtitle: Text('写回时先将原始文件备份到同一游戏目录，再替换译文文件。'))),
     ]))),
