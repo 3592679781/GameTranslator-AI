@@ -6,17 +6,36 @@ import '../models/entry.dart';
 import 'llm_client.dart';
 import 'placeholder_guard.dart';
 
+abstract interface class TranslationCache {
+  Future<String?> lookup(String source, String sourceLanguage, String targetLanguage);
+  Future<void> save(String source, String target, String sourceLanguage, String targetLanguage, String model);
+}
+
+class TranslationTextNormalizer {
+  static String normalize(String input) => input
+      .replaceAll('\\r\\n', '\\n')
+      .replaceAll('\\r', '\\n')
+      .replaceAll('\\u00A0', ' ')
+      .replaceAll(RegExp(r'[\\u200B-\\u200D\\uFEFF]'), '')
+      .split('\\n')
+      .map((line) => line.replaceAll(RegExp(r'[\\t ]+'), ' ').trim())
+      .join('\\n')
+      .trim();
+}
+
 typedef TranslationProgress = void Function(int completed, int total);
 typedef TranslationBatchCompleted = Future<void> Function(
   List<TranslationEntry> entries,
 );
 
 class TranslationService {
-  TranslationService(this.client, {PlaceholderGuard? guard})
-      : _guard = guard ?? PlaceholderGuard();
+  TranslationService(this.client, {PlaceholderGuard? guard, TranslationCache? cache})
+      : _guard = guard ?? PlaceholderGuard(),
+        _cache = cache;
 
   final LlmClient client;
   final PlaceholderGuard _guard;
+  final TranslationCache? _cache;
 
   Future<List<TranslationEntry>> translate({
     required List<TranslationEntry> entries,
@@ -50,12 +69,39 @@ class TranslationService {
     }
 
     final output = [...entries];
-    var completed =
-        output.where((entry) => entry.target?.isNotEmpty == true).length;
+    final normalizedGlossary = <String, String>{
+      for (final term in glossary.entries)
+        if (TranslationTextNormalizer.normalize(term.key).isNotEmpty)
+          TranslationTextNormalizer.normalize(term.key): term.value,
+    };
+    final uniqueIndexes = <int>[];
+    final duplicateGroups = <String, List<int>>{};
+    final duplicateKeys = <int, String>{};
+    for (var i = 0; i < output.length; i++) {
+      final entry = output[i];
+      if (entry.target?.isNotEmpty == true) continue;
+      final normalized = TranslationTextNormalizer.normalize(entry.source);
+      if (normalized.isEmpty) continue;
+      final fixed = normalizedGlossary[normalized];
+      if (fixed != null) {
+        output[i] = entry.copyWith(target: fixed, status: EntryStatus.translated);
+        continue;
+      }
+      final cached = await _cache?.lookup(normalized, sourceLanguage, targetLanguage);
+      if (cached != null && cached.isNotEmpty) {
+        output[i] = entry.copyWith(target: cached, status: EntryStatus.translated);
+        continue;
+      }
+      final key = '$sourceLanguage|$targetLanguage|$normalized';
+      duplicateGroups.putIfAbsent(key, () => <int>[]).add(i);
+      duplicateKeys[i] = key;
+      if (duplicateGroups[key]!.length == 1) uniqueIndexes.add(i);
+    }
+    var completed = output.where((entry) => entry.target?.isNotEmpty == true).length;
     onProgress?.call(completed, output.length);
 
     final batchStarts = <int>[
-      for (var start = 0; start < output.length; start += batchSize) start,
+      for (var start = 0; start < uniqueIndexes.length; start += batchSize) start,
     ];
     var nextBatch = 0;
     var stopped = false;
@@ -68,11 +114,8 @@ class TranslationService {
         if (batchNumber >= batchStarts.length) return;
 
         final start = batchStarts[batchNumber];
-        final end = (start + batchSize).clamp(0, output.length).toInt();
-        final indexes = [
-          for (var i = start; i < end; i++)
-            if (output[i].target?.isNotEmpty != true) i,
-        ];
+        final end = (start + batchSize).clamp(0, uniqueIndexes.length).toInt();
+        final indexes = uniqueIndexes.sublist(start, end);
         if (indexes.isEmpty) continue;
 
         final protected = <ProtectedText>[];
@@ -122,11 +165,19 @@ class TranslationService {
           );
 
           for (var i = 0; i < indexes.length; i++) {
-            output[indexes[i]] = output[indexes[i]].copyWith(
-              target: translated[i],
-              status: EntryStatus.translated,
+            final representative = indexes[i];
+            final normalized = TranslationTextNormalizer.normalize(output[representative].source);
+            await _cache?.save(
+              normalized, translated[i], sourceLanguage, targetLanguage, client.config.model,
             );
-            completed++;
+            final group = duplicateGroups[duplicateKeys[representative]] ?? [representative];
+            for (final index in group) {
+              output[index] = output[index].copyWith(
+                target: translated[i],
+                status: EntryStatus.translated,
+              );
+              completed++;
+            }
           }
 
           onProgress?.call(completed, output.length);
