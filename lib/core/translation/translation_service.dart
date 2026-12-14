@@ -69,6 +69,7 @@ class TranslationService {
     }
 
     final output = [...entries];
+    final previouslyCompleted = output.where((entry) => entry.target?.isNotEmpty == true).length;
     final normalizedGlossary = <String, String>{
       for (final term in glossary.entries)
         if (TranslationTextNormalizer.normalize(term.key).isNotEmpty)
@@ -99,6 +100,9 @@ class TranslationService {
     }
     var completed = output.where((entry) => entry.target?.isNotEmpty == true).length;
     onProgress?.call(completed, output.length);
+    if (completed > previouslyCompleted) {
+      await onBatchCompleted?.call(List<TranslationEntry>.unmodifiable(output));
+    }
 
     final batchStarts = <int>[
       for (var start = 0; start < uniqueIndexes.length; start += batchSize) start,
