@@ -7,6 +7,7 @@ import 'package:saf/saf.dart';
 import '../../engines/engine_adapter.dart';
 import '../../engines/rpgmaker/rpgmaker_adapter.dart';
 import '../../engines/renpy/renpy_adapter.dart';
+import '../../engines/renpy/renpy_apk_inspector.dart';
 import '../../engines/xunity/xunity_adapter.dart';
 import '../../engines/structured/po_csv_adapter.dart';
 import '../../engines/kag/kag_adapter.dart';
@@ -276,6 +277,27 @@ class SafGameProjectService {
          lower.startsWith('translation/')) &&
         !const {'_substitutions.txt', '_preprocessors.txt'}.contains(name.toLowerCase())) return true;
     return false;
+  }
+
+  /// Lets the user select a Ren'Py Android APK and inspects only its ZIP
+  /// central directory. No APK contents are extracted or modified.
+  Future<RenpyApkInspection?> inspectRenpyApk() async {
+    final picked = await _saf.pickFile(
+      mimeTypes: const ['application/vnd.android.package-archive', 'application/zip'],
+      persistablePermission: false,
+    );
+    if (picked == null) return null;
+    final tempDir = await getTemporaryDirectory();
+    final local = File(p.join(
+      tempDir.path,
+      'renpy_apk_inspect_${DateTime.now().microsecondsSinceEpoch}.apk',
+    ));
+    try {
+      await _saf.copyToLocalFile(picked.uri, local.path);
+      return await RenpyApkInspector().inspect(local);
+    } finally {
+      if (await local.exists()) await local.delete();
+    }
   }
 
   EngineAdapter adapterFor(GameProjectWorkspace project) => _adapters.firstWhere((a) => a.id == project.engineId);
