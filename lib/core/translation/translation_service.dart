@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:dio/dio.dart';
 
@@ -148,23 +149,19 @@ class TranslationService {
             'source': item.text,
             'speaker': entry.speaker ?? '',
             'context': '前文：$before\n后文：$after',
+            'terms': jsonEncode(Map<String, String>.fromEntries(
+              glossary.entries.where((term) => _containsGlossaryTerm(entry.source, term.key)),
+            )),
           });
         }
 
         try {
-          final batchGlossary = filterGlossaryPerBatch
-              ? Map<String, String>.fromEntries(
-                  glossary.entries.where((term) => indexes.any((index) =>
-                      _containsGlossaryTerm(output[index].source, term.key))),
-                )
-              : glossary;
-
           final translated = await _translateAdaptive(
             payload,
             protected,
             sourceLanguage: sourceLanguage,
             targetLanguage: targetLanguage,
-            glossary: batchGlossary,
+            glossary: const {},
             maxRetries: maxRetries,
           );
 

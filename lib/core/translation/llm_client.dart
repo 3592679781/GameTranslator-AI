@@ -168,7 +168,7 @@ class LlmClient {
 
     final prompt = '''你是专业游戏本地化译者。将以下 ${sourceLanguage} 文本翻译为 ${targetLanguage}。
 保留所有 ⟦数字⟧ 占位符，不要翻译或改写。结合 speaker/context 判断语气。
-术语表（必须优先遵守固定译法）：${jsonEncode(glossary)}
+每条输入的 terms 字段只包含该句命中的术语，必须优先遵守该条 terms 中的固定译法；不得把其他条目的术语套用到当前句。全局补充术语：${jsonEncode(glossary)}
 成人向游戏文本按原文语义和角色语气翻译，不擅自删改、净化或扩写；同意、拒绝、非自愿等关键语义必须准确保留。
 只输出合法 JSON 对象，不要 Markdown 代码围栏或解释。
 对象格式：{"translations":["译文1","译文2"]}。
