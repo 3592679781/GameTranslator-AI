@@ -324,15 +324,14 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     while (notes.length < items.length) { notes.add(''); }
     final enabled = List.generate(items.length, (i) => i < keyEnabled.length ? keyEnabled[i] : true);
     final limits = List.generate(items.length, (i) => i < keyConcurrencyLimits.length ? keyConcurrencyLimits[i] : 1);
-    var nextActiveIndex = activeApiKeyIndex;
-    if (nextActiveIndex == oldIndex) {
-      nextActiveIndex = newIndex > oldIndex ? newIndex - 1 : newIndex;
-    } else if (oldIndex < nextActiveIndex && newIndex >= nextActiveIndex) {
-      nextActiveIndex--;
-    } else if (oldIndex > nextActiveIndex && newIndex <= nextActiveIndex) {
-      nextActiveIndex++;
-    }
     if (newIndex > oldIndex) newIndex--;
+    var nextActiveIndex = activeApiKeyIndex;
+    if (activeApiKeyIndex == oldIndex) {
+      nextActiveIndex = newIndex;
+    } else {
+      if (oldIndex < nextActiveIndex) nextActiveIndex--;
+      if (newIndex <= nextActiveIndex) nextActiveIndex++;
+    }
     final key = items.removeAt(oldIndex); items.insert(newIndex, key);
     final note = notes.removeAt(oldIndex); notes.insert(newIndex, note);
     final flag = enabled.removeAt(oldIndex); enabled.insert(newIndex, flag);
