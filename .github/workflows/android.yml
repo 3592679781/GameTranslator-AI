@@ -55,7 +55,7 @@ jobs:
                   </intent>
               </queries>
           """
-          text = text.replace('<application', queries + '\\n<application', 1)
+          text = text.replace('<application', queries + chr(10) + '<application', 1)
           service = """
               <service
                   android:name="com.pravera.flutter_foreground_task.service.ForegroundService"
@@ -73,7 +73,7 @@ jobs:
                       android:resource="@xml/file_paths" />
               </provider>
           """
-          text = text.replace('</application>', service + provider + '\\n</application>', 1)
+          text = text.replace('</application>', service + provider + chr(10) + '</application>', 1)
           text = text.replace('android:label="game_translator_ai"', 'android:label="GameTranslator AI"')
           manifest.write_text(text)
           xml_dir = Path('build_app/android/app/src/main/res/xml')
