@@ -41,10 +41,12 @@ class StorageItem {
 }
 
 class StorageOverview {
-  const StorageOverview({required this.items, required this.totalBytes, required this.totalFiles});
+  const StorageOverview({required this.items, required this.totalBytes, required this.totalFiles, required this.databaseBytes, required this.databaseFiles});
   final List<StorageItem> items;
   final int totalBytes;
   final int totalFiles;
+  final int databaseBytes;
+  final List<StorageFileEntry> databaseFiles;
   int get temporaryBytes => items.where((e) => e.kind == StorageItemKind.temporaryApkScan || e.kind == StorageItemKind.otherTemporary).fold(0, (n, e) => n + e.bytes);
   int get workspaceBytes => items.where((e) => e.kind == StorageItemKind.projectWorkspace || e.kind == StorageItemKind.renpyApkWorkspace).fold(0, (n, e) => n + e.bytes);
 }
@@ -89,11 +91,22 @@ class StorageManagerService {
         ));
       }
     }
+    final databaseFiles = <StorageFileEntry>[];
+    for (final name in ['game_translator.sqlite', 'game_translator.sqlite-wal', 'game_translator.sqlite-shm']) {
+      final file = File(p.join(docs.path, name));
+      if (await file.exists()) {
+        final size = await file.length();
+        databaseFiles.add(StorageFileEntry(name: name, path: file.path, bytes: size));
+      }
+    }
+    final databaseBytes = databaseFiles.fold(0, (n, e) => n + e.bytes);
     items.sort((a, b) => b.bytes.compareTo(a.bytes));
     return StorageOverview(
       items: items,
-      totalBytes: items.fold(0, (n, e) => n + e.bytes),
-      totalFiles: items.fold(0, (n, e) => n + e.fileCount),
+      databaseBytes: databaseBytes,
+      databaseFiles: databaseFiles,
+      totalBytes: items.fold(databaseBytes, (n, e) => n + e.bytes),
+      totalFiles: items.fold(databaseFiles.length, (n, e) => n + e.fileCount),
     );
   }
 
