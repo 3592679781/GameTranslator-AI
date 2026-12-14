@@ -53,6 +53,31 @@ void main() {
       expect(await File('${file.path}.game-translator.bak').exists(), isTrue);
     });
 
+    test('Godot TSCN and TRES extract selected text properties and safely write back', () async {
+      await File('${root.path}/project.godot').writeAsString('config_version=5\\n');
+      final scenes = Directory('${root.path}/scenes');
+      await scenes.create();
+      final file = File('${scenes.path}/menu.tscn');
+      await file.writeAsString(
+        '[node name="StartButton" type="Button"]\\r\\n'
+        'text = "Start Game" # visible button caption\\r\\n'
+        'tooltip_text = "Open the\\\\nmenu"\\r\\n'
+        'script = ExtResource("1_script")\\r\\n',
+      );
+      final adapter = GodotAdapter();
+      final entries = await adapter.extract(root.path);
+      expect(entries.map((entry) => entry.source), ['Start Game', 'Open the\\nmenu']);
+      await adapter.apply(root.path, [
+        entries.first.copyWith(target: '开始游戏'),
+        entries.last.copyWith(target: '打开菜单'),
+      ], createBackup: true);
+      final updated = await file.readAsString();
+      expect(updated, contains('text = "开始游戏" # visible button caption'));
+      expect(updated, contains('tooltip_text = "打开菜单"'));
+      expect(updated, contains('script = ExtResource("1_script")'));
+      expect(await File('${file.path}.game-translator.bak').exists(), isTrue);
+    });
+
     test('Visionaire detects .ved and preserves semicolon CSV exchange format', () async {
       await File('${root.path}/adventure.ved').writeAsString('<visionaire/>');
       final file = File('${root.path}/texts.csv');
