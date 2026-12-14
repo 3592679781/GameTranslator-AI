@@ -81,6 +81,40 @@ List<int> _compressedCommonEventFixture(List<String> messages) {
   return out;
 }
 
+List<int> _databaseProjectFixture() {
+  final out = <int>[];
+  _u4(out, 1);
+  _tstr(out, 'Items');
+  _u4(out, 1);
+  _tstr(out, 'Name');
+  _u4(out, 1);
+  _tstr(out, 'Potion');
+  _tstr(out, '');
+  _u4(out, 1);
+  _u1(out, 0);
+  _u4(out, 0); // string table
+  _u4(out, 0); // nested special strings
+  _u4(out, 0); // nested special values
+  _u4(out, 0); // defaults
+  return out;
+}
+
+List<int> _databaseDataFixture() {
+  final out = <int>[
+    0x00, 0x57, 0x00, 0x00, 0x4f, 0x4c,
+    0x55, 0x46, 0x4d, 0x00, 0xc2,
+  ];
+  _u4(out, 1);
+  _u4(out, 0xfffffffe);
+  _u4(out, 0);
+  _u4(out, 1);
+  _u4(out, 2000);
+  _u4(out, 1);
+  _tstr(out, 'Potion');
+  _u1(out, 0xc2);
+  return out;
+}
+
 void main() {
   group('WOLF RPG loose text adapter', () {
     late Directory root;
@@ -239,6 +273,29 @@ void main() {
       expect(utf8.decode(bytes.skip(3).toList()), 'translated\n');
     });
 
+
+    test('connects paired WOLF database project and data parsers to extraction as read-only', () async {
+      await File('${basic.path}/ItemDatabase.project').writeAsBytes(_databaseProjectFixture());
+      final database = File('${basic.path}/ItemDatabase.dat');
+      await database.writeAsBytes(_databaseDataFixture());
+      final adapter = WolfRpgAdapter();
+
+      final entries = await adapter.extract(root.path);
+      final item = entries.singleWhere((entry) => entry.file.endsWith('ItemDatabase.dat'));
+      expect(item.source, 'Potion');
+      expect(item.locator, 'database:type:0/record:0/string:0');
+      expect(item.context, contains('read-only'));
+      await expectLater(
+        adapter.apply(root.path, [item.copyWith(target: '药水')], createBackup: true),
+        throwsA(isA<FormatException>().having(
+          (error) => error.message,
+          'message',
+          contains('只读提取'),
+        )),
+      );
+      expect(await database.readAsBytes(), _databaseDataFixture());
+      expect(await File('${database.path}.game-translator.bak').exists(), isFalse);
+    });
 
     test('reports native WOLF binary files instead of returning an empty success', () async {
       await File('${basic.path}/SysDatabase.dat').writeAsBytes([0x57, 0x4F, 0x4C, 0x46]);
