@@ -56,6 +56,7 @@ class _TranslationPageState extends ConsumerState<TranslationPage> {
   bool paused = false;
   TranslationTaskControl? _control;
   bool writingBack = false;
+  bool _showTaskHistory = false;
   int completed = 0;
   int total = 0;
   String? message;
@@ -268,8 +269,19 @@ class _TranslationPageState extends ConsumerState<TranslationPage> {
         completed: completed,
         total: total,
       );
-      final settings = await ref.read(settingsRepositoryProvider).load();
+      final settingsRepository = ref.read(settingsRepositoryProvider);
+      final settings = await settingsRepository.load();
       if (settings.apiKeys.isEmpty) throw StateError('请先在「设置」页面配置 API Key');
+      final profiles = await settingsRepository.loadProfiles();
+      final alternateClients = profiles
+          .where((profile) =>
+              profile.settings.apiKeys.isNotEmpty &&
+              profile.settings.provider == 'ai' &&
+              (profile.settings.baseUrl != settings.baseUrl ||
+                  profile.settings.model != settings.model ||
+                  profile.settings.apiKeys.join() != settings.apiKeys.join()))
+          .map((profile) => LlmClient(profile.settings.toLlmConfig()))
+          .toList();
       await ForegroundTranslationService.start();
       foregroundStarted = true;
       final glossaryRepository = ref.read(glossaryRepositoryProvider);
@@ -280,7 +292,10 @@ class _TranslationPageState extends ConsumerState<TranslationPage> {
         session.entries.map((entry) => entry.source),
         sourceLanguage.trim().isEmpty ? 'auto' : sourceLanguage.trim(),
       );
-      final service = TranslationService(LlmClient(settings.toLlmConfig()));
+      final service = TranslationService(LlmClient(
+        settings.toLlmConfig(),
+        fallbackClients: alternateClients,
+      ));
       final result = await service.translate(
         entries: session.entries,
         sourceLanguage: sourceLanguage.trim().isEmpty ? 'auto' : sourceLanguage.trim(),
@@ -432,7 +447,7 @@ class _TranslationPageState extends ConsumerState<TranslationPage> {
         : ref.watch(taskLogsProvider(projectId));
     return ListView(padding: const EdgeInsets.all(20), children: [
       Text('翻译任务', style: Theme.of(context).textTheme.headlineMedium?.copyWith(fontWeight: FontWeight.w800)),
-      const SizedBox(height: 6), const Text('三个引擎共用同一套 AI 翻译核心。'),
+      const SizedBox(height: 6), const Text('统一管理多种游戏引擎的文本提取、AI 翻译与译文导出。'),
       const SizedBox(height: 18),
       Card(child: Padding(padding: const EdgeInsets.all(16), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Row(children: [const Icon(Icons.folder_open_outlined), const SizedBox(width: 8), Expanded(child: Text(session.project?.name ?? '尚未选择项目', style: const TextStyle(fontWeight: FontWeight.w700))) ]),
@@ -537,7 +552,6 @@ class _TranslationPageState extends ConsumerState<TranslationPage> {
 
       if (taskLogAsync != null) ...[
         const SizedBox(height: 18),
-        Text('最近任务记录', style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
         const SizedBox(height: 8),
         taskLogAsync.when(
           loading: () => const LinearProgressIndicator(),
@@ -554,31 +568,32 @@ class _TranslationPageState extends ConsumerState<TranslationPage> {
             final mayHaveBeenInterrupted = !running && const {
               'started', 'batch_saved', 'paused', 'resumed', 'stop_requested',
             }.contains(latestEvent);
-            return Column(
-              children: [
-                if (mayHaveBeenInterrupted)
-                  const Card(
-                    child: ListTile(
+            return Card(
+              child: ExpansionTile(
+                initiallyExpanded: _showTaskHistory,
+                onExpansionChanged: (expanded) => setState(() => _showTaskHistory = expanded),
+                leading: const Icon(Icons.history),
+                title: const Text('最近任务记录'),
+                subtitle: Text('最近 ${items.length} 条记录 · 默认收起'),
+                children: [
+                  if (mayHaveBeenInterrupted)
+                    const ListTile(
                       leading: Icon(Icons.info_outline),
                       title: Text('上次任务可能意外中断'),
                       subtitle: Text('已保存的翻译批次仍在本地。再次开始翻译即可跳过已完成条目，继续剩余内容。'),
                     ),
-                  ),
-                Card(
-                  child: Column(
-                    children: items.map((item) => ListTile(
-                      dense: true,
-                      leading: Icon(_taskEventIcon(item.event)),
-                      title: Text(_taskEventTitle(item.event)),
-                      subtitle: Text(item.message, maxLines: 2, overflow: TextOverflow.ellipsis),
-                      trailing: Text(
-                        _formatTaskLogTime(item.createdAt),
-                        style: Theme.of(context).textTheme.labelSmall,
-                      ),
-                    )).toList(),
-                  ),
-                ),
-              ],
+                  ...items.map((item) => ListTile(
+                    dense: true,
+                    leading: Icon(_taskEventIcon(item.event)),
+                    title: Text(_taskEventTitle(item.event)),
+                    subtitle: Text(item.message, maxLines: 2, overflow: TextOverflow.ellipsis),
+                    trailing: Text(
+                      _formatTaskLogTime(item.createdAt),
+                      style: Theme.of(context).textTheme.labelSmall,
+                    ),
+                  )),
+                ],
+              ),
             );
           },
         ),
