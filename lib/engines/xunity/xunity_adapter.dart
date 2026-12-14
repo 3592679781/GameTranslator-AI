@@ -294,7 +294,7 @@ class XUnityAdapter implements EngineAdapter {
       await temp.writeAsBytes(item.bytes, flush: true);
       ZipDecoder().decodeBytes(
         await temp.readAsBytes(), verify: true, throwOnError: true);
-      await temp.rename(item.file.path);
+      await _replaceStagedFile(item.file, temp);
     }
     for (final item in staged) {
       final backup = File(item.file.path + '.game-translator.bak');
@@ -304,11 +304,27 @@ class XUnityAdapter implements EngineAdapter {
       final temp = File(item.file.path + '.game-translator.tmp');
       await temp.writeAsString(item.content, encoding: utf8, flush: true);
       await temp.readAsString(encoding: utf8);
-      if (await File(item.file.path).exists()) {
-        await File(item.file.path).delete();
-      }
-      await temp.rename(item.file.path);
+      await _replaceStagedFile(item.file, temp);
     }
+  }
+
+  /// Replaces an existing file with a fully staged sibling file.
+  /// The original is moved aside first and restored if the final rename fails.
+  Future<void> _replaceStagedFile(File destination, File staged) async {
+    final swap = File(destination.path + '.game-translator.swap');
+    if (await swap.exists()) {
+      throw FileSystemException('发现未清理的 XUnity 写回临时备份，拒绝覆盖', swap.path);
+    }
+    await destination.rename(swap.path);
+    try {
+      await staged.rename(destination.path);
+    } catch (_) {
+      if (!await destination.exists() && await swap.exists()) {
+        await swap.rename(destination.path);
+      }
+      rethrow;
+    }
+    if (await swap.exists()) await swap.delete();
   }
 
   List<String> _splitLines(String value) {
