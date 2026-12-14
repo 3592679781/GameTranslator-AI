@@ -162,6 +162,18 @@ class TranslationMemoryRepository implements TranslationCache {
     return row.read<int>('total');
   }
 
+  Future<int> markContainingSourceStale(String term) async {
+    final row = await database.customSelect(
+      'SELECT COUNT(*) AS total FROM cache WHERE project_id = ? AND source_text LIKE ?',
+      variables: [Variable.withString(_projectId), Variable.withString('%$term%')],
+    ).getSingle();
+    await database.customStatement(
+      'UPDATE cache SET glossary_stale = 1 WHERE project_id = ? AND source_text LIKE ?',
+      [_projectId, '%$term%'],
+    );
+    return row.read<int>('total');
+  }
+
   Future<int> deleteContainingSource(String term) async {
     final count = await countContainingSource(term);
     await database.customStatement('DELETE FROM cache WHERE project_id = ? AND is_locked = 0 AND source_text LIKE ?', [_projectId, '%$term%']);
