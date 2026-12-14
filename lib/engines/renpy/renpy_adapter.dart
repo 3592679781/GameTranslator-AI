@@ -66,24 +66,56 @@ class RenpyAdapter implements EngineAdapter {
         i = parsed.endLine;
       }
     }
+    }
+
+      // rpycdec emits dialogue blocks as a commented source line followed by
+      // a translated say statement. Import both so compiled dialogue is not
+      // silently omitted from the translation queue.
+      var inTranslateBlock = false;
+      for (var i = 0; i < lines.length; i++) {
+        final line = lines[i];
+        final trimmed = line.trimLeft();
+        if (trimmed.startsWith('translate ')) { inTranslateBlock = true; continue; }
+        if (trimmed.isNotEmpty && !trimmed.startsWith('#') && line.length == trimmed.length) inTranslateBlock = false;
+        if (!inTranslateBlock || !trimmed.startsWith('#')) continue;
+        final sourceText = _readSayLine(trimmed.substring(1).trimLeft(), i);
+        if (sourceText == null) continue;
+        for (var j = i + 1; j < lines.length; j++) {
+          final candidate = lines[j];
+          final candidateTrimmed = candidate.trimLeft();
+          if (candidateTrimmed.isEmpty || candidateTrimmed.startsWith('#')) continue;
+          if (candidate.length == candidateTrimmed.length) break;
+          final translatedText = _readSayLine(candidate, j);
+          if (translatedText != null) {
+            final locator = 'say:${j + 1}';
+            final id = sha1.convert(utf8.encode('renpy|$relative|$locator')).toString();
+            entries.add(TranslationEntry(id: id, file: relative, locator: locator, source: sourceText.value, context: 'Ren\'Py dialogue'));
+          }
+          break;
+        }
+      }
     return entries;
   }
 
   int _locatorStart(String locator) {
-    if (!locator.startsWith('new:')) {
-      throw FormatException('无效的 Ren\'Py 定位符: $locator');
-    }
-    final range = locator.substring(4).split('-');
-    if (range.length != 2) {
-      throw FormatException('无效的 Ren\'Py 定位符: $locator');
-    }
-    final line = int.tryParse(range.first);
-    if (line == null || line < 1 || int.tryParse(range.last) == null) {
-      throw FormatException('无效的 Ren\'Py 定位符: $locator');
-    }
+    final value = locator.startsWith('new:') ? locator.substring(4).split('-').first :
+        locator.startsWith('say:') ? locator.substring(4) : '';
+    final line = int.tryParse(value);
+    if (line == null || line < 1) throw FormatException('无效的 Ren\'Py 定位符: $locator');
     return line;
   }
 
+  _QuotedText? _readSayLine(String line, int lineIndex) {
+    final match = RegExp(r'^(\s*(?:[A-Za-z_][A-Za-z0-9_.]*\s+)?)').firstMatch(line);
+    if (match == null) return null;
+    final prefix = match.group(1)!;
+    final rest = line.substring(prefix.length);
+    if (rest.isEmpty || (rest[0] != '"' && rest[0] != "'")) return null;
+    final delimiter = rest[0];
+    final close = _findClosing(rest.substring(1), delimiter);
+    if (close < 0) return null;
+    return _QuotedText(value: _unescape(rest.substring(1, close)), startLine: lineIndex, endLine: lineIndex, prefix: prefix + delimiter, suffix: rest.substring(close + 2), delimiter: delimiter);
+  }
   String? _keyword(String line) =>
       RegExp(r'^\s*(old|new)\s+').firstMatch(line)?.group(1);
 
@@ -199,6 +231,15 @@ class RenpyAdapter implements EngineAdapter {
       final orderedEntries = [...group.value]
         ..sort((a, b) => _locatorStart(b.locator).compareTo(_locatorStart(a.locator)));
       for (final entry in orderedEntries) {
+        if (entry.locator.startsWith('say:')) {
+          final start = _locatorStart(entry.locator) - 1;
+          if (start < 0 || start >= lines.length) throw FormatException('Ren\'Py 行号越界: ${entry.locator}');
+          final parsed = _readSayLine(lines[start], start);
+          if (parsed == null) throw FormatException('Ren\'Py 对白结构已变化，请重新提取: ${entry.locator}');
+          final escaped = _escape(entry.target!, parsed.delimiter);
+          lines[start] = '${parsed.prefix}$escaped${parsed.delimiter}${parsed.suffix}';
+          continue;
+        }
         final match = RegExp(r'^new:(\d+)-(\d+)$').firstMatch(entry.locator);
         if (match == null) throw FormatException('无效的 Ren\'Py 定位符: ${entry.locator}');
         final start = int.parse(match.group(1)!) - 1;
