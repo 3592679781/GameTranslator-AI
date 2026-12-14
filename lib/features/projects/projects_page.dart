@@ -18,6 +18,7 @@ class _ProjectsPageState extends ConsumerState<ProjectsPage> {
   bool busy = false;
   String? message;
   ProjectImportProgress? importProgress;
+  String? renpyApkReport;
 
   @override
   void initState() {
@@ -69,6 +70,24 @@ class _ProjectsPageState extends ConsumerState<ProjectsPage> {
           currentFile: importProgress?.currentFile,
         );
         message = '导入失败：$error';
+      });
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  Future<void> _inspectRenpyApk() async {
+    if (busy) return;
+    setState(() { busy = true; message = null; renpyApkReport = null; });
+    try {
+      final result = await ref.read(safGameProjectServiceProvider).inspectRenpyApk();
+      if (!mounted) return;
+      setState(() {
+        renpyApkReport = result?.summary ?? '已取消 APK 选择。';
+      });
+    } catch (error) {
+      if (mounted) setState(() {
+        renpyApkReport = 'APK 检查失败：$error';
       });
     } finally {
       if (mounted) setState(() => busy = false);
@@ -180,6 +199,29 @@ class _ProjectsPageState extends ConsumerState<ProjectsPage> {
         ],
         if (message != null) Padding(padding: const EdgeInsets.only(top: 10), child: Text(message!, style: Theme.of(context).textTheme.bodySmall?.copyWith(color: message!.contains('失败') || message!.contains('未识别') ? Theme.of(context).colorScheme.error : Theme.of(context).colorScheme.onSurfaceVariant))),
       ]))),
+      const SizedBox(height: 14),
+      Card(child: Padding(padding: const EdgeInsets.all(18), child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(children: [
+            const Icon(Icons.android_outlined),
+            const SizedBox(width: 10),
+            Text('Ren’Py 安卓 APK 工具', style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
+          ]),
+          const SizedBox(height: 8),
+          const Text('选择 Ren’Py 游戏 APK，扫描内部资源目录，识别 .rpy、.rpyc 和 .rpa 文件。当前为只读检查，不会修改原 APK。'),
+          const SizedBox(height: 12),
+          SizedBox(width: double.infinity, child: OutlinedButton.icon(
+            onPressed: busy ? null : _inspectRenpyApk,
+            icon: const Icon(Icons.file_open_outlined),
+            label: Text(busy ? '正在检查…' : '选择 Ren’Py APK 并检查'),
+          )),
+          if (renpyApkReport != null) Padding(
+            padding: const EdgeInsets.only(top: 12),
+            child: SelectableText(renpyApkReport!, style: Theme.of(context).textTheme.bodySmall),
+          ),
+        ],
+      ))),
       const SizedBox(height: 18), Text('支持的游戏引擎', style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
     ]))),
     SliverPadding(padding: const EdgeInsets.fromLTRB(20, 0, 20, 24), sliver: SliverList(delegate: SliverChildListDelegate([
