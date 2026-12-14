@@ -58,6 +58,7 @@ class RenpyApkExtractor {
       if (central.length != centralSize) throw const FormatException('APK ZIP 目录读取不完整。');
       final data = ByteData.sublistView(central);
       final candidates = <_ZipEntry>[];
+      final outputPaths = <String>{};
       var offset = 0;
       String? root;
       for (var i = 0; i < entries; i++) {
@@ -109,14 +110,21 @@ class RenpyApkExtractor {
         if (method != 0 && method != 8) {
           throw FormatException('不支持的 ZIP 压缩方式 $method：\${normalized}');
         }
+        final outputPath = normalized.substring(root.length);
+        if (!outputPaths.add(outputPath.toLowerCase())) {
+          throw FormatException('APK 中存在重复资源路径，拒绝覆盖：${outputPath}');
+        }
         candidates.add(_ZipEntry(
-          path: normalized.substring(root.length),
+          path: outputPath,
           method: method,
           crc32: crc,
           compressedSize: compressed,
           uncompressedSize: uncompressed,
           localHeaderOffset: localOffset,
         ));
+      }
+      if (root == null || candidates.isEmpty) {
+        throw const FormatException('未发现可提取的 Ren’Py .rpy、.rpyc 或 .rpa 资源。');
       }
       final totalExpected = candidates.fold<int>(0, (sum, e) => sum + e.uncompressedSize);
       if (totalExpected > maxTotalBytes) {
