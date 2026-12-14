@@ -162,40 +162,53 @@ class TranslationMemoryRepository implements TranslationCache {
         'updatedAt': (item['updatedAt'] as num?)?.toInt() ?? DateTime.now().millisecondsSinceEpoch,
       };
     }
+    final existingTargets = <String, String>{};
+    final hashes = unique.keys.toList();
+    for (var offset = 0; offset < hashes.length; offset += 500) {
+      final chunk = hashes.skip(offset).take(500).toList();
+      final placeholders = List.filled(chunk.length, '?').join(',');
+      final rows = await database.customSelect(
+        'SELECT source_hash, target FROM cache WHERE source_hash IN ($placeholders)',
+        variables: [for (final hash in chunk) Variable.withString(hash)],
+      ).get();
+      for (final row in rows) {
+        existingTargets[row.read<String>('source_hash')] = row.read<String>('target');
+      }
+    }
     var added = 0, updated = 0, unchanged = 0;
-    for (final item in unique.values) {
-      final row = await database.customSelect(
-        'SELECT target FROM cache WHERE source_hash = ?',
-        variables: [Variable.withString(_hash(item['source'] as String, item['sourceLanguage'] as String, item['targetLanguage'] as String))],
-      ).getSingleOrNull();
-      if (row == null) { added++; }
-      else if (row.read<String>('target') == item['target']) { unchanged++; }
+    for (final item in unique.entries) {
+      final oldTarget = existingTargets[item.key];
+      if (oldTarget == null) { added++; }
+      else if (oldTarget == item.value['target']) { unchanged++; }
       else { updated++; }
     }
     return CacheImportPreview(added: added, updated: updated, unchanged: unchanged, entries: unique.values.toList());
   }
 
   Future<int> applyImport(CacheImportPreview preview, {required bool overwrite}) async {
-    var changed = 0;
     await database.transaction(() async {
       for (final item in preview.entries) {
         final source = item['source'] as String;
         final sl = item['sourceLanguage'] as String;
         final tl = item['targetLanguage'] as String;
         final hash = _hash(source, sl, tl);
-        final existing = await database.customSelect('SELECT target FROM cache WHERE source_hash = ?',
-          variables: [Variable.withString(hash)]).getSingleOrNull();
-        if (existing != null && !overwrite) continue;
-        await database.customStatement('''
-          INSERT INTO cache(source_hash, source_text, source_language, target_language, target, model, updated_at)
-          VALUES(?, ?, ?, ?, ?, ?, ?)
-          ON CONFLICT(source_hash) DO UPDATE SET source_text=excluded.source_text,
-          target=excluded.target, model=excluded.model, updated_at=excluded.updated_at
-        ''', [hash, source, sl, tl, item['target'], item['model'], item['updatedAt']]);
-        if (existing == null || existing.read<String>('target') != item['target']) changed++;
+        final statement = overwrite
+            ? '''
+              INSERT INTO cache(source_hash, source_text, source_language, target_language, target, model, updated_at)
+              VALUES(?, ?, ?, ?, ?, ?, ?)
+              ON CONFLICT(source_hash) DO UPDATE SET source_text=excluded.source_text,
+              target=excluded.target, model=excluded.model, updated_at=excluded.updated_at
+            '''
+            : '''
+              INSERT OR IGNORE INTO cache(source_hash, source_text, source_language, target_language, target, model, updated_at)
+              VALUES(?, ?, ?, ?, ?, ?, ?)
+            ''';
+        await database.customStatement(statement, [
+          hash, source, sl, tl, item['target'], item['model'], item['updatedAt'],
+        ]);
       }
     });
-    return changed;
+    return preview.added + (overwrite ? preview.updated : 0);
   }
 
   Future<int> importJson(String content) async {
