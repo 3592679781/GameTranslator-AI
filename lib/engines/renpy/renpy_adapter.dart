@@ -14,17 +14,28 @@ class RenpyAdapter implements EngineAdapter {
   String get displayName => 'Ren\'Py';
 
   @override
-  Future<bool> detect(String directoryUri) async =>
-      await Directory(p.join(directoryUri, 'game', 'tl')).exists();
+  Future<bool> detect(String directoryUri) async {
+    final game = Directory(p.join(directoryUri, 'game'));
+    if (!await game.exists()) return false;
+    await for (final entity in game.list(recursive: true, followLinks: false)) {
+      if (entity is File && entity.path.toLowerCase().endsWith('.rpy')) {
+        final parts = p.split(p.relative(entity.path, from: game.path)).map((v) => v.toLowerCase());
+        if (parts.contains('tl')) return true;
+      }
+    }
+    return false;
+  }
 
   @override
   Future<List<TranslationEntry>> extract(String directoryUri) async {
-    final root = Directory(p.join(directoryUri, 'game', 'tl'));
+    final root = Directory(p.join(directoryUri, 'game'));
     final entries = <TranslationEntry>[];
     if (!await root.exists()) return entries;
 
     await for (final entity in root.list(recursive: true)) {
-      if (entity is! File || !entity.path.endsWith('.rpy')) continue;
+      if (entity is! File || !entity.path.toLowerCase().endsWith('.rpy')) continue;
+      final relativeToGame = p.relative(entity.path, from: root.path);
+      if (!p.split(relativeToGame).map((v) => v.toLowerCase()).contains('tl')) continue;
       final lines = await entity.readAsLines();
       final relative = p.relative(entity.path, from: directoryUri);
       _QuotedText? oldText;
