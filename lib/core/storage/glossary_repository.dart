@@ -32,7 +32,7 @@ class GlossaryRepository {
     if ([langIndex, sourceIndex, targetIndex, categoryIndex, noteIndex].any((i) => i < 0)) {
       throw const FormatException('内置术语 CSV 必须包含 lang,source,target,category,note');
     }
-    final terms = <({String source, String target, String? note, String category, String lang, bool protect})>[];
+    final terms = <({String source, String target, String? note, String category, String lang, bool protect, bool enabled})>[];
     for (final row in rows.skip(1)) {
       if (row.every((v) => v.trim().isEmpty)) continue;
       String field(int i) => i < row.length ? row[i].trim() : '';
@@ -46,7 +46,7 @@ class GlossaryRepository {
       }
       final protect = lang == 'protect' || category == 'protect';
       if (protect && source != target) throw FormatException('保护型术语必须保持原文不变：$source');
-      terms.add((source: source, target: target, note: note.isEmpty ? null : note, category: category, lang: lang, protect: protect));
+      terms.add((source: source, target: target, note: note.isEmpty ? null : note, category: category, lang: lang, protect: protect, enabled: true));
     }
     await _merge(terms, updateExisting: false);
   }
@@ -169,7 +169,7 @@ class GlossaryRepository {
   Future<int> importJson(String content) async {
     final decoded = jsonDecode(content);
     if (decoded is! List) throw const FormatException('JSON 必须是术语数组');
-    final terms = <({String source, String target, String? note, String category, String lang, bool protect})>[];
+    final terms = <({String source, String target, String? note, String category, String lang, bool protect, bool enabled})>[];
     for (final item in decoded) {
       if (item is! Map) throw const FormatException('JSON 术语项必须是对象');
       final source = item['source']?.toString().trim() ?? '';
@@ -179,7 +179,7 @@ class GlossaryRepository {
       final category = item['category']?.toString() ?? '自定义';
       final protect = item['protect'] == true || lang == 'protect' || category == 'protect';
       if (protect && source != target) throw FormatException('保护型术语必须保持原文不变：$source');
-      terms.add((source: source, target: target, note: item['note']?.toString(), category: category, lang: lang, protect: protect));
+      terms.add((source: source, target: target, note: item['note']?.toString(), category: category, lang: lang, protect: protect, enabled: item['enabled'] != false));
     }
     return _merge(terms);
   }
@@ -195,7 +195,7 @@ class GlossaryRepository {
     final langIndex = header.indexOf('lang');
     final protectIndex = header.indexOf('protect');
     if (sourceIndex < 0 || targetIndex < 0) throw const FormatException('CSV 第一行必须包含 source,target，可选 lang,note,category,protect');
-    final terms = <({String source, String target, String? note, String category, String lang, bool protect})>[];
+    final terms = <({String source, String target, String? note, String category, String lang, bool protect, bool enabled})>[];
     for (final row in rows.skip(1)) {
       if (row.every((value) => value.trim().isEmpty)) continue;
       String field(int i, [String fallback = '']) => i >= 0 && i < row.length ? row[i].trim() : fallback;
@@ -206,12 +206,12 @@ class GlossaryRepository {
       final protect = field(protectIndex).toLowerCase() == 'true' || lang == 'protect' || category == 'protect';
       if (source.isEmpty || target.isEmpty) throw const FormatException('CSV 中存在空原文或空译文');
       if (protect && source != target) throw FormatException('保护型术语必须保持原文不变：$source');
-      terms.add((source: source, target: target, note: noteIndex >= 0 ? field(noteIndex) : null, category: category, lang: lang, protect: protect));
+      terms.add((source: source, target: target, note: noteIndex >= 0 ? field(noteIndex) : null, category: category, lang: lang, protect: protect, enabled: true));
     }
     return _merge(terms);
   }
 
-  Future<int> _merge(List<({String source, String target, String? note, String category, String lang, bool protect})> terms, {bool updateExisting = true}) async {
+  Future<int> _merge(List<({String source, String target, String? note, String category, String lang, bool protect, bool enabled})> terms, {bool updateExisting = true}) async {
     var inserted = 0;
     await database.transaction(() async {
       for (final term in terms) {
@@ -221,14 +221,14 @@ class GlossaryRepository {
         ).getSingleOrNull();
         if (existing == null) {
           await database.customStatement(
-            'INSERT INTO glossary(project_id, source, target, note, category, lang, is_protected) VALUES(NULL, ?, ?, ?, ?, ?, ?)',
-            [term.source, term.target, term.note, term.category, term.lang, term.protect ? 1 : 0, 1],
+            'INSERT INTO glossary(project_id, source, target, note, category, lang, is_protected, is_enabled) VALUES(NULL, ?, ?, ?, ?, ?, ?, ?)',
+            [term.source, term.target, term.note, term.category, term.lang, term.protect ? 1 : 0, term.enabled ? 1 : 0],
           );
           inserted++;
         } else if (updateExisting) {
           await database.customStatement(
-            'UPDATE glossary SET target = ?, note = ?, category = ?, is_protected = ? WHERE id = ?',
-            [term.target, term.note, term.category, term.protect ? 1 : 0, existing.read<int>('id')],
+            'UPDATE glossary SET target = ?, note = ?, category = ?, is_protected = ?, is_enabled = ? WHERE id = ?',
+            [term.target, term.note, term.category, term.protect ? 1 : 0, term.enabled ? 1 : 0, existing.read<int>('id')],
           );
         }
       }
