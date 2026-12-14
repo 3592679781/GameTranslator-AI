@@ -6,6 +6,7 @@ import 'package:path/path.dart' as p;
 
 import '../../core/models/entry.dart';
 import '../engine_adapter.dart';
+import 'godot_scene_text_adapter.dart';
 
 /// CSV/PO exchange adapter shared by Godot localization resources and
 /// Visionaire Studio's official text-export files.
@@ -366,7 +367,33 @@ abstract class _PoCsvAdapter implements EngineAdapter {
 }
 
 class GodotAdapter extends _PoCsvAdapter {
-  GodotAdapter() : super('godot', 'Godot（CSV / PO）', '');
+  GodotAdapter() : super('godot', 'Godot（CSV / PO / TSCN / TRES）', '');
+
+  final GodotSceneTextAdapter _sceneText = GodotSceneTextAdapter();
+
+  @override
+  Future<List<TranslationEntry>> extract(String directoryUri) async {
+    final entries = await super.extract(directoryUri);
+    return [...entries, ...await _sceneText.extract(directoryUri)];
+  }
+
+  @override
+  Future<void> apply(String directoryUri, List<TranslationEntry> entries,
+      {required bool createBackup, String? targetLanguage}) async {
+    final sceneEntries = entries.where((entry) {
+      final lower = entry.file.toLowerCase();
+      return lower.endsWith('.tscn') || lower.endsWith('.tres');
+    }).toList();
+    final exchangeEntries = entries.where((entry) => !sceneEntries.contains(entry)).toList();
+    if (exchangeEntries.isNotEmpty) {
+      await super.apply(directoryUri, exchangeEntries,
+          createBackup: createBackup, targetLanguage: targetLanguage);
+    }
+    if (sceneEntries.isNotEmpty) {
+      await _sceneText.apply(directoryUri, sceneEntries,
+          createBackup: createBackup, targetLanguage: targetLanguage);
+    }
+  }
 }
 
 class VisionaireAdapter extends _PoCsvAdapter {
