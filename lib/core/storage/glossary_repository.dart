@@ -105,7 +105,7 @@ class GlossaryRepository {
   Future<void> save({int? id, required String source, required String target, String? note, String category = '自定义', String lang = 'all', bool protect = false}) async {
     if (id == null) {
       await database.customStatement(
-        'INSERT INTO glossary(project_id, source, target, note, category, lang, is_protected) VALUES(NULL, ?, ?, ?, ?, ?, ?)',
+        'INSERT INTO glossary(project_id, source, target, note, category, lang, is_protected, is_enabled) VALUES(NULL, ?, ?, ?, ?, ?, ?, ?)',
         [source.trim(), target.trim(), note?.trim(), category, lang, protect ? 1 : 0],
       );
     } else {
@@ -199,7 +199,7 @@ class GlossaryRepository {
         if (existing == null) {
           await database.customStatement(
             'INSERT INTO glossary(project_id, source, target, note, category, lang, is_protected) VALUES(NULL, ?, ?, ?, ?, ?, ?)',
-            [term.source, term.target, term.note, term.category, term.lang, term.protect ? 1 : 0],
+            [term.source, term.target, term.note, term.category, term.lang, term.protect ? 1 : 0, 1],
           );
           inserted++;
         } else if (updateExisting) {
