@@ -17,6 +17,8 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
   final keys = TextEditingController();
   final keyNotes = TextEditingController();
   int activeApiKeyIndex = 0;
+  List<bool> keyEnabled = [];
+  final Set<int> revealedKeys = {};
   bool loading = true;
   bool saving = false;
   bool testing = false;
@@ -57,6 +59,8 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
         keys.text = settings.apiKeys.join('\n');
         keyNotes.text = settings.apiKeyNotes.join('\n');
         activeApiKeyIndex = settings.activeApiKeyIndex;
+      keyEnabled = List.generate(settings.apiKeys.length, (i) => i < settings.apiKeyEnabled.length ? settings.apiKeyEnabled[i] : true);
+        keyEnabled = List.generate(settings.apiKeys.length, (i) => i < settings.apiKeyEnabled.length ? settings.apiKeyEnabled[i] : true);
         selectedPreset = settings.provider == 'google_translate' ? 'google_translate' : settings.provider == 'bing_translate' ? 'bing_translate' : base.text.contains('generativelanguage.googleapis.com') ? 'gemini' : base.text.contains('openrouter.ai') ? 'openrouter' : base.text.contains('api.groq.com') ? 'groq' : base.text.contains('api.sambanova.ai') ? 'sambanova' : base.text.contains('api.deepseek.com') ? 'deepseek' : base.text.contains('dashscope.aliyuncs.com') ? 'qwen' : base.text.contains('api.siliconflow.cn') ? 'siliconflow' : base.text.contains('open.bigmodel.cn') ? 'zhipu' : 'custom';
         provider = settings.provider;
         region.text = settings.region;
@@ -108,7 +112,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
   }
 
   List<String> _parseKeys() => keys.text.split(RegExp(r'[,;\n]')).map((e) => e.trim()).where((e) => e.isNotEmpty).toList();
-  AppSettings _current() => AppSettings(baseUrl: base.text.trim(), model: model.text.trim(), apiKeys: _parseKeys(), apiKeyNotes: keyNotes.text.split('\n').map((e) => e.trim()).toList(), activeApiKeyIndex: activeApiKeyIndex, provider: provider, region: region.text.trim(), batchSize: batchSize, maxConcurrentBatches: maxConcurrentBatches, maxRetries: maxRetries, filterGlossaryPerBatch: filterGlossaryPerBatch);
+  AppSettings _current() => AppSettings(baseUrl: base.text.trim(), model: model.text.trim(), apiKeys: _parseKeys(), apiKeyNotes: keyNotes.text.split('\n').map((e) => e.trim()).toList(), activeApiKeyIndex: activeApiKeyIndex, provider: provider, region: region.text.trim(), batchSize: batchSize, maxConcurrentBatches: maxConcurrentBatches, maxRetries: maxRetries, filterGlossaryPerBatch: filterGlossaryPerBatch, apiKeyEnabled: List.generate(_parseKeys().length, (i) => i < keyEnabled.length ? keyEnabled[i] : true));
 
 
 
@@ -181,6 +185,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
         keys.text = next.settings.apiKeys.join('\n');
         keyNotes.text = next.settings.apiKeyNotes.join('\n');
         activeApiKeyIndex = next.settings.activeApiKeyIndex;
+        keyEnabled = List.generate(next.settings.apiKeys.length, (i) => i < next.settings.apiKeyEnabled.length ? next.settings.apiKeyEnabled[i] : true);
         provider = next.settings.provider;
         region.text = next.settings.region;
         batchSize = next.settings.batchSize;
@@ -293,6 +298,128 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     finally { if (mounted) setState(() => saving = false); }
   }
 
+  void _setKeyAt(int index, String value) {
+    final items = _parseKeys();
+    if (index >= items.length) return;
+    items[index] = value.trim();
+    keys.text = items.join('\\n');
+    setState(() {});
+  }
+
+  void _setNoteAt(int index, String value) {
+    final items = keyNotes.text.split('\\n');
+    while (items.length <= index) { items.add(''); }
+    items[index] = value;
+    keyNotes.text = items.join('\\n');
+  }
+
+  void _reorderKeys(int oldIndex, int newIndex) {
+    final items = _parseKeys();
+    final notes = keyNotes.text.split('\\n');
+    while (notes.length < items.length) { notes.add(''); }
+    final enabled = List.generate(items.length, (i) => i < keyEnabled.length ? keyEnabled[i] : true);
+    if (newIndex > oldIndex) newIndex--;
+    final key = items.removeAt(oldIndex); items.insert(newIndex, key);
+    final note = notes.removeAt(oldIndex); notes.insert(newIndex, note);
+    final flag = enabled.removeAt(oldIndex); enabled.insert(newIndex, flag);
+    keys.text = items.join('\\n'); keyNotes.text = notes.join('\\n');
+    setState(() { keyEnabled = enabled; activeApiKeyIndex = newIndex; });
+  }
+
+  Future<void> _pasteKeys() async {
+    final controller = TextEditingController();
+    final pasted = await showDialog<String>(context: context, builder: (context) => AlertDialog(
+      title: const Text('批量导入 API Key'),
+      content: TextField(controller: controller, minLines: 4, maxLines: 8, autofocus: true,
+        decoration: const InputDecoration(hintText: '粘贴多个 Key，支持换行、逗号或分号分隔')),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(context), child: const Text('取消')),
+        FilledButton(onPressed: () => Navigator.pop(context, controller.text), child: const Text('导入')),
+      ],
+    ));
+    if (pasted == null) return;
+    final incoming = pasted.split(RegExp(r'[,;\\s]+')).map((e) => e.trim()).where((e) => e.isNotEmpty).toList();
+    if (incoming.isEmpty) return;
+    final existing = _parseKeys();
+    final merged = [...existing, ...incoming.where((key) => !existing.contains(key))];
+    keys.text = merged.join('\\n');
+    while (keyEnabled.length < merged.length) { keyEnabled.add(true); }
+    setState(() { status = '已导入 ${merged.length - existing.length} 个新 Key'; statusOk = true; });
+  }
+
+  Widget _buildApiKeyCards() {
+    final items = _parseKeys();
+    final notes = keyNotes.text.split('\\n');
+    while (keyEnabled.length < items.length) { keyEnabled.add(true); }
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Row(children: [
+        Expanded(child: Text('API Key（${items.length}）', style: const TextStyle(fontWeight: FontWeight.w700))),
+        TextButton.icon(onPressed: loading || saving ? null : _pasteKeys, icon: const Icon(Icons.content_paste), label: const Text('批量粘贴')),
+        IconButton(tooltip: '添加 Key', onPressed: loading || saving ? null : () {
+          items.add(''); keys.text = items.join('\\n'); keyNotes.text = [...notes, ''].join('\\n');
+          setState(() { keyEnabled = [...keyEnabled, true]; });
+        }, icon: const Icon(Icons.add_circle_outline)),
+      ]),
+      if (items.isEmpty) const Padding(padding: EdgeInsets.symmetric(vertical: 12), child: Text('尚未添加 Key。点击右侧加号或批量粘贴导入。')),
+      ReorderableListView.builder(
+        shrinkWrap: true, physics: const NeverScrollableScrollPhysics(), buildDefaultDragHandles: false,
+        itemCount: items.length,
+        onReorder: _reorderKeys,
+        itemBuilder: (context, index) {
+          final raw = items[index];
+          final note = index < notes.length ? notes[index] : '';
+          final visible = revealedKeys.contains(index);
+          final masked = raw.length <= 8 ? raw : '${raw.substring(0,4)}…${raw.substring(raw.length-4)}';
+          return Card(key: ValueKey('api-key-$index'), margin: const EdgeInsets.symmetric(vertical: 5),
+            child: Padding(padding: const EdgeInsets.all(12), child: Column(children: [
+              Row(children: [
+                ReorderableDragStartListener(index: index, child: const Padding(padding: EdgeInsets.only(right: 8), child: Icon(Icons.drag_handle))),
+                Expanded(child: TextField(key: ValueKey('note-$index-$note'), controller: TextEditingController(text: note)..selection = TextSelection.collapsed(offset: note.length),
+                  enabled: !loading && !saving, onChanged: (v) => _setNoteAt(index, v),
+                  decoration: InputDecoration(isDense: true, border: InputBorder.none, hintText: '备注（例如：谷歌 / 主账号）'))),
+                if (index == activeApiKeyIndex) const Chip(label: Text('起始')),
+                IconButton(tooltip: visible ? '隐藏 Key' : '显示 Key', onPressed: () => setState(() { if (visible) { revealedKeys.remove(index); } else { revealedKeys.add(index); } }),
+                  icon: Icon(visible ? Icons.visibility_off : Icons.visibility)),
+                IconButton(tooltip: '删除 Key', onPressed: loading || saving ? null : () {
+                  items.removeAt(index); final ns = keyNotes.text.split('\\n'); if (index < ns.length) ns.removeAt(index);
+                  keys.text = items.join('\\n'); keyNotes.text = ns.join('\\n');
+                  final flags = [...keyEnabled]; if (index < flags.length) flags.removeAt(index);
+                  setState(() { keyEnabled = flags; revealedKeys.clear(); activeApiKeyIndex = items.isEmpty ? 0 : activeApiKeyIndex.clamp(0, items.length-1); });
+                }, icon: const Icon(Icons.delete_outline)),
+              ]),
+              TextField(key: ValueKey('key-$index-$raw'), controller: TextEditingController(text: visible ? raw : masked)..selection = TextSelection.collapsed(offset: (visible ? raw : masked).length),
+                enabled: !loading && !saving, onChanged: visible ? (v) => _setKeyAt(index, v) : null,
+                obscureText: !visible, decoration: InputDecoration(isDense: true, hintText: '粘贴 API Key', border: InputBorder.none)),
+              Row(children: [
+                Expanded(child: RadioListTile<int>(dense: true, contentPadding: EdgeInsets.zero, title: const Text('设为起始', style: TextStyle(fontSize: 12)),
+                  value: index, groupValue: activeApiKeyIndex, onChanged: loading || saving ? null : (v) => setState(() => activeApiKeyIndex = v ?? 0))),
+                Switch(value: index < keyEnabled.length ? keyEnabled[index] : true, onChanged: loading || saving ? null : (v) => setState(() { keyEnabled[index] = v; })),
+                const Text('启用', style: TextStyle(fontSize: 12)),
+                TextButton(onPressed: testing || saving || raw.isEmpty ? null : () => _testSingleKey(index), child: const Text('测试')),
+              ]),
+            ])));
+        },
+      ),
+    ]);
+  }
+
+  Future<void> _testSingleKey(int index) async {
+    final all = _parseKeys();
+    if (index >= all.length || all[index].trim().isEmpty) return;
+    setState(() { testing = true; status = '正在单独测试 Key ${index + 1}…'; statusOk = null; });
+    try {
+      final cfg = _current();
+      final single = AppSettings(baseUrl: cfg.baseUrl, model: cfg.model, apiKeys: [all[index]], provider: cfg.provider, region: cfg.region);
+      final result = await LlmClient(single.toLlmConfig()).translateBatch(const [{'source':'Hello'}], sourceLanguage: 'English', targetLanguage: '简体中文');
+      if (mounted) setState(() { status = 'Key ${index + 1} 测试成功：${result.first}'; statusOk = true; });
+    } on DioException catch (error) {
+      final detail = ApiErrorFormatter.format(error, modelId: model.text.trim());
+      if (mounted) setState(() { status = 'Key ${index + 1} 测试失败：$detail'; statusOk = false; });
+    } catch (error) {
+      if (mounted) setState(() { status = 'Key ${index + 1} 测试失败：$error'; statusOk = false; });
+    } finally { if (mounted) setState(() => testing = false); }
+  }
+
   Future<void> _test() async {
     final config = _current();
     if (config.apiKeys.isEmpty) { setState(() { status = '请先填写 API Key'; statusOk = false; }); return; }
@@ -308,7 +435,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     finally { if (mounted) setState(() => testing = false); }
   }
 
-  @override void dispose() { base.dispose(); model.dispose(); keys.dispose(); region.dispose(); profileName.dispose(); super.dispose(); }
+  @override void dispose() { base.dispose(); model.dispose(); keys.dispose(); keyNotes.dispose(); region.dispose(); profileName.dispose(); super.dispose(); }
 
   @override Widget build(BuildContext context) => ListView(padding: const EdgeInsets.all(20), children: [
     Text('设置', style: Theme.of(context).textTheme.headlineMedium?.copyWith(fontWeight: FontWeight.w800)),
@@ -402,41 +529,10 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
       const SizedBox(height: 6),
       const Text('模型列表只代表服务商返回了该模型 ID，不代表当前账号有调用权限或免费额度。OpenRouter :free 是免费路由标记；Gemini、Groq、SambaNova 的免费资格需按账号、地区、配额和服务商控制台确认。自建中转不继承上游免费资格。', style: TextStyle(fontSize: 12)),
     ],
-    const SizedBox(height: 12), TextField(controller: keys, enabled: !loading && !saving, obscureText: true, maxLines: 1, onChanged: (_) => setState(() {}), decoration: const InputDecoration(labelText: 'API Key（多个 Key 用逗号分隔）', hintText: 'sk-…')),
-    const SizedBox(height: 8),
-    TextField(
-      controller: keyNotes,
-      enabled: !loading && !saving,
-      onChanged: (_) => setState(() {}),
-      minLines: 1,
-      maxLines: 4,
-      decoration: const InputDecoration(
-        labelText: 'Key 备注（按 Key 顺序，每行一个）',
-        hintText: '例如：主账号 / 备用账号 / 免费额度',
-        helperText: '备注只用于识别，不会发送给服务商；第 1 行对应第 1 个 Key。',
-      ),
-    ),
-    const SizedBox(height: 8),
-    Builder(builder: (context) {
-      final keyList = _parseKeys();
-      if (keyList.isEmpty) return const SizedBox.shrink();
-      final selected = activeApiKeyIndex.clamp(0, keyList.length - 1);
-      final notes = keyNotes.text.split('\\n');
-      return DropdownButtonFormField<int>(
-        value: selected,
-        decoration: const InputDecoration(labelText: '优先使用的 API Key'),
-        items: List.generate(keyList.length, (index) {
-          final note = index < notes.length && notes[index].trim().isNotEmpty
-              ? notes[index].trim()
-              : 'Key ${index + 1}';
-          return DropdownMenuItem(value: index, child: Text(note));
-        }),
-        onChanged: loading || saving ? null : (value) {
-          if (value != null) setState(() => activeApiKeyIndex = value);
-        },
-      );
-    }),
-    const SizedBox(height: 6), const Text('多个 Key 按顺序轮换使用；选择的 Key 会作为本套配置的起始 Key。每套配置独立保存 Key、备注和优先项。', style: TextStyle(fontSize: 12)),
+    const SizedBox(height: 12),
+    _buildApiKeyCards(),
+    const SizedBox(height: 6),
+    const Text('启用的 Key 按卡片顺序轮换；停用的 Key 会跳过。每个 Key 的备注、启用状态和顺序随当前配置保存。', style: TextStyle(fontSize: 12)),
     const SizedBox(height: 6), const Text('测试接口会实际发起一次翻译请求。免费额度和超额计费由服务商决定。', style: TextStyle(fontSize: 12)),
     const SizedBox(height: 12),
     Row(children: [Expanded(child: OutlinedButton(onPressed: loading || saving || testing || fetchingModels ? null : _test, child: Text(testing ? '测试中…' : '测试接口'))), const SizedBox(width: 10), Expanded(child: FilledButton(onPressed: loading || saving || fetchingModels ? null : _save, child: Text(saving ? '保存中…' : '安全保存')))]),
