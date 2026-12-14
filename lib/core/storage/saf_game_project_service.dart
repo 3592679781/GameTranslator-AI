@@ -9,6 +9,7 @@ import '../../engines/rpgmaker/rpgmaker_adapter.dart';
 import '../../engines/renpy/renpy_adapter.dart';
 import '../../engines/renpy/renpy_apk_inspector.dart';
 import '../../engines/renpy/renpy_apk_extractor.dart';
+import '../../engines/renpy/renpy_rpa_extractor.dart';
 import '../../engines/xunity/xunity_adapter.dart';
 import '../../engines/structured/po_csv_adapter.dart';
 import '../../engines/kag/kag_adapter.dart';
@@ -328,6 +329,44 @@ class SafGameProjectService {
     }
   }
 
+  Future<List<RenpyRpaBatchItem>> extractRenpyRpaArchives(
+    Directory workspace, {
+    void Function(int completed, int total, String path)? onProgress,
+  }) async {
+    if (!await workspace.exists()) throw FileSystemException('Ren’Py 工作目录不存在', workspace.path);
+    final archives = <File>[];
+    await for (final entity in workspace.list(recursive: true, followLinks: false)) {
+      if (entity is File && entity.path.toLowerCase().endsWith('.rpa')) archives.add(entity);
+    }
+    if (archives.isEmpty) return const [];
+    final results = <RenpyRpaBatchItem>[];
+    for (var i = 0; i < archives.length; i++) {
+      final archive = archives[i];
+      final base = p.basenameWithoutExtension(archive.path);
+      final output = Directory(p.join(archive.parent.path, '${base}_unpacked'));
+      if (await output.exists()) {
+        throw FileSystemException('RPA 输出目录已存在，请先移走或删除旧目录', output.path);
+      }
+      await output.create(recursive: true);
+      try {
+        final extracted = await RenpyRpaExtractor().extractScripts(
+          archive,
+          output,
+          onProgress: (done, total, path) => onProgress?.call(
+            i + 1,
+            archives.length,
+            '${p.basename(archive.path)}：$done/$total $path',
+          ),
+        );
+        results.add(RenpyRpaBatchItem(archive: archive, directory: output, extraction: extracted));
+      } catch (_) {
+        if (await output.exists()) await output.delete(recursive: true);
+        rethrow;
+      }
+    }
+    return results;
+  }
+
   EngineAdapter adapterFor(GameProjectWorkspace project) => _adapters.firstWhere((a) => a.id == project.engineId);
 
   Future<List<TranslationEntry>> extract(GameProjectWorkspace project) => adapterFor(project).extract(project.localPath);
@@ -378,4 +417,16 @@ class RenpyApkImportResult {
   const RenpyApkImportResult({required this.directory, required this.extraction});
   final Directory directory;
   final RenpyApkExtractionResult extraction;
+}
+
+
+class RenpyRpaBatchItem {
+  const RenpyRpaBatchItem({
+    required this.archive,
+    required this.directory,
+    required this.extraction,
+  });
+  final File archive;
+  final Directory directory;
+  final RenpyRpaExtractionResult extraction;
 }
