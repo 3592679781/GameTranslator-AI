@@ -147,7 +147,7 @@ class TranslationMemoryRepository implements TranslationCache, LockAwareTranslat
       }
     }
     final policy = await loadPolicy();
-    if (policy.mode == CacheRetentionMode.days7 || policy.mode == CacheRetentionMode.days30 || policy.mode == CacheRetentionMode.days90 || policy.mode == CacheRetentionMode.none) {
+    if (policy.mode == CacheRetentionMode.days7 || policy.mode == CacheRetentionMode.days30 || policy.mode == CacheRetentionMode.days90) {
       await _enforcePolicy(policy);
     }
     return results;
@@ -303,10 +303,9 @@ class TranslationMemoryRepository implements TranslationCache, LockAwareTranslat
   }
 
   Future<void> _enforcePolicy(CachePolicy policy) async {
-    if (policy.mode == CacheRetentionMode.none) {
-      await database.customStatement('DELETE FROM cache WHERE project_id = ?', [_projectId]);
-      return;
-    }
+    // "none" disables future writes only. Existing entries remain readable
+    // and are preserved until the user explicitly clears the cache.
+    if (policy.mode == CacheRetentionMode.none) return;
     if (policy.mode == CacheRetentionMode.days7 || policy.mode == CacheRetentionMode.days30 || policy.mode == CacheRetentionMode.days90) {
       final days = policy.mode == CacheRetentionMode.days7 ? 7 : policy.mode == CacheRetentionMode.days30 ? 30 : 90;
       final cutoff = DateTime.now().subtract(Duration(days: days)).millisecondsSinceEpoch;
