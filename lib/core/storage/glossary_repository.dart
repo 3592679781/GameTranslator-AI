@@ -46,7 +46,7 @@ class GlossaryRepository {
       }
       final protect = lang == 'protect' || category == 'protect';
       if (protect && source != target) throw FormatException('保护型术语必须保持原文不变：$source');
-      terms.add((source: source, target: target, note: note.isEmpty ? null : note, category: category, lang: lang, protect: protect, enabled: true));
+      terms.add((source: source, target: target, note: note.isEmpty ? null : note, category: category, lang: lang, protect: protect, enabled: enabledIndex < 0 || field(enabledIndex).toLowerCase() != 'false'));
     }
     await _merge(terms, updateExisting: false);
   }
@@ -160,8 +160,8 @@ class GlossaryRepository {
   Future<String> exportCsv() async {
     final terms = await load();
     final rows = <List<String>>[
-      ['lang', 'source', 'target', 'category', 'note', 'protect'],
-      ...terms.map((term) => [term.lang, term.source, term.target, term.category, term.note ?? '', term.protect ? 'true' : 'false']),
+      ['lang', 'source', 'target', 'category', 'note', 'protect', 'enabled'],
+      ...terms.map((term) => [term.lang, term.source, term.target, term.category, term.note ?? '', term.protect ? 'true' : 'false', term.enabled ? 'true' : 'false']),
     ];
     return rows.map((row) => row.map(_csvCell).join(',')).join('\r\n');
   }
@@ -194,6 +194,7 @@ class GlossaryRepository {
     final categoryIndex = header.indexOf('category');
     final langIndex = header.indexOf('lang');
     final protectIndex = header.indexOf('protect');
+    final enabledIndex = header.indexOf('enabled');
     if (sourceIndex < 0 || targetIndex < 0) throw const FormatException('CSV 第一行必须包含 source,target，可选 lang,note,category,protect');
     final terms = <({String source, String target, String? note, String category, String lang, bool protect, bool enabled})>[];
     for (final row in rows.skip(1)) {
