@@ -13,13 +13,13 @@ abstract interface class TranslationCache {
 
 class TranslationTextNormalizer {
   static String normalize(String input) => input
-      .replaceAll('\\r\\n', '\\n')
-      .replaceAll('\\r', '\\n')
-      .replaceAll('\\u00A0', ' ')
-      .replaceAll(RegExp(r'[\\u200B-\\u200D\\uFEFF]'), '')
-      .split('\\n')
-      .map((line) => line.replaceAll(RegExp(r'[\\t ]+'), ' ').trim())
-      .join('\\n')
+      .replaceAll('\r\n', '\n')
+      .replaceAll('\r', '\n')
+      .replaceAll('\u00A0', ' ')
+      .replaceAll(RegExp(r'[\u200B-\u200D\uFEFF]'), '')
+      .split('\n')
+      .map((line) => line.replaceAll(RegExp(r'[\t ]+'), ' ').trim())
+      .join('\n')
       .trim();
 }
 
