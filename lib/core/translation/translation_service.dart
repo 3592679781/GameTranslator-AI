@@ -25,6 +25,14 @@ class TranslationTextNormalizer {
       .trim();
 }
 
+class TranslationStats {
+  const TranslationStats({required this.glossaryHits, required this.cacheHits, required this.requestBatches});
+  final int glossaryHits;
+  final int cacheHits;
+  final int requestBatches;
+}
+
+typedef TranslationStatsCallback = void Function(TranslationStats stats);
 typedef TranslationProgress = void Function(int completed, int total);
 typedef TranslationBatchCompleted = Future<void> Function(
   List<TranslationEntry> entries,
@@ -50,6 +58,7 @@ class TranslationService {
     int maxConcurrentBatches = 1,
     bool filterGlossaryPerBatch = true,
     TranslationProgress? onProgress,
+    TranslationStatsCallback? onStats,
     TranslationBatchCompleted? onBatchCompleted,
     TranslationTaskControl? control,
   }) async {
@@ -77,6 +86,10 @@ class TranslationService {
         if (TranslationTextNormalizer.normalize(term.key).isNotEmpty)
           TranslationTextNormalizer.normalize(term.key): term.value,
     };
+    var glossaryHits = 0;
+    var cacheHits = 0;
+    var requestBatches = 0;
+    void publishStats() => onStats?.call(TranslationStats(glossaryHits: glossaryHits, cacheHits: cacheHits, requestBatches: requestBatches));
     final uniqueIndexes = <int>[];
     final duplicateGroups = <String, List<int>>{};
     final duplicateKeys = <int, String>{};
@@ -88,6 +101,7 @@ class TranslationService {
       if (normalized.isEmpty) continue;
       final fixed = normalizedGlossary[normalized];
       if (fixed != null) {
+        glossaryHits++;
         output[i] = entry.copyWith(target: fixed, status: EntryStatus.translated);
         continue;
       }
@@ -107,6 +121,7 @@ class TranslationService {
       final normalized = normalizedByKey[key]!;
       final cached = cachedTranslations[normalized];
       if (cached != null && cached.isNotEmpty) {
+        cacheHits += indexes.length;
         for (final index in indexes) {
           output[index] = output[index].copyWith(target: cached, status: EntryStatus.translated);
         }
@@ -116,6 +131,7 @@ class TranslationService {
         duplicateKeys[representative] = key;
       }
     }
+    publishStats();
     var completed = output.where((entry) => entry.target?.isNotEmpty == true).length;
     onProgress?.call(completed, output.length);
     if (completed > previouslyCompleted) {
@@ -173,6 +189,8 @@ class TranslationService {
         }
 
         try {
+          requestBatches++;
+          publishStats();
           final translated = await _translateAdaptive(
             payload,
             protected,
