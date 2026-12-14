@@ -141,7 +141,7 @@ class _ProjectsPageState extends ConsumerState<ProjectsPage> {
                 '.rpa：${result.extraction.rpaCount}',
                 '提取大小：${(result.extraction.totalBytes / (1024 * 1024)).toStringAsFixed(1)} MB',
                 '工作目录：${result.directory.path}',
-                '下一步：点击下方按钮解包 RPA 归档。',
+                'APK 已自动导入项目。可继续提取 .rpyc 对白/选项、解包 RPA，或提取翻译文本。',
               ].join('\n');
       });
       if (apkProject != null) {
@@ -441,16 +441,10 @@ class _ProjectsPageState extends ConsumerState<ProjectsPage> {
           const SizedBox(height: 8),
           const Text('选择 Ren’Py 游戏 APK，扫描并提取脚本；支持解包 RPA、从 .rpyc 编译脚本生成对白/选项翻译模板。处理过程在本机离线运行，原 APK 不会被修改。仅处理可信来源的游戏文件。'),
           const SizedBox(height: 12),
-          SizedBox(width: double.infinity, child: OutlinedButton.icon(
-            onPressed: busy ? null : _inspectRenpyApk,
-            icon: const Icon(Icons.search),
-            label: const Text('扫描 APK 资源目录'),
-          )),
-          const SizedBox(height: 8),
           SizedBox(width: double.infinity, child: FilledButton.tonalIcon(
             onPressed: busy ? null : _extractRenpyApk,
-            icon: const Icon(Icons.archive_outlined),
-            label: Text(busy ? '正在处理…' : '提取脚本与 RPA 归档'),
+            icon: const Icon(Icons.apk_outlined),
+            label: Text(busy ? '正在导入并提取…' : '选择 APK 并自动导入'),
           )),
           const SizedBox(height: 8),
           SizedBox(width: double.infinity, child: FilledButton.tonalIcon(
