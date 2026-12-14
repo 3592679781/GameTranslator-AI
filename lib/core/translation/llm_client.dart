@@ -32,15 +32,14 @@ class LlmClient {
   int _keyIndex = 0;
 
 
-  /// Fetches model IDs from the OpenAI-compatible GET /models endpoint.
-  /// Always use [RemoteModel.id] in chat completion requests; [name] is
-  /// display-only and may differ from the API identifier (e.g. DeepSeek).
+
+  /// Fetch model IDs from an OpenAI-compatible GET /models endpoint.
+  /// The API request must use [RemoteModel.id], not its display name.
   Future<List<RemoteModel>> fetchModels() async {
     if (config.apiKeys.isEmpty) {
       throw StateError('请先配置 API Key');
     }
-    final response = await _dio.get<Map<String, dynamic>>(
-      '${config.baseUrl.replaceFirst(RegExp(r'/+
+    final baseUrl = config.baseUrl.replaceFirst(RegExp(r'/+
     List<Map<String, String>> items, {
     required String sourceLanguage,
     required String targetLanguage,
@@ -191,7 +190,9 @@ class LlmClient {
       .replaceAll('&#39;', "'")
       .replaceAll('&#x27;', "'");
 }
-), '')}/models',
+), '');
+    final response = await _dio.get<Map<String, dynamic>>(
+      '$baseUrl/models',
       options: Options(headers: {
         'Authorization': 'Bearer ${config.apiKeys.first}',
         'Accept': 'application/json',
