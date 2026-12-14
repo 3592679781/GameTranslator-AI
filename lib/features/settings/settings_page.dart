@@ -130,6 +130,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
       keys.text = settings.apiKeys.join('\n');
         keyNotes.text = settings.apiKeyNotes.join('\n');
         activeApiKeyIndex = settings.activeApiKeyIndex;
+        keyEnabled = List.generate(settings.apiKeys.length, (i) => i < settings.apiKeyEnabled.length ? settings.apiKeyEnabled[i] : true);
       provider = settings.provider;
       region.text = settings.region;
       batchSize = settings.batchSize;
@@ -366,7 +367,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
           final raw = items[index];
           final note = index < notes.length ? notes[index] : '';
           final visible = revealedKeys.contains(index);
-          final masked = raw.length <= 8 ? raw : '${raw.substring(0,4)}…${raw.substring(raw.length-4)}';
+          final masked = raw.length <= 8 ? '•' * raw.length : '${raw.substring(0,4)}…${raw.substring(raw.length-4)}';
           return Card(key: ValueKey('api-key-$index'), margin: const EdgeInsets.symmetric(vertical: 5),
             child: Padding(padding: const EdgeInsets.all(12), child: Column(children: [
               Row(children: [
@@ -384,7 +385,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                   setState(() { keyEnabled = flags; revealedKeys.clear(); activeApiKeyIndex = items.isEmpty ? 0 : activeApiKeyIndex.clamp(0, items.length-1); });
                 }, icon: const Icon(Icons.delete_outline)),
               ]),
-              TextFormField(key: ValueKey('key-$index-$raw'), initialValue: visible ? raw : masked,
+              TextFormField(key: ValueKey('key-$index-$visible'), initialValue: visible ? raw : masked,
                 enabled: !loading && !saving, readOnly: !visible, onChanged: visible ? (v) => _setKeyAt(index, v) : null,
                 obscureText: false, decoration: InputDecoration(isDense: true, hintText: '粘贴 API Key', border: InputBorder.none)),
               Row(children: [
