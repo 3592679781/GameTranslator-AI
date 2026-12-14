@@ -294,7 +294,7 @@ class SafGameProjectService {
     var total = 0;
     final sink = destination.openWrite();
     try {
-      await for (final chunk in _saf.readFileStream(sourceUri)) {
+      await for (final chunk in await _saf.readFileStream(sourceUri)) {
         total += chunk.length;
         if (total > maxBytes) {
           throw const FormatException('APK 文件超过 2 GB 安全上限。');
