@@ -250,7 +250,13 @@ class _GlossaryPageState extends ConsumerState<GlossaryPage> with SingleTickerPr
         ));
         if (mode == 'merge' || mode == 'replace') {
           final count = await ref.read(glossaryRepositoryProvider).importJson(controller.text, overwriteConflicts: mode == 'replace');
-          await ref.read(translationMemoryRepositoryProvider).markAllStale();
+          final memory = ref.read(translationMemoryRepositoryProvider);
+          for (final item in decoded) {
+            if (item is Map) {
+              final source = item['source']?.toString() ?? '';
+              if (source.trim().isNotEmpty) await memory.markContainingSourceStale(source);
+            }
+          }
           await _loadTerms();
           await _loadCache(reset: true);
           _snack('术语导入完成：写入 $count 条；相关缓存已标记待检查');
@@ -454,7 +460,7 @@ class _GlossaryPageState extends ConsumerState<GlossaryPage> with SingleTickerPr
                       }),
                       PopupMenuButton<String>(onSelected:(v) async {
                         if (v == 'edit') await _edit(term:t);
-                        if (v == 'delete') { await ref.read(glossaryRepositoryProvider).delete(t.id); await ref.read(translationMemoryRepositoryProvider).markAllStale(); await _loadTerms(); await _loadCache(reset:true); }
+                        if (v == 'delete') { await ref.read(glossaryRepositoryProvider).delete(t.id); await ref.read(translationMemoryRepositoryProvider).markContainingSourceStale(t.source); await _loadTerms(); await _loadCache(reset:true); }
                       }, itemBuilder:(_) => const [
                         PopupMenuItem(value:'edit', child:Text('编辑')),
                         PopupMenuItem(value:'delete', child:Text('删除')),
@@ -470,7 +476,7 @@ class _GlossaryPageState extends ConsumerState<GlossaryPage> with SingleTickerPr
               decoration: const InputDecoration(prefixIcon:Icon(Icons.search), hintText:'搜索缓存原文或译文', border:OutlineInputBorder(), isDense:true))),
             Padding(padding: const EdgeInsets.symmetric(horizontal:16, vertical:8), child: Row(children: [
               Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text('缓存共 $cacheTotal 条 · ${cacheUsage.formattedBytes}', maxLines: 1, overflow: TextOverflow.ellipsis),
+                Text('缓存共 $cacheTotal 条 · 文本占用 ${cacheUsage.formattedBytes}', maxLines: 1, overflow: TextOverflow.ellipsis),
                 Text('模式：${_cacheModeLabel(cachePolicy.mode)}', style: Theme.of(context).textTheme.bodySmall),
               ])),
               PopupMenuButton<CacheRetentionMode>(
@@ -479,7 +485,7 @@ class _GlossaryPageState extends ConsumerState<GlossaryPage> with SingleTickerPr
                 onSelected: _changeCacheMode,
                 itemBuilder: (_) => const [
                   PopupMenuItem(value: CacheRetentionMode.none, child: Text('不保存')),
-                  PopupMenuItem(value: CacheRetentionMode.session, child: Text('仅本次会话')),
+                  PopupMenuItem(value: CacheRetentionMode.session, child: Text('仅本次运行（重启清理）')),
                   PopupMenuItem(value: CacheRetentionMode.bounded, child: Text('按上限保存（默认）')),
                   PopupMenuItem(value: CacheRetentionMode.days7, child: Text('保留 7 天')),
                   PopupMenuItem(value: CacheRetentionMode.days30, child: Text('保留 30 天')),
