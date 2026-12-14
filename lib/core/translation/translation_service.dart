@@ -97,11 +97,10 @@ class TranslationService {
     }
 
     // Deduplicate first, then resolve all unique cache keys in one bounded set of DB queries.
-    final cachedTranslations = await _cache?.lookupMany(
-      normalizedByKey.values.toSet().toList(),
-      sourceLanguage,
-      targetLanguage,
-    ) ?? const <String, String>{};
+    final cacheCandidates = normalizedByKey.values.toSet().toList();
+    final cachedTranslations = _cache != null && cacheCandidates.isNotEmpty
+        ? await _cache.lookupMany(cacheCandidates, sourceLanguage, targetLanguage)
+        : const <String, String>{};
     for (final groupEntry in duplicateGroups.entries) {
       final key = groupEntry.key;
       final indexes = groupEntry.value;
