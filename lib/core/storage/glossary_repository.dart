@@ -4,7 +4,7 @@ import 'package:flutter/services.dart';
 import 'app_database.dart';
 
 class GlossaryTerm {
-  const GlossaryTerm({required this.id, required this.source, required this.target, this.note, this.category = '自定义', this.lang = 'all', this.protect = false});
+  const GlossaryTerm({required this.id, required this.source, required this.target, this.note, this.category = '自定义', this.lang = 'all', this.protect = false, this.enabled = true});
   final int id;
   final String source;
   final String target;
@@ -12,6 +12,7 @@ class GlossaryTerm {
   final String category;
   final String lang;
   final bool protect;
+  final bool enabled;
 }
 
 class GlossaryRepository {
@@ -52,7 +53,7 @@ class GlossaryRepository {
 
   Future<List<GlossaryTerm>> load() async {
     final rows = await database.customSelect(
-      'SELECT id, source, target, note, category, lang, is_protected FROM glossary ORDER BY category COLLATE NOCASE, source COLLATE NOCASE',
+      'SELECT id, source, target, note, category, lang, is_protected, is_enabled FROM glossary ORDER BY category COLLATE NOCASE, source COLLATE NOCASE',
     ).get();
     return rows.map((row) => GlossaryTerm(
       id: row.read<int>('id'),
@@ -62,6 +63,7 @@ class GlossaryRepository {
       category: row.read<String>('category'),
       lang: row.read<String>('lang'),
       protect: row.read<int>('is_protected') != 0,
+      enabled: row.read<int>('is_enabled') != 0,
     )).toList();
   }
 
@@ -70,6 +72,7 @@ class GlossaryRepository {
     final language = _languageCode(sourceLanguage);
     final texts = sourceTexts.where((s) => s.isNotEmpty).toList();
     final candidates = terms.where((term) {
+      if (!term.enabled) return false;
       if (term.protect || term.category == 'protect') return false;
       if (term.lang != 'all' && language.isNotEmpty && term.lang != language) return false;
       if (term.lang != 'all' && language.isEmpty && term.lang != 'en' && term.lang != 'ja') return false;
@@ -102,16 +105,16 @@ class GlossaryRepository {
     return text.contains(term);
   }
 
-  Future<void> save({int? id, required String source, required String target, String? note, String category = '自定义', String lang = 'all', bool protect = false}) async {
+  Future<void> save({int? id, required String source, required String target, String? note, String category = '自定义', String lang = 'all', bool protect = false, bool enabled = true}) async {
     if (id == null) {
       await database.customStatement(
         'INSERT INTO glossary(project_id, source, target, note, category, lang, is_protected, is_enabled) VALUES(NULL, ?, ?, ?, ?, ?, ?, ?)',
-        [source.trim(), target.trim(), note?.trim(), category, lang, protect ? 1 : 0],
+        [source.trim(), target.trim(), note?.trim(), category, lang, protect ? 1 : 0, enabled ? 1 : 0],
       );
     } else {
       await database.customStatement(
-        'UPDATE glossary SET source = ?, target = ?, note = ?, category = ?, lang = ?, is_protected = ? WHERE id = ?',
-        [source.trim(), target.trim(), note?.trim(), category, lang, protect ? 1 : 0, id],
+        'UPDATE glossary SET source = ?, target = ?, note = ?, category = ?, lang = ?, is_protected = ?, is_enabled = ? WHERE id = ?',
+        [source.trim(), target.trim(), note?.trim(), category, lang, protect ? 1 : 0, enabled ? 1 : 0, id],
       );
     }
   }
@@ -144,7 +147,7 @@ class GlossaryRepository {
     final terms = await load();
     return const JsonEncoder.withIndent('  ').convert(terms.map((term) => {
       'lang': term.lang, 'source': term.source, 'target': term.target,
-      'category': term.category, 'note': term.note ?? '', 'protect': term.protect,
+      'category': term.category, 'note': term.note ?? '', 'protect': term.protect, 'enabled': term.enabled,
     }).toList());
   }
 
