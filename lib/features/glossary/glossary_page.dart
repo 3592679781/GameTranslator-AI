@@ -249,16 +249,16 @@ class _GlossaryPageState extends ConsumerState<GlossaryPage> with SingleTickerPr
   }
 
   Future<void> _pickImport(bool cache) async {
-    final result = await FilePicker.platform.pickFiles(type: FileType.custom, allowedExtensions: ['json'], withData: true);
-    if (result == null || result.files.single.bytes == null) return;
-    final text = utf8.decode(result.files.single.bytes!);
+    final file = await FilePicker.pickFile(type: FileType.custom, allowedExtensions: ['json']);
+    if (file == null) return;
+    final text = utf8.decode(await file.readAsBytes());
     if (cache) { await _importCache(initialText: text); }
     else { await _importTerms(initialText: text); }
   }
 
   Future<void> _saveFile(String name, String content) async {
     try {
-      final path = await FilePicker.platform.saveFile(fileName: name, bytes: Uint8List.fromList(utf8.encode(content)));
+      final path = await FilePicker.saveFile(fileName: name, bytes: Uint8List.fromList(utf8.encode(content)));
       if (path != null) _snack('已保存文件：$path');
     } catch (e) { _snack('保存文件失败：$e'); }
   }
