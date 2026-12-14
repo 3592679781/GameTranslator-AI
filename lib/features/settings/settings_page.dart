@@ -49,7 +49,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
         base.text = settings.baseUrl;
         model.text = settings.model;
         keys.text = settings.apiKeys.join('\n');
-        selectedPreset = settings.provider == 'google_translate' ? 'google_translate' : settings.provider == 'bing_translate' ? 'bing_translate' : base.text.contains('generativelanguage.googleapis.com') ? 'gemini' : base.text.contains('openrouter.ai') ? 'openrouter' : base.text.contains('api.groq.com') ? 'groq' : base.text.contains('api.sambanova.ai') ? 'sambanova' : base.text.contains('api.deepseek.com') ? 'deepseek' : 'custom';
+        selectedPreset = settings.provider == 'google_translate' ? 'google_translate' : settings.provider == 'bing_translate' ? 'bing_translate' : base.text.contains('generativelanguage.googleapis.com') ? 'gemini' : base.text.contains('openrouter.ai') ? 'openrouter' : base.text.contains('api.groq.com') ? 'groq' : base.text.contains('api.sambanova.ai') ? 'sambanova' : base.text.contains('api.deepseek.com') ? 'deepseek' : base.text.contains('dashscope.aliyuncs.com') ? 'qwen' : base.text.contains('api.siliconflow.cn') ? 'siliconflow' : 'custom';
         provider = settings.provider;
         region.text = settings.region;
         loading = false;
@@ -73,6 +73,12 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
       } else if (preset == 'deepseek') {
         base.text = 'https://api.deepseek.com';
         model.text = 'deepseek-flash';
+      } else if (preset == 'qwen') {
+        base.text = 'https://dashscope.aliyuncs.com/compatible-mode/v1';
+        model.text = 'qwen3.8-flash';
+      } else if (preset == 'siliconflow') {
+        base.text = 'https://api.siliconflow.cn/v1';
+        model.text = 'THUDM/GLM-4-9B-0414';
       } else if (preset == 'google_translate') {
         base.text = 'https://translation.googleapis.com/language/translate/v2';
         model.text = 'Cloud Translation NMT';
@@ -105,7 +111,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
       keys.text = settings.apiKeys.join('\n');
       provider = settings.provider;
       region.text = settings.region;
-      selectedPreset = settings.provider == 'google_translate' ? 'google_translate' : settings.provider == 'bing_translate' ? 'bing_translate' : settings.baseUrl.contains('generativelanguage.googleapis.com') ? 'gemini' : settings.baseUrl.contains('openrouter.ai') ? 'openrouter' : settings.baseUrl.contains('api.groq.com') ? 'groq' : settings.baseUrl.contains('api.sambanova.ai') ? 'sambanova' : settings.baseUrl.contains('api.deepseek.com') ? 'deepseek' : 'custom';
+      selectedPreset = settings.provider == 'google_translate' ? 'google_translate' : settings.provider == 'bing_translate' ? 'bing_translate' : settings.baseUrl.contains('generativelanguage.googleapis.com') ? 'gemini' : settings.baseUrl.contains('openrouter.ai') ? 'openrouter' : settings.baseUrl.contains('api.groq.com') ? 'groq' : settings.baseUrl.contains('api.sambanova.ai') ? 'sambanova' : settings.baseUrl.contains('api.deepseek.com') ? 'deepseek' : settings.baseUrl.contains('dashscope.aliyuncs.com') ? 'qwen' : settings.baseUrl.contains('api.siliconflow.cn') ? 'siliconflow' : 'custom';
       remoteModels = [];
       status = '已切换到「${selected.name}」';
       statusOk = true;
@@ -154,7 +160,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
         keys.text = next.settings.apiKeys.join('\n');
         provider = next.settings.provider;
         region.text = next.settings.region;
-        selectedPreset = next.settings.provider == 'google_translate' ? 'google_translate' : next.settings.provider == 'bing_translate' ? 'bing_translate' : next.settings.baseUrl.contains('generativelanguage.googleapis.com') ? 'gemini' : next.settings.baseUrl.contains('openrouter.ai') ? 'openrouter' : next.settings.baseUrl.contains('api.deepseek.com') ? 'deepseek' : 'custom';
+        selectedPreset = next.settings.provider == 'google_translate' ? 'google_translate' : next.settings.provider == 'bing_translate' ? 'bing_translate' : next.settings.baseUrl.contains('generativelanguage.googleapis.com') ? 'gemini' : next.settings.baseUrl.contains('openrouter.ai') ? 'openrouter' : next.settings.baseUrl.contains('api.deepseek.com') ? 'deepseek' : next.settings.baseUrl.contains('dashscope.aliyuncs.com') ? 'qwen' : next.settings.baseUrl.contains('api.siliconflow.cn') ? 'siliconflow' : 'custom';
         status = '配置已删除，已切换到「${next.name}」';
         statusOk = true;
       });
@@ -187,6 +193,8 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
       return 'SambaNova 额度 · 以账号为准';
     }
     if (host == 'api.deepseek.com') return 'DeepSeek API 按量计费';
+    if (host == 'dashscope.aliyuncs.com') return '百炼 · 部分模型/地区有新用户免费额度';
+    if (host == 'api.siliconflow.cn') return '硅基流动 · 免费模型需实名认证并受速率限制';
     return '计费由当前服务商决定';
   }
 
@@ -316,6 +324,8 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
         DropdownMenuItem(value: 'groq', child: Text('Groq · 开发者额度需核实')),
         DropdownMenuItem(value: 'sambanova', child: Text('SambaNova Cloud · 额度需核实')),
         DropdownMenuItem(value: 'deepseek', child: Text('DeepSeek · 付费 API')),
+        DropdownMenuItem(value: 'qwen', child: Text('阿里云百炼 / 千问 · 国内直连')),
+        DropdownMenuItem(value: 'siliconflow', child: Text('硅基流动 · 国内直连免费模型')),
         DropdownMenuItem(value: 'google_translate', child: Text('Google Cloud Translation · 每月前 50 万字符免费')),
         DropdownMenuItem(value: 'bing_translate', child: Text('Microsoft Translator · F0 每月 200 万字符免费')),
         DropdownMenuItem(value: 'custom', child: Text('自定义 OpenAI 兼容接口')),
@@ -323,7 +333,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
       onChanged: loading || saving ? null : _applyPreset,
     ),
     const SizedBox(height: 8),
-    Text(provider == 'google_translate' ? '需要 Google Cloud 项目和 API Key；每月前 50 万字符免费，超出部分按量计费。标准机器翻译不支持注入游戏术语表。' : provider == 'bing_translate' ? '需要 Azure Translator F0 Key；每月免费 200 万字符，需填写资源区域。标准机器翻译不支持注入游戏术语表。' : 'AI 免费方案仍需自行申请 API Key。当前内置 Gemini、OpenRouter、Groq、SambaNova 免费层模型提示；具体额度按账号和服务商实时政策为准。AI 模型可使用游戏术语表。', style: const TextStyle(fontSize: 12)),
+    Text(provider == 'google_translate' ? '需要 Google Cloud 项目和 API Key；每月前 50 万字符免费，超出部分按量计费。标准机器翻译不支持注入游戏术语表。' : provider == 'bing_translate' ? '需要 Azure Translator F0 Key；每月免费 200 万字符，需填写资源区域。标准机器翻译不支持注入游戏术语表。' : selectedPreset == 'qwen' ? '国内直连接入：北京地域使用 dashscope.aliyuncs.com。百炼新用户部分模型可能有免费额度，但受地域、模型、账号资格和有效期限制；免费额度用完后可能转为按量计费，请在控制台开启“免费额度用完即停”。' : selectedPreset == 'siliconflow' ? '国内直连接入：硅基流动官方 API。可选择标记为免费的模型（例如 THUDM/GLM-4-9B-0414）；需按平台要求完成实名认证，免费模型有速率限制，模型目录与免费状态以控制台为准。' : 'AI 免费方案仍需自行申请 API Key.当前内置 Gemini、OpenRouter、Groq、SambaNova 免费层模型提示；具体额度按账号和服务商实时政策为准。AI 模型可使用游戏术语表。', style: const TextStyle(fontSize: 12)),
     const SizedBox(height: 12),
     if (provider == 'bing_translate') ...[
       TextField(controller: region, enabled: !loading && !saving, decoration: const InputDecoration(labelText: 'Azure 资源区域（Region）', hintText: '例如 eastasia')),
