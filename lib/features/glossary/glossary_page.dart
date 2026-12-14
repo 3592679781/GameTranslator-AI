@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/storage/glossary_repository.dart';
 import '../../core/storage/storage_providers.dart';
+import '../../core/storage/translation_memory_repository.dart';
 
 class GlossaryPage extends ConsumerStatefulWidget {
   const GlossaryPage({super.key});
@@ -154,6 +155,57 @@ class _GlossaryPageState extends ConsumerState<GlossaryPage> {
     controller.dispose();
   }
 
+
+  Future<void> _exportCache() async {
+    final content = await ref.read(translationMemoryRepositoryProvider).exportJson();
+    if (!mounted) return;
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('导出翻译缓存 JSON'),
+        content: SizedBox(width: double.maxFinite, child: SingleChildScrollView(child: SelectableText(content))),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('关闭')),
+          FilledButton.icon(
+            onPressed: () async {
+              await Clipboard.setData(ClipboardData(text: content));
+              if (dialogContext.mounted) Navigator.pop(dialogContext);
+              if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('缓存已复制到剪贴板')));
+            },
+            icon: const Icon(Icons.copy), label: const Text('复制全部内容'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _importCache() async {
+    final controller = TextEditingController();
+    final approved = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('导入翻译缓存 JSON'),
+        content: SizedBox(width: double.maxFinite, child: TextField(
+          controller: controller, minLines: 8, maxLines: 14,
+          decoration: const InputDecoration(hintText: '粘贴之前导出的缓存 JSON', border: OutlineInputBorder()),
+        )),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('取消')),
+          FilledButton(onPressed: () => Navigator.pop(dialogContext, true), child: const Text('导入并去重')),
+        ],
+      ),
+    );
+    if (approved == true) {
+      try {
+        final count = await ref.read(translationMemoryRepositoryProvider).importJson(controller.text);
+        if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('缓存导入完成：处理 $count 条；术语表仍拥有最高优先级。')));
+      } catch (e) {
+        if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('缓存导入失败：$e')));
+      }
+    }
+    controller.dispose();
+  }
+
   Future<void> _delete(GlossaryTerm term) async {
     final ok = await showDialog<bool>(
       context: context,
@@ -186,6 +238,8 @@ class _GlossaryPageState extends ConsumerState<GlossaryPage> {
               case 'export_txt': _exportText();
               case 'import_json': _import(false);
               case 'import_csv': _import(true);
+              case 'export_cache': _exportCache();
+              case 'import_cache': _importCache();
             }
           },
           itemBuilder: (context) => const [
@@ -195,6 +249,9 @@ class _GlossaryPageState extends ConsumerState<GlossaryPage> {
             PopupMenuDivider(),
             PopupMenuItem(value: 'import_json', child: Text('粘贴导入 JSON')),
             PopupMenuItem(value: 'import_csv', child: Text('粘贴导入 CSV')),
+            PopupMenuDivider(),
+            PopupMenuItem(value: 'export_cache', child: Text('复制翻译缓存 JSON')),
+            PopupMenuItem(value: 'import_cache', child: Text('粘贴导入翻译缓存')),
           ],
         ),
       ]),

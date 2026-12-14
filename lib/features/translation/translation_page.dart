@@ -6,6 +6,7 @@ import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/storage/storage_providers.dart';
 import '../../core/storage/glossary_repository.dart';
+import '../../core/storage/translation_memory_repository.dart';
 import '../../core/storage/translation_export_service.dart';
 import '../../core/background/foreground_translation_service.dart';
 import '../../core/models/entry.dart';
@@ -296,10 +297,10 @@ class _TranslationPageState extends ConsumerState<TranslationPage> {
         session.entries.map((entry) => entry.source),
         sourceLanguage.trim().isEmpty ? 'auto' : sourceLanguage.trim(),
       );
-      final service = TranslationService(LlmClient(
-        settings.toLlmConfig(),
-        fallbackClients: alternateClients,
-      ));
+      final service = TranslationService(
+        LlmClient(settings.toLlmConfig(), fallbackClients: alternateClients),
+        cache: ref.read(translationMemoryRepositoryProvider),
+      );
       final result = await service.translate(
         entries: session.entries,
         sourceLanguage: sourceLanguage.trim().isEmpty ? 'auto' : sourceLanguage.trim(),
