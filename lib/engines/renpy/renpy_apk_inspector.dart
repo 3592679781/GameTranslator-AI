@@ -76,7 +76,7 @@ class RenpyApkInspector {
             : latin1.decode(nameBytes);
         offset += recordLength;
 
-        final normalized = path.replaceAll('\\\\', '/');
+        final normalized = path.replaceAll('\\', '/');
         if (normalized.startsWith('/') || normalized.split('/').contains('..')) continue;
         final lower = normalized.toLowerCase();
         final root = lower.startsWith('assets/x-game/')
