@@ -23,6 +23,7 @@ class _ProjectsPageState extends ConsumerState<ProjectsPage> {
   ProjectImportProgress? importProgress;
   String? renpyApkReport;
   Directory? renpyApkWorkspace;
+  RenpyApkImportResult? renpyApkImport;
 
   @override
   void initState() {
@@ -118,6 +119,7 @@ class _ProjectsPageState extends ConsumerState<ProjectsPage> {
       );
       setState(() {
         renpyApkWorkspace = result?.directory;
+        renpyApkImport = result;
         if (apkProject != null) {
           project = apkProject;
           entries = [];
@@ -142,6 +144,41 @@ class _ProjectsPageState extends ConsumerState<ProjectsPage> {
       }
     } catch (error) {
       if (mounted) setState(() => renpyApkReport = 'APK 提取失败：$error');
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  Future<void> _rebuildRenpyApk() async {
+    final imported = renpyApkImport;
+    if (busy || imported == null) return;
+    setState(() {
+      busy = true;
+      renpyApkReport = '正在重建未签名 APK…';
+    });
+    try {
+      final result = await ref.read(safGameProjectServiceProvider).rebuildRenpyApk(
+        imported: imported,
+        onProgress: (completed, total, path) {
+          if (mounted) {
+            setState(() => renpyApkReport = '正在写入翻译 $completed / $total：$path');
+          }
+        },
+      );
+      if (!mounted) return;
+      setState(() {
+        renpyApkReport = [
+          'APK ZIP 重建完成，但尚不可安装。',
+          '新增/替换翻译脚本：${result.translationsAdded} 个',
+          '移除旧签名条目：${result.signaturesRemoved} 个',
+          '原 APK：${(result.originalBytes / (1024 * 1024)).toStringAsFixed(1)} MB',
+          '重建文件：${(result.rebuiltBytes / (1024 * 1024)).toStringAsFixed(1)} MB',
+          '输出：${result.outputApk.path}',
+          result.note,
+        ].join('\\n');
+      });
+    } catch (error) {
+      if (mounted) setState(() => renpyApkReport = 'APK 重建失败：$error');
     } finally {
       if (mounted) setState(() => busy = false);
     }
@@ -359,6 +396,12 @@ class _ProjectsPageState extends ConsumerState<ProjectsPage> {
             onPressed: busy || renpyApkWorkspace == null ? null : _extract,
             icon: const Icon(Icons.text_snippet_outlined),
             label: const Text('提取 Ren’Py 翻译文本'),
+          )),
+          const SizedBox(height: 8),
+          SizedBox(width: double.infinity, child: FilledButton.tonalIcon(
+            onPressed: busy || renpyApkImport == null ? null : _rebuildRenpyApk,
+            icon: const Icon(Icons.build_outlined),
+            label: const Text('重建翻译 APK（暂未签名）'),
           )),
           if (renpyApkReport != null) Padding(
             padding: const EdgeInsets.only(top: 12),
