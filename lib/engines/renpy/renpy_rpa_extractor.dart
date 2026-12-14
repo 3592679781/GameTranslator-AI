@@ -38,7 +38,9 @@ class RenpyRpaExtractor {
       await f.setPosition(indexOffset);
       final compressed = await f.read(size - indexOffset);
       final bounded = _RpaSink(maxIndex);
-      final z = ZLibDecoder().startChunkedConversion(bounded)..add(compressed)..close();
+      final decoder = ZLibDecoder().startChunkedConversion(bounded);
+      decoder.add(compressed);
+      decoder.close();
       final index = _PickleReader(bounded.bytes()).read();
       if (index is! Map || index.length > maxEntries) {
         throw const FormatException('RPA 索引结构无效或条目过多。');
