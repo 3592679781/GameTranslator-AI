@@ -110,19 +110,6 @@ jobs:
           if 'https://chaquo.com/maven' not in text:
               text = text.replace('repositories {', 'repositories {\n        maven { url = uri("https://chaquo.com/maven") }', 1)
           settings.write_text(text)
-          # Flutter's generated project may not declare dependencyResolutionManagement.
-          # Add JitPack to the root project dependency repositories instead.
-          root_candidates = [
-              Path('build_app/android/build.gradle.kts'),
-              Path('build_app/android/build.gradle'),
-          ]
-          root_gradle = next((candidate for candidate in root_candidates if candidate.exists()), None)
-          if root_gradle is None:
-              raise SystemExit('Cannot locate generated Android root Gradle file')
-          root_text = root_gradle.read_text()
-          if 'https://jitpack.io' not in root_text:
-              root_text += '\nallprojects { repositories { maven { url = uri("https://jitpack.io") } } }\n'
-              root_gradle.write_text(root_text)
           app = Path('build_app/android/app/build.gradle.kts')
           text = app.read_text()
           if 'id("com.chaquo.python")' not in text:
@@ -131,8 +118,8 @@ jobs:
               text = text.replace('minSdk = 24', 'minSdk = 24\n        ndk { abiFilters += listOf("arm64-v8a", "x86_64") }', 1)
           if 'chaquopy {' not in text:
               text = text.replace('dependencies {', 'chaquopy { defaultConfig { version = "3.10" } }\n\ndependencies {', 1)
-          if 'apksig-android' not in text:
-              text += '\n\ndependencies {\n    implementation("com.github.MuntashirAkon:apksig-android:4.4.0")\n    implementation("androidx.core:core:1.16.0")\n}\n'
+          if 'com.android.tools.build:apksig' not in text:
+              text += '\n\ndependencies {\n    implementation("com.android.tools.build:apksig:9.5.3")\n    implementation("androidx.core:core:1.16.0")\n}\n'
           app.write_text(text)
           PYCODE
       - name: Add Ren'Py Python bridge to Android host
