@@ -1,0 +1,170 @@
+import 'dart:io';
+
+import 'package:archive/archive.dart';
+import 'package:archive/archive_io.dart';
+import 'package:path/path.dart' as p;
+
+/// Rebuilds a Ren'Py APK ZIP with generated translation scripts.
+///
+/// This deliberately produces an *unsigned* APK. Android will not install it
+/// until a separate signing step has completed and the resulting signature has
+/// been verified. The input APK is never modified.
+class RenpyApkRebuilder {
+  static const int maxApkBytes = 2 * 1024 * 1024 * 1024;
+  static const int maxTranslationFiles = 20000;
+  static const int maxTranslationBytes = 256 * 1024 * 1024;
+
+  Future<RenpyApkRebuildResult> rebuild({
+    required File sourceApk,
+    required Directory workspace,
+    required String assetRoot,
+    required File outputApk,
+    void Function(int completed, int total, String path)? onProgress,
+  }) async {
+    if (!await sourceApk.exists()) {
+      throw FileSystemException('原始 APK 不存在', sourceApk.path);
+    }
+    final sourceLength = await sourceApk.length();
+    if (sourceLength < 22 || sourceLength > maxApkBytes) {
+      throw FormatException('APK 文件大小无效或超过 2 GB 安全上限。');
+    }
+    if (assetRoot != 'assets/game/' && assetRoot != 'assets/x-game/') {
+      throw FormatException('不支持的 Ren’Py 资源根目录：$assetRoot');
+    }
+    if (!await workspace.exists()) {
+      throw FileSystemException('Ren’Py 工作目录不存在', workspace.path);
+    }
+
+    final gameRoot = Directory(p.join(workspace.path, 'game')).existsSync()
+        ? Directory(p.join(workspace.path, 'game'))
+        : workspace;
+    final translations = Directory(p.join(gameRoot.path, 'tl', 'chinese'));
+    if (!await translations.exists()) {
+      throw StateError('没有找到 tl/chinese 翻译目录。请先提取并完成翻译。');
+    }
+
+    final translationFiles = <File>[];
+    var translationBytes = 0;
+    await for (final entity in translations.list(recursive: true, followLinks: false)) {
+      if (entity is! File || !entity.path.toLowerCase().endsWith('.rpy')) continue;
+      final relative = p.relative(entity.path, from: gameRoot.path).replaceAll('\\\\', '/');
+      if (relative.startsWith('../') || p.isAbsolute(relative)) {
+        throw FormatException('翻译文件路径越界：$relative');
+      }
+      final length = await entity.length();
+      translationBytes += length;
+      if (translationFiles.length >= maxTranslationFiles ||
+          translationBytes > maxTranslationBytes) {
+        throw const FormatException('翻译文件数量或总大小超过安全上限。');
+      }
+      translationFiles.add(entity);
+    }
+    if (translationFiles.isEmpty) {
+      throw StateError('tl/chinese 中没有可写入 APK 的 .rpy 翻译文件。');
+    }
+
+    await outputApk.parent.create(recursive: true);
+    if (await outputApk.exists()) await outputApk.delete();
+
+    final input = InputFileStream(sourceApk.path);
+    final output = OutputFileStream(outputApk.path);
+    Archive? archive;
+    var added = 0;
+    var removedSignatures = 0;
+    try {
+      archive = ZipDecoder().decodeStream(input);
+      final originalFiles = archive.files.toList(growable: false);
+      for (final entry in originalFiles) {
+        if ((entry.rawContent is ZipFile) &&
+            ((entry.rawContent as ZipFile).flags & 0x1) != 0) {
+          throw FormatException('APK 包含加密 ZIP 条目，无法安全重建：${entry.name}');
+        }
+        if (_isSignatureEntry(entry.name)) {
+          archive.removeFile(entry);
+          removedSignatures++;
+        }
+      }
+
+      for (var i = 0; i < translationFiles.length; i++) {
+        final file = translationFiles[i];
+        final relative = p.relative(file.path, from: gameRoot.path).replaceAll('\\\\', '/');
+        final archivePath = '$assetRoot$relative';
+        _validateArchivePath(archivePath);
+        final inputStream = InputFileStream(file.path);
+        archive.add(ArchiveFile.stream(archivePath, inputStream));
+        added++;
+        onProgress?.call(i + 1, translationFiles.length, relative);
+      }
+
+      final encoder = ZipEncoder();
+      encoder.encodeStream(archive, output, autoClose: false);
+      await output.close();
+      final outputLength = await outputApk.length();
+      if (outputLength < 22) throw const FormatException('重建后的 APK ZIP 文件不完整。');
+      return RenpyApkRebuildResult(
+        outputApk: outputApk,
+        originalBytes: sourceLength,
+        rebuiltBytes: outputLength,
+        translationsAdded: added,
+        signaturesRemoved: removedSignatures,
+        installable: false,
+        note: '已生成未签名 APK。还需执行 ZIP 对齐、APK 签名和签名验证，当前文件不能直接安装。',
+      );
+    } catch (_) {
+      try {
+        await output.close();
+      } catch (_) {}
+      if (await outputApk.exists()) await outputApk.delete();
+      rethrow;
+    } finally {
+      if (archive != null) await archive.clear();
+      await input.close();
+    }
+  }
+
+  bool _isSignatureEntry(String name) {
+    final normalized = name.replaceAll('\\\\', '/');
+    if (!normalized.toUpperCase().startsWith('META-INF/')) return false;
+    final leaf = normalized.substring('META-INF/'.length);
+    if (leaf.contains('/')) return false;
+    final upper = leaf.toUpperCase();
+    return upper == 'MANIFEST.MF' ||
+        upper.startsWith('SIG-') ||
+        upper.endsWith('.SF') ||
+        upper.endsWith('.RSA') ||
+        upper.endsWith('.DSA') ||
+        upper.endsWith('.EC');
+  }
+
+  void _validateArchivePath(String path) {
+    final normalized = path.replaceAll('\\\\', '/');
+    if (normalized.isEmpty ||
+        normalized.startsWith('/') ||
+        normalized.split('/').contains('..') ||
+        normalized.contains('\\\\')) {
+      throw FormatException('拒绝写入不安全的 APK 路径：$path');
+    }
+  }
+}
+
+class RenpyApkRebuildResult {
+  const RenpyApkRebuildResult({
+    required this.outputApk,
+    required this.originalBytes,
+    required this.rebuiltBytes,
+    required this.translationsAdded,
+    required this.signaturesRemoved,
+    required this.installable,
+    required this.note,
+  });
+
+  final File outputApk;
+  final int originalBytes;
+  final int rebuiltBytes;
+  final int translationsAdded;
+  final int signaturesRemoved;
+
+  /// Always false until ZIP alignment, signing and verification are completed.
+  final bool installable;
+  final String note;
+}
