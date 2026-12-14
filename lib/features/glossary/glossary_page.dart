@@ -203,7 +203,7 @@ class _GlossaryPageState extends ConsumerState<GlossaryPage> {
         )),
       ...terms.map((term) => Card(child: ListTile(
         title: Text(term.source, style: const TextStyle(fontWeight: FontWeight.w700)),
-        leading: Chip(label: Text(term.category, style: const TextStyle(fontSize: 10))),
+        leading: Chip(label: Text('${term.lang} · ${term.category}${term.protect ? ' · 保护' : ''}', style: const TextStyle(fontSize: 10))),
         subtitle: Text(term.target + (term.note?.isNotEmpty == true ? '\n' + term.note! : '')),
         isThreeLine: term.note?.isNotEmpty == true,
         trailing: Wrap(spacing: 0, children: [
