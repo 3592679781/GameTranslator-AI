@@ -106,8 +106,20 @@ class _ProjectsPageState extends ConsumerState<ProjectsPage> {
         },
       );
       if (!mounted) return;
+      final apkProject = result == null ? null : GameProjectWorkspace(
+        name: 'Ren’Py APK 项目',
+        rootUri: 'renpy-apk://' + result.directory.path,
+        localPath: result.directory.path,
+        engineId: 'renpy',
+        engineName: 'Ren’Py（APK）',
+        fileCount: result.extraction.files.length,
+      );
       setState(() {
         renpyApkWorkspace = result?.directory;
+        if (apkProject != null) {
+          project = apkProject;
+          entries = [];
+        }
         renpyApkReport = result == null
             ? '已取消 APK 选择。'
             : [
@@ -120,6 +132,10 @@ class _ProjectsPageState extends ConsumerState<ProjectsPage> {
                 '下一步：点击下方按钮解包 RPA 归档。',
               ].join('\n');
       });
+      if (apkProject != null) {
+        ref.read(projectSessionProvider.notifier).setProject(apkProject);
+        ref.read(projectSessionProvider.notifier).setEntries([]);
+      }
     } catch (error) {
       if (mounted) setState(() => renpyApkReport = 'APK 提取失败：$error');
     } finally {
@@ -290,6 +306,12 @@ class _ProjectsPageState extends ConsumerState<ProjectsPage> {
             onPressed: busy || renpyApkWorkspace == null ? null : _extractRenpyRpa,
             icon: const Icon(Icons.folder_zip_outlined),
             label: const Text('解包已提取的 RPA 文件'),
+          )),
+          const SizedBox(height: 8),
+          SizedBox(width: double.infinity, child: OutlinedButton.icon(
+            onPressed: busy || renpyApkWorkspace == null ? null : _extract,
+            icon: const Icon(Icons.text_snippet_outlined),
+            label: const Text('提取 Ren’Py 翻译文本'),
           )),
           if (renpyApkReport != null) Padding(
             padding: const EdgeInsets.only(top: 12),
