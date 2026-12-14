@@ -34,7 +34,7 @@ void main() {
 
     for (final protocol in [4, 5]) {
       test('extracts protocol $protocol framed pickle indexes', () async {
-        const script = 'translate english strings:\\n    old "Hello"\\n    new "你好"\\n';
+        const script = 'translate english strings:\n    old "Hello"\n    new "你好"\n';
         final payload = utf8.encode(script);
         const headerLength = 24;
         final indexOffset = headerLength + payload.length;
@@ -55,6 +55,29 @@ void main() {
         expect(await File('${output.path}/game/tl/english.rpy').readAsString(), script);
       });
     }
+
+    test('extracts an RPA 3.0 script with XOR-obfuscated offsets', () async {
+      const script = 'translate english strings:\\n    old "Hello"\\n    new "你好"\\n';
+      const headerLength = 33;
+      const key = 0x12345678;
+      final payload = utf8.encode(script);
+      final indexOffset = headerLength + payload.length;
+      final pickle = _rpa3Pickle(
+        'game/tl/english.rpy', headerLength ^ key, payload.length ^ key,
+      );
+      final index = ZLibEncoder().convert(pickle);
+      final header = ascii.encode(
+        'RPA-3.0 ${indexOffset.toRadixString(16).padLeft(16, '0')} ${key.toRadixString(16).padLeft(8, '0')}',
+      );
+      final archive = File('${temp.path}/scripts_v3.rpa');
+      await archive.writeAsBytes([...header, ...payload, ...index]);
+      final output = Directory('${temp.path}/out_v3');
+
+      final result = await RenpyRpaExtractor().extractScripts(archive, output);
+      expect(result.version, '3.0');
+      expect(result.rpyCount, 1);
+      expect(await File('${output.path}/game/tl/english.rpy').readAsString(), script);
+    });
 
     test('rejects unsupported pickle opcodes without writing files', () async {
       const headerLength = 24;
@@ -121,4 +144,23 @@ List<int> _rpaProtocol4Pickle(String path, int dataOffset, int dataLength, int p
   ];
   final frameLength = ByteData(8)..setUint64(0, body.length, Endian.little);
   return [0x80, protocol, 0x95, ...frameLength.buffer.asUint8List(), ...body];
+}
+
+List<int> _rpa3Pickle(String path, int encodedOffset, int encodedLength) {
+  final name = utf8.encode(path);
+  return [
+    0x80, 0x02, // PROTO 2
+    0x7d, // EMPTY_DICT
+    0x28, // MARK
+    0x55, name.length, ...name, // SHORT_BINSTRING
+    0x5d, // EMPTY_LIST
+    0x28, // MARK
+    0x4a, ..._i32(encodedOffset),
+    0x4a, ..._i32(encodedLength),
+    0x86, // TUPLE2
+    0x61, // APPEND
+    0x65, // APPENDS
+    0x75, // SETITEMS
+    0x2e, // STOP
+  ];
 }
