@@ -49,7 +49,7 @@ class CacheUsage {
       : '${(bytes / (1024 * 1024)).toStringAsFixed(1)} MB';
 }
 
-class TranslationMemoryRepository implements TranslationCache, LockAwareTranslationCache {
+class TranslationMemoryRepository implements TranslationCache, LockAwareTranslationCache, GlossaryAwareTranslationCache {
   TranslationMemoryRepository(this.database);
   final AppDatabase database;
   String _projectId = 'global';
@@ -89,7 +89,9 @@ class TranslationMemoryRepository implements TranslationCache, LockAwareTranslat
 
   String _hash(String source, String sourceLanguage, String targetLanguage, [String? projectId]) {
     final normalized = TranslationTextNormalizer.normalize(source);
-    return sha256.convert(utf8.encode('${projectId ?? _projectId}|$sourceLanguage|$targetLanguage|$normalized')).toString();
+    final scope = projectId ?? _projectId;
+    final key = scope == 'global' ? '$sourceLanguage|$targetLanguage|$normalized' : '$scope|$sourceLanguage|$targetLanguage|$normalized';
+    return sha256.convert(utf8.encode(key)).toString();
   }
 
   @override
