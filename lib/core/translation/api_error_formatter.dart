@@ -10,7 +10,7 @@ class ApiErrorFormatter {
     final nested = root['error'];
     final detail = nested is Map ? nested : root;
     final message = detail['message']?.toString() ?? detail['detail']?.toString() ?? (body is String ? body : '');
-    final matches = RegExp(r'models/[A-Za-z0-9_-]+(?:\\.[A-Za-z0-9_-]+)*')
+    final matches = RegExp(r'models/[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)*')
         .allMatches(message)
         .map((match) => match.group(0)!)
         .toList();
@@ -39,7 +39,7 @@ class ApiErrorFormatter {
       '服务商原始提示：$message',
     ];
     if (unavailable) {
-      final suggestion = RegExp(r'models/[A-Za-z0-9_-]+(?:\\.[A-Za-z0-9_-]+)*').firstMatch(message)?.group(0);
+      final suggestion = RegExp(r'models/[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)*').firstMatch(message)?.group(0);
       lines.add('原因：模型可能已下线、未向当前账号开放，或模型 ID/接口路径不正确。');
       if (suggestion != null) lines.add('服务商建议替代模型 ID：$suggestion');
       lines.add('处理：将模型 ID 更新为服务商建议值后重新测试；若仍失败，检查该模型是否对当前 API Key、地区和 API 类型开放。');
