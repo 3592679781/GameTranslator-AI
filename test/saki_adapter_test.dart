@@ -58,13 +58,13 @@ void main() {
       await adapter.apply(root.path, [
         entries[0].copyWith(target: '第一段较长的翻译文本'),
         entries[1].copyWith(target: '第二段'),
-      ], createBackup: true, targetLanguage: '简体中文');
+      ], createBackup: true, targetLanguage: '日语');
 
       final updated = await adapter.extract(root.path);
       expect(updated.map((entry) => entry.source), ['First line', 'Second line']);
       final output = await file.readAsString();
-      expect(output, contains('/zhs 第一段较长的翻译文本/'));
-      expect(output, contains('/zhs 第二段/'));
+      expect(output, contains('/jp 第一段较长的翻译文本/'));
+      expect(output, contains('/jp 第二段/'));
     });
 
     test('adds a missing target language without replacing the default text', () async {
