@@ -61,11 +61,11 @@ void main() {
       await file.writeAsString(
         '[node name="StartButton" type="Button"]\r\n'
         'text = "Start Game" # visible button caption\r\n'
-        'tooltip_text = "Open the\\nmenu"\\r\\n'
+        'tooltip_text = "Open the\\nmenu"\r\n'
         'script = ExtResource("1_script")\r\n',
       );
       final resource = File('${scenes.path}/menu_theme.tres');
-      await resource.writeAsString('title = "Pause Menu"\\n');
+      await resource.writeAsString('title = "Pause Menu"\n');
       final adapter = GodotAdapter();
       final entries = await adapter.extract(root.path);
       expect(entries.map((entry) => entry.source), ['Start Game', 'Open the\nmenu', 'Pause Menu']);
