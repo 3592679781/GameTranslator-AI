@@ -6,6 +6,7 @@ import '../../core/storage/settings_repository.dart';
 import '../../core/storage/storage_providers.dart';
 import '../../core/translation/llm_client.dart';
 import '../../core/translation/api_error_formatter.dart';
+import 'storage_manager_page.dart';
 
 class SettingsPage extends ConsumerStatefulWidget {
   const SettingsPage({super.key});
@@ -584,7 +585,15 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
   @override Widget build(BuildContext context) => ListView(padding: const EdgeInsets.all(20), children: [
     Text('设置', style: Theme.of(context).textTheme.headlineMedium?.copyWith(fontWeight: FontWeight.w800)),
     const SizedBox(height: 6), const Text('配置 OpenAI 兼容接口与本地翻译偏好。'),
-    const SizedBox(height: 22),
+    const SizedBox(height: 14),
+    Card(child: ListTile(
+      leading: const Icon(Icons.storage_outlined),
+      title: const Text('存储空间管理'),
+      subtitle: const Text('查看 APK 副本、提取资源和临时文件占用，并安全清理'),
+      trailing: const Icon(Icons.chevron_right),
+      onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const StorageManagerPage())),
+    )),
+    const SizedBox(height: 12),
     Text('模型接口', style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
     const SizedBox(height: 12),
     Card(child: Padding(padding: const EdgeInsets.all(14), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
