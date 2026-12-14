@@ -43,6 +43,13 @@ Push to `main` or run **Actions → Android APK → Run workflow**. The workflow
 The app uses source checks, temporary files and backups for supported write-back paths. Android may restrict SAF access to `Android/data` and `Android/obb`.
 
 
+
+### 免费翻译接口
+
+快速配置覆盖 Google Gemini API、OpenRouter、Groq、SambaNova Cloud，以及 Google Cloud Translation 和 Microsoft Translator 的免费额度方案。Groq 与 SambaNova 使用 OpenAI 兼容接口，可直接拉取模型列表；OpenRouter 的 `:free` 模型会标记为免费路由。模型列表中的免费提示只用于筛选参考，不代表账号必然有剩余额度，也不承诺永久免费。
+
+SambaNova Free Tier 官方标注为每分钟 20 次、每日 20 次、每日 200,000 tokens，且模型为预览用途；Groq 的实际免费限制以账号 Limits 页面为准。DeepSeek API 属于按量计费，不会标成免费。Cloudflare Workers AI 等非标准 OpenAI 接口暂不放入一键预设，待独立请求适配器完成后再加入。
+
 ### 多套翻译接口配置
 
 设置页支持保存多套命名配置（例如“Gemini 免费”“自建中转”），可随时切换、更新或删除。每套配置独立保存服务商、Base URL、模型 ID、区域和 API Key；密钥与配置数据一并存放在 Android Keystore 保护的安全存储中。首次升级会把旧版单套接口设置自动迁移为“默认配置”，不会要求重新输入原有 API Key。
