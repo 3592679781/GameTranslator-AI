@@ -41,7 +41,7 @@ class AppSettings {
     apiKeys: (json['apiKeys'] as List<dynamic>? ?? const []).whereType<String>().toList(),
     apiKeyNotes: (json['apiKeyNotes'] as List<dynamic>? ?? const []).whereType<String>().toList(),
     apiKeyEnabled: (json['apiKeyEnabled'] as List<dynamic>? ?? const []).map((v) => v == true).toList(),
-    apiKeyConcurrencyLimits: (json['apiKeyConcurrencyLimits'] as List<dynamic>? ?? const []).map((v) => ((v as num?)?.toInt() ?? 1).clamp(1, 10)).toList(),
+    apiKeyConcurrencyLimits: (json['apiKeyConcurrencyLimits'] as List<dynamic>? ?? const []).map((v) => ((v as num?)?.toInt() ?? 1).clamp(1, 10).toInt()).toList(),
     activeApiKeyIndex: ((json['activeApiKeyIndex'] as num?)?.toInt() ?? 0).clamp(0, (((json['apiKeys'] as List<dynamic>?)?.length ?? 1) - 1).clamp(0, 1000)).toInt(),
     provider: json['provider'] as String? ?? 'ai',
     region: json['region'] as String? ?? '',
