@@ -409,14 +409,16 @@ class _AsyncSemaphore {
     final waiter = Completer<void>();
     _waiters.add(waiter);
     await waiter.future;
-    _active++;
   }
 
   void release() {
-    if (_active > 0) _active--;
     if (_waiters.isNotEmpty) {
       final next = _waiters.removeAt(0);
-      if (!next.isCompleted) next.complete();
+      if (!next.isCompleted) {
+        next.complete();
+        return;
+      }
     }
+    if (_active > 0) _active--;
   }
 }
