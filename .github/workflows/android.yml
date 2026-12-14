@@ -85,7 +85,7 @@ jobs:
           app = Path('build_app/android/app/build.gradle.kts')
           text = app.read_text()
           if 'id("com.chaquo.python")' not in text:
-              text = text.replace('plugins {', 'plugins {\n    id("com.chaquo.python")', 1)
+              text = text.replace('id("com.android.application")', 'id("com.android.application")\n    id("com.chaquo.python")', 1)
           if 'abiFilters' not in text:
               text = text.replace('minSdk = 24', 'minSdk = 24\n        ndk { abiFilters += listOf("arm64-v8a", "x86_64") }', 1)
           if 'chaquopy {' not in text:
