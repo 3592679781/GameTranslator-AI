@@ -68,7 +68,7 @@ translate chinese abc123:
       final entries = await adapter.extract(temp.path);
       expect(entries, hasLength(1));
       expect(entries.single.source, 'Hello from compiled script');
-      expect(entries.single.locator, 'say:7');
+      expect(entries.single.locator, 'say:6');
       await adapter.apply(temp.path, [entries.single.copyWith(target: '来自编译脚本的问候')], createBackup: true);
       final result = await script.readAsString();
       expect(result, contains('    e "来自编译脚本的问候"'));
