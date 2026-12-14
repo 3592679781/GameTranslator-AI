@@ -302,27 +302,27 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     final items = _parseKeys();
     if (index >= items.length) return;
     items[index] = value.trim();
-    keys.text = items.join('\\n');
+    keys.text = items.join('\n');
     setState(() {});
   }
 
   void _setNoteAt(int index, String value) {
-    final items = keyNotes.text.split('\\n');
+    final items = keyNotes.text.split('\n');
     while (items.length <= index) { items.add(''); }
     items[index] = value;
-    keyNotes.text = items.join('\\n');
+    keyNotes.text = items.join('\n');
   }
 
   void _reorderKeys(int oldIndex, int newIndex) {
     final items = _parseKeys();
-    final notes = keyNotes.text.split('\\n');
+    final notes = keyNotes.text.split('\n');
     while (notes.length < items.length) { notes.add(''); }
     final enabled = List.generate(items.length, (i) => i < keyEnabled.length ? keyEnabled[i] : true);
     if (newIndex > oldIndex) newIndex--;
     final key = items.removeAt(oldIndex); items.insert(newIndex, key);
     final note = notes.removeAt(oldIndex); notes.insert(newIndex, note);
     final flag = enabled.removeAt(oldIndex); enabled.insert(newIndex, flag);
-    keys.text = items.join('\\n'); keyNotes.text = notes.join('\\n');
+    keys.text = items.join('\n'); keyNotes.text = notes.join('\n');
     setState(() { keyEnabled = enabled; activeApiKeyIndex = newIndex; });
   }
 
@@ -342,21 +342,21 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     if (incoming.isEmpty) return;
     final existing = _parseKeys();
     final merged = [...existing, ...incoming.where((key) => !existing.contains(key))];
-    keys.text = merged.join('\\n');
+    keys.text = merged.join('\n');
     while (keyEnabled.length < merged.length) { keyEnabled.add(true); }
     setState(() { status = '已导入 ${merged.length - existing.length} 个新 Key'; statusOk = true; });
   }
 
   Widget _buildApiKeyCards() {
     final items = _parseKeys();
-    final notes = keyNotes.text.split('\\n');
+    final notes = keyNotes.text.split('\n');
     while (keyEnabled.length < items.length) { keyEnabled.add(true); }
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       Row(children: [
         Expanded(child: Text('API Key（${items.length}）', style: const TextStyle(fontWeight: FontWeight.w700))),
         TextButton.icon(onPressed: loading || saving ? null : _pasteKeys, icon: const Icon(Icons.content_paste), label: const Text('批量粘贴')),
         IconButton(tooltip: '添加 Key', onPressed: loading || saving ? null : () {
-          items.add(''); keys.text = items.join('\\n'); keyNotes.text = [...notes, ''].join('\\n');
+          items.add(''); keys.text = items.join('\n'); keyNotes.text = [...notes, ''].join('\n');
           setState(() { keyEnabled = [...keyEnabled, true]; });
         }, icon: const Icon(Icons.add_circle_outline)),
       ]),
@@ -374,22 +374,22 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
             child: Padding(padding: const EdgeInsets.all(12), child: Column(children: [
               Row(children: [
                 ReorderableDragStartListener(index: index, child: const Padding(padding: EdgeInsets.only(right: 8), child: Icon(Icons.drag_handle))),
-                Expanded(child: TextField(key: ValueKey('note-$index-$note'), controller: TextEditingController(text: note)..selection = TextSelection.collapsed(offset: note.length),
+                Expanded(child: TextFormField(key: ValueKey('note-$index-$note'), initialValue: note,
                   enabled: !loading && !saving, onChanged: (v) => _setNoteAt(index, v),
                   decoration: InputDecoration(isDense: true, border: InputBorder.none, hintText: '备注（例如：谷歌 / 主账号）'))),
                 if (index == activeApiKeyIndex) const Chip(label: Text('起始')),
                 IconButton(tooltip: visible ? '隐藏 Key' : '显示 Key', onPressed: () => setState(() { if (visible) { revealedKeys.remove(index); } else { revealedKeys.add(index); } }),
                   icon: Icon(visible ? Icons.visibility_off : Icons.visibility)),
                 IconButton(tooltip: '删除 Key', onPressed: loading || saving ? null : () {
-                  items.removeAt(index); final ns = keyNotes.text.split('\\n'); if (index < ns.length) ns.removeAt(index);
-                  keys.text = items.join('\\n'); keyNotes.text = ns.join('\\n');
+                  items.removeAt(index); final ns = keyNotes.text.split('\n'); if (index < ns.length) ns.removeAt(index);
+                  keys.text = items.join('\n'); keyNotes.text = ns.join('\n');
                   final flags = [...keyEnabled]; if (index < flags.length) flags.removeAt(index);
                   setState(() { keyEnabled = flags; revealedKeys.clear(); activeApiKeyIndex = items.isEmpty ? 0 : activeApiKeyIndex.clamp(0, items.length-1); });
                 }, icon: const Icon(Icons.delete_outline)),
               ]),
-              TextField(key: ValueKey('key-$index-$raw'), controller: TextEditingController(text: visible ? raw : masked)..selection = TextSelection.collapsed(offset: (visible ? raw : masked).length),
+              TextFormField(key: ValueKey('key-$index-$raw'), initialValue: visible ? raw : masked,
                 enabled: !loading && !saving, onChanged: visible ? (v) => _setKeyAt(index, v) : null,
-                obscureText: !visible, decoration: InputDecoration(isDense: true, hintText: '粘贴 API Key', border: InputBorder.none)),
+                obscureText: false, decoration: InputDecoration(isDense: true, hintText: '粘贴 API Key', border: InputBorder.none)),
               Row(children: [
                 Expanded(child: RadioListTile<int>(dense: true, contentPadding: EdgeInsets.zero, title: const Text('设为起始', style: TextStyle(fontSize: 12)),
                   value: index, groupValue: activeApiKeyIndex, onChanged: loading || saving ? null : (v) => setState(() => activeApiKeyIndex = v ?? 0))),
