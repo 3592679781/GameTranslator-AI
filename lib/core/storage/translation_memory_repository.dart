@@ -243,6 +243,12 @@ class TranslationMemoryRepository implements TranslationCache {
     await _enforcePolicy(await loadPolicy());
   }
 
+  Future<int> markAllStale() async {
+    final row = await database.customSelect('SELECT COUNT(*) AS total FROM cache WHERE project_id = ?', variables: [Variable.withString(_projectId)]).getSingle();
+    await database.customStatement('UPDATE cache SET glossary_stale = 1 WHERE project_id = ?', [_projectId]);
+    return row.read<int>('total');
+  }
+
   Future<void> markGlossaryStale(TranslationCacheEntry entry) async {
     await database.customStatement('UPDATE cache SET glossary_stale = 1 WHERE source_hash = ? AND project_id = ?',
       [_hash(entry.source, entry.sourceLanguage, entry.targetLanguage, entry.projectId), entry.projectId]);
@@ -365,17 +371,17 @@ class TranslationMemoryRepository implements TranslationCache {
         final statement = overwrite
             ? '''
               INSERT INTO cache(source_hash, source_text, source_language, target_language, target, model, updated_at, project_id, is_locked, last_used_at, glossary_stale)
-              VALUES(?, ?, ?, ?, ?, ?, ?, ?, 0, ?, 0)
+              VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)
               ON CONFLICT(source_hash) DO UPDATE SET source_text=excluded.source_text,
               target=excluded.target, model=excluded.model, updated_at=excluded.updated_at,
-              last_used_at=excluded.last_used_at WHERE cache.is_locked = 0
+              last_used_at=excluded.last_used_at, is_locked=excluded.is_locked, glossary_stale=0 WHERE cache.is_locked = 0
             '''
             : '''
               INSERT OR IGNORE INTO cache(source_hash, source_text, source_language, target_language, target, model, updated_at, project_id, is_locked, last_used_at, glossary_stale)
-              VALUES(?, ?, ?, ?, ?, ?, ?, ?, 0, ?, 0)
+              VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)
             ''';
         await database.customStatement(statement, [
-          hash, source, sl, tl, item['target'], item['model'], item['updatedAt'], _projectId, item['updatedAt'],
+          hash, source, sl, tl, item['target'], item['model'], item['updatedAt'], _projectId, item['isLocked'] == true ? 1 : 0, item['updatedAt'],
         ]);
       }
     });
