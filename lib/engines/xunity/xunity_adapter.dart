@@ -89,7 +89,7 @@ class XUnityAdapter implements EngineAdapter {
     for (final directory in await _translationRoots(root)) {
       if (!await directory.exists()) continue;
       await for (final entity in directory.list(recursive: true, followLinks: false)) {
-        if (entity is! File || !entity.path.toLowerCase().endsWith('.txt')) continue;
+        if (entity is! File || (!entity.path.toLowerCase().endsWith('.txt') && !entity.path.toLowerCase().endsWith('.zip'))) continue;
         final name = p.basename(entity.path).toLowerCase();
         if (name == '_substitutions.txt' || name == '_preprocessors.txt') continue;
         final relative = p.normalize(p.relative(entity.path, from: root));
@@ -164,7 +164,9 @@ class XUnityAdapter implements EngineAdapter {
 
     final zipGroups = <String, List<TranslationEntry>>{};
     for (final group in grouped.entries.toList()) {
-      final zipEntries = group.value.where((entry) => entry.locator.startsWith('zip:')).toList();
+      final zipEntries = group.value
+          .where((entry) => entry.locator.startsWith('zip:'))
+          .toList();
       if (zipEntries.isNotEmpty) {
         if (zipEntries.length != group.value.length) {
           throw FormatException('XUnity 普通缓存与 ZIP 定位不能混合写入：' + group.key);
@@ -176,9 +178,10 @@ class XUnityAdapter implements EngineAdapter {
 
     final stagedZips = <({File file, List<int> bytes, List<int> original})>[];
     for (final group in zipGroups.entries) {
-      _validateRelativePath(group.key);
       final file = File(p.join(root, group.key));
-      if (!await file.exists()) throw FormatException('XUnity ZIP 文件不存在：' + group.key);
+      if (!await file.exists()) {
+        throw FormatException('XUnity ZIP 文件不存在：' + group.key);
+      }
       final original = await file.readAsBytes();
       if (original.length > 64 * 1024 * 1024) {
         throw FormatException('XUnity ZIP 文件过大，拒绝在内存中重写：' + group.key);
@@ -186,31 +189,102 @@ class XUnityAdapter implements EngineAdapter {
       final zip = ZipDecoder().decodeBytes(original, verify: true, throwOnError: true);
       final replacements = <String, Map<int, TranslationEntry>>{};
       for (final entry in group.value) {
-        final match = RegExp(r'^zip:(.+)\\|line:(\\d+)
+        final match = RegExp(r'^zip:(.+)\|line:(\d+)$').firstMatch(entry.locator);
+        if (match == null) {
+          throw FormatException('XUnity ZIP 定位无效：' + entry.locator);
+        }
+        final name = p.posix.normalize(match.group(1)!);
+        final line = int.parse(match.group(2)!) - 1;
+        if (name.startsWith('../') || name == '..' ||
+            p.posix.isAbsolute(name) || line < 0) {
+          throw FormatException('XUnity ZIP 定位越界：' + entry.locator);
+        }
+        final byLine = replacements.putIfAbsent(
+          name, () => <int, TranslationEntry>{});
+        if (byLine.containsKey(line)) {
+          throw FormatException('XUnity ZIP 定位重复：' + entry.locator);
+        }
+        byLine[line] = entry;
+      }
+
+      final rewritten = Archive();
+      final foundNames = <String>{};
+      for (final archived in zip) {
+        final byLine = replacements[archived.name];
+        if (byLine == null) {
+          rewritten.add(archived);
+          continue;
+        }
+        foundNames.add(archived.name);
+        if (!archived.isFile) {
+          throw FormatException('XUnity ZIP 条目不是文件：' + archived.name);
+        }
+        final content = utf8.decode(
+          archived.content as List<int>, allowMalformed: true);
+        final lines = _splitLines(content);
+        for (final item in byLine.entries) {
+          if (item.key >= lines.length) {
+            throw FormatException('XUnity ZIP 行号越界：' + archived.name);
+          }
+          final line = _withoutNewline(lines[item.key]);
+          final split = _findSeparator(line);
+          if (split <= 0 ||
+              _decode(line.substring(0, split)) != item.value.source) {
+            throw FormatException('XUnity ZIP 原文已变化，拒绝覆盖：' + item.value.source);
+          }
+          lines[item.key] = line.substring(0, split + 1) +
+              _encode(item.value.target!) + _lineEnding(lines[item.key]);
+        }
+        final replacement = ArchiveFile.bytes(
+          archived.name, utf8.encode(lines.join()))
+          ..mode = archived.mode
+          ..lastModTime = archived.lastModTime
+          ..comment = archived.comment;
+        rewritten.add(replacement);
+      }
+      if (foundNames.length != replacements.length) {
+        throw FormatException('XUnity ZIP 内部条目不存在：' + group.key);
+      }
+      stagedZips.add((
+        file: file,
+        bytes: ZipEncoder().encodeBytes(rewritten),
+        original: original,
+      ));
+    }
+
+    final staged = <({File file, String content, String original})>[];
+    for (final group in grouped.entries) {
       final file = File(p.join(root, group.key));
-      if (!await file.exists()) throw FormatException('XUnity 缓存文件不存在：' + group.key);
+      if (!await file.exists()) {
+        throw FormatException('XUnity 缓存文件不存在：' + group.key);
+      }
       final original = await file.readAsString(encoding: utf8);
       final lines = _splitLines(original);
       final used = <int>{};
       for (final entry in group.value) {
         final match = RegExp(r'^line:(\d+)$').firstMatch(entry.locator);
-        if (match == null) throw FormatException('XUnity 定位信息无效：' + entry.locator);
+        if (match == null) {
+          throw FormatException('XUnity 定位信息无效：' + entry.locator);
+        }
         final index = int.parse(match.group(1)!) - 1;
         if (index < 0 || index >= lines.length || !used.add(index)) {
           throw FormatException('XUnity 行号越界或重复：' + entry.locator);
         }
         final line = _withoutNewline(lines[index]);
         final split = _findSeparator(line);
-        if (split <= 0) throw FormatException('XUnity 行格式已变化：' + entry.locator);
+        if (split <= 0) {
+          throw FormatException('XUnity 行格式已变化：' + entry.locator);
+        }
         if (_decode(line.substring(0, split)) != entry.source) {
           throw FormatException('XUnity 原文已变化，拒绝覆盖：' + entry.source);
         }
-        lines[index] = line.substring(0, split + 1) + _encode(entry.target! ) + _lineEnding(lines[index]);
+        lines[index] = line.substring(0, split + 1) +
+            _encode(entry.target!) + _lineEnding(lines[index]);
       }
       staged.add((file: file, content: lines.join(), original: original));
     }
 
-    // Every file has passed source/locator checks before any replacement begins.
+    // All files are validated and staged before any replacement begins.
     for (final item in stagedZips) {
       final backup = File(item.file.path + '.game-translator.bak');
       if (createBackup && !await backup.exists()) {
@@ -218,7 +292,8 @@ class XUnityAdapter implements EngineAdapter {
       }
       final temp = File(item.file.path + '.game-translator.tmp');
       await temp.writeAsBytes(item.bytes, flush: true);
-      ZipDecoder().decodeBytes(await temp.readAsBytes(), verify: true, throwOnError: true);
+      ZipDecoder().decodeBytes(
+        await temp.readAsBytes(), verify: true, throwOnError: true);
       await temp.rename(item.file.path);
     }
     for (final item in staged) {
@@ -229,7 +304,9 @@ class XUnityAdapter implements EngineAdapter {
       final temp = File(item.file.path + '.game-translator.tmp');
       await temp.writeAsString(item.content, encoding: utf8, flush: true);
       await temp.readAsString(encoding: utf8);
-      if (await File(item.file.path).exists()) await File(item.file.path).delete();
+      if (await File(item.file.path).exists()) {
+        await File(item.file.path).delete();
+      }
       await temp.rename(item.file.path);
     }
   }
