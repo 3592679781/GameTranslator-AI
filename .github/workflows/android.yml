@@ -263,10 +263,50 @@ jobs:
       - name: Build release APK
         working-directory: build_app
         run: flutter build apk --release
-      - name: Upload APK
+      - name: Sign and verify release APK
+        if: github.event_name != 'pull_request'
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          for name in ANDROID_KEYSTORE_BASE64 ANDROID_KEYSTORE_PASSWORD ANDROID_KEY_ALIAS ANDROID_KEY_PASSWORD; do
+            if [ -z "${!name:-}" ]; then
+              echo "::error::Missing GitHub Actions secret: $name"
+              exit 1
+            fi
+          done
+          KEYSTORE="$RUNNER_TEMP/game-translator-release.jks"
+          UNSIGNED="build_app/build/app/outputs/flutter-apk/app-release.apk"
+          SIGNED="build_app/build/app/outputs/flutter-apk/app-release-signed.apk"
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE"
+          test -s "$KEYSTORE"
+          APKSIGNER="$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -n 1)"
+          if [ -z "$APKSIGNER" ]; then
+            echo "::error::Android apksigner was not found"
+            exit 1
+          fi
+          "$APKSIGNER" sign --ks "$KEYSTORE" --ks-key-alias "$ANDROID_KEY_ALIAS" \
+            --ks-pass env:ANDROID_KEYSTORE_PASSWORD --key-pass env:ANDROID_KEY_PASSWORD \
+            --out "$SIGNED" "$UNSIGNED"
+          "$APKSIGNER" verify --verbose --print-certs "$SIGNED"
+          rm -f "$KEYSTORE"
+          echo "Signed APK verified successfully."
+      - name: Upload signed APK
+        if: github.event_name != 'pull_request'
         uses: actions/upload-artifact@v4
         with:
-          name: GameTranslator-AI-Android-APK
-          path: build_app/build/app/outputs/flutter-apk/app-release.apk
+          name: GameTranslator-AI-Android-APK-Signed
+          path: build_app/build/app/outputs/flutter-apk/app-release-signed.apk
           if-no-files-found: error
           retention-days: 30
+      - name: Upload unsigned validation APK (pull requests only)
+        if: github.event_name == 'pull_request'
+        uses: actions/upload-artifact@v4
+        with:
+          name: GameTranslator-AI-Android-APK-Unsigned-PR
+          path: build_app/build/app/outputs/flutter-apk/app-release.apk
+          if-no-files-found: error
+          retention-days: 7

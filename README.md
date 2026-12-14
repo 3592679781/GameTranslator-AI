@@ -36,7 +36,14 @@ See [Milestone status](docs/MILESTONE_STATUS.md), [Roadmap](docs/ROADMAP.md) and
 
 ## Build APK
 
-Push to `main` or run **Actions → Android APK → Run workflow**. The workflow generates the Android host project, resolves dependencies, runs analysis/tests, builds a release APK and uploads it as an artifact. Download the APK from a successful workflow run's Artifacts section.
+Before the first signed release, add these four repository Actions secrets under **Settings → Secrets and variables → Actions**:
+
+- `ANDROID_KEYSTORE_BASE64`: Base64-encoded contents of your private release keystore (`.jks`).
+- `ANDROID_KEYSTORE_PASSWORD`: keystore password.
+- `ANDROID_KEY_ALIAS`: key alias.
+- `ANDROID_KEY_PASSWORD`: key password.
+
+Keep the keystore and passwords private; never commit them to the repository. Back up the keystore securely: future APK updates must use the same signing key. Push to `main` or run **Actions → Android APK → Run workflow**. The workflow generates the Android host project, resolves dependencies, runs analysis/tests, builds a release APK, signs it with the configured key, and runs `apksigner verify`. A missing secret, signing error, or verification failure fails the workflow. Pull requests do not receive repository secrets and therefore upload an explicitly labelled unsigned validation APK only. Download the **GameTranslator-AI-Android-APK-Signed** artifact from a successful main-branch or manual workflow run.
 
 ## Safety
 
