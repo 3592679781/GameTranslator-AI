@@ -64,8 +64,6 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
         activeApiKeyIndex = settings.activeApiKeyIndex;
       keyEnabled = List.generate(settings.apiKeys.length, (i) => i < settings.apiKeyEnabled.length ? settings.apiKeyEnabled[i] : true);
       keyConcurrencyLimits = List.generate(settings.apiKeys.length, (i) => i < settings.apiKeyConcurrencyLimits.length ? settings.apiKeyConcurrencyLimits[i] : 1);
-        keyConcurrencyLimits = List.generate(settings.apiKeys.length, (i) => i < settings.apiKeyConcurrencyLimits.length ? settings.apiKeyConcurrencyLimits[i] : 1);
-        keyEnabled = List.generate(settings.apiKeys.length, (i) => i < settings.apiKeyEnabled.length ? settings.apiKeyEnabled[i] : true);
         selectedPreset = settings.provider == 'google_translate' ? 'google_translate' : settings.provider == 'bing_translate' ? 'bing_translate' : base.text.contains('generativelanguage.googleapis.com') ? 'gemini' : base.text.contains('openrouter.ai') ? 'openrouter' : base.text.contains('api.groq.com') ? 'groq' : base.text.contains('api.sambanova.ai') ? 'sambanova' : base.text.contains('api.deepseek.com') ? 'deepseek' : base.text.contains('dashscope.aliyuncs.com') ? 'qwen' : base.text.contains('api.siliconflow.cn') ? 'siliconflow' : base.text.contains('open.bigmodel.cn') ? 'zhipu' : 'custom';
         provider = settings.provider;
         region.text = settings.region;
@@ -478,10 +476,21 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
       benchmarkingConcurrency = true;
       concurrencyReport = '正在对当前配置的 ${config.model} 进行真实请求测试。每个并发档位都会消耗 API 额度…';
     });
-    final client = LlmClient(config.toLlmConfig());
+    final llmConfig = config.toLlmConfig();
     final reports = <String>[];
     try {
       for (final level in [1, 2, 4]) {
+        // During benchmarking, lift local per-key caps to the tested level so
+        // this measures provider capacity rather than the user's current gate.
+        final client = LlmClient(LlmConfig(
+          baseUrl: llmConfig.baseUrl,
+          model: llmConfig.model,
+          apiKeys: llmConfig.apiKeys,
+          provider: llmConfig.provider,
+          region: llmConfig.region,
+          apiKeyStartIndex: llmConfig.apiKeyStartIndex,
+          apiKeyConcurrencyLimits: List<int>.filled(llmConfig.apiKeys.length, level),
+        ));
         final watch = Stopwatch()..start();
         var succeeded = 0;
         var limited = 0;
@@ -533,7 +542,14 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
             '建议并发：${lastGood > 0 ? '$recommended 路' : '暂未测出可用并发，先检查接口/Key/模型错误，再用 1 路重试。'}',
             '注意：本测试只测当前 Key、当前模型、当前时段；不同账号、模型版本和额度等级结果可能不同。',
           ].join('\n');
-          if (lastGood > 0) maxConcurrentBatches = recommended.clamp(1, 4).toInt();
+          if (lastGood > 0) {
+            maxConcurrentBatches = recommended.clamp(1, 4).toInt();
+            keyConcurrencyLimits = List.generate(_parseKeys().length, (i) {
+              final enabled = i >= keyEnabled.length || keyEnabled[i];
+              return enabled ? recommended.clamp(1, 4).toInt() :
+                  (i < keyConcurrencyLimits.length ? keyConcurrencyLimits[i] : 1);
+            });
+          }
         });
       }
     } finally {
