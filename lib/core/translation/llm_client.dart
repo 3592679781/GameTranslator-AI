@@ -8,12 +8,14 @@ class LlmConfig {
     required this.apiKeys,
     this.provider = 'ai',
     this.region = '',
+    this.apiKeyStartIndex = 0,
   });
   final String baseUrl;
   final String model;
   final List<String> apiKeys;
   final String provider;
   final String region;
+  final int apiKeyStartIndex;
 }
 
 class RemoteModel {
@@ -32,7 +34,7 @@ class LlmClient {
   final LlmConfig config;
   final Dio _dio;
   final List<LlmClient> _fallbackClients;
-  int _keyIndex = 0;
+  int _keyIndex = config.apiKeys.isEmpty ? 0 : config.apiKeyStartIndex.clamp(0, config.apiKeys.length - 1);
   int _routeIndex = 0;
 
 
