@@ -1,6 +1,8 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/models/entry.dart';
 import '../../core/storage/saf_game_project_service.dart';
@@ -173,6 +175,43 @@ class _ProjectsPageState extends ConsumerState<ProjectsPage> {
     }
   }
 
+  Future<void> _extractRenpyCompiledTranslations() async {
+    final workspace = renpyApkWorkspace;
+    if (busy || workspace == null) return;
+    setState(() { busy = true; renpyApkReport = '正在使用本地反编译器分析 .rpyc…'; });
+    var shouldLoadEntries = false;
+    try {
+      const channel = MethodChannel('game_translator_ai/renpy');
+      final raw = await channel.invokeMethod<String>('extractRpycTranslations', {
+        'workspace': workspace.path,
+        'language': 'chinese',
+      });
+      if (raw == null) throw StateError('本地反编译器没有返回结果');
+      final result = jsonDecode(raw) as Map<String, dynamic>;
+      final files = result['filesProcessed'] as int? ?? 0;
+      final dialogues = result['dialoguesFound'] as int? ?? 0;
+      final strings = result['stringsFound'] as int? ?? 0;
+      final warnings = (result['warnings'] as List<dynamic>? ?? const []).cast<String>();
+      shouldLoadEntries = dialogues + strings > 0;
+      if (!mounted) return;
+      setState(() {
+        renpyApkReport = [
+          '本地 .rpyc 翻译提取完成。',
+          '扫描编译脚本：$files 个',
+          '对白：$dialogues 条（写入 ${result['dialoguesWritten'] ?? 0} 条）',
+          '选项/界面字符串：$strings 条（写入 ${result['stringsWritten'] ?? 0} 条）',
+          '翻译模板：${result['translationDirectory'] ?? ''}',
+          if (warnings.isNotEmpty) '注意：${warnings.length} 个文件/项目出现警告。',
+          '下一步：读取生成的中文翻译模板。',
+        ].join('\\n');
+      });
+    } catch (error) {
+      if (mounted) setState(() => renpyApkReport = '编译脚本提取失败：$error');
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+    if (shouldLoadEntries && mounted) await _extract();
+  }
   Future<void> _removeProject() async {
     final current = project;
     if (current == null || busy) return;
@@ -300,6 +339,12 @@ class _ProjectsPageState extends ConsumerState<ProjectsPage> {
             onPressed: busy ? null : _extractRenpyApk,
             icon: const Icon(Icons.archive_outlined),
             label: Text(busy ? '正在处理…' : '提取脚本与 RPA 归档'),
+          )),
+          const SizedBox(height: 8),
+          SizedBox(width: double.infinity, child: FilledButton.tonalIcon(
+            onPressed: busy || renpyApkWorkspace == null ? null : _extractRenpyCompiledTranslations,
+            icon: const Icon(Icons.translate),
+            label: const Text('从 .rpyc 编译脚本提取对白与选项'),
           )),
           const SizedBox(height: 8),
           SizedBox(width: double.infinity, child: OutlinedButton.icon(
