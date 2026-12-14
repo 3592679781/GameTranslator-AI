@@ -67,9 +67,6 @@ class RenpyApkExtractor {
         }
         final flags = _u16(data, offset + 8);
         final method = _u16(data, offset + 10);
-        if ((flags & 0x0001) != 0) {
-          throw FormatException('APK 中包含加密 ZIP 条目，无法提取：${path}');
-        }
         final crc = _u32(data, offset + 16);
         final compressed = _u32(data, offset + 20);
         final uncompressed = _u32(data, offset + 24);
@@ -85,6 +82,9 @@ class RenpyApkExtractor {
         final path = (flags & 0x0800) != 0
             ? utf8.decode(nameBytes, allowMalformed: true)
             : latin1.decode(nameBytes);
+        if ((flags & 0x0001) != 0) {
+          throw FormatException('APK 中包含加密 ZIP 条目，无法提取：$path');
+        }
         offset += recordLength;
         final normalized = path.replaceAll('\\', '/');
         if (normalized.startsWith('/') || normalized.split('/').contains('..') ||
