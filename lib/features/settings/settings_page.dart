@@ -17,6 +17,8 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
   bool loading = true;
   bool saving = false;
   bool testing = false;
+  bool fetchingModels = false;
+  List<RemoteModel> remoteModels = [];
   String? status;
   bool? statusOk;
   String selectedPreset = 'openrouter';
@@ -31,7 +33,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     try {
       final settings = await ref.read(settingsRepositoryProvider).load();
       if (!mounted) return;
-      setState(() { base.text = settings.baseUrl; model.text = settings.model; keys.text = settings.apiKeys.join('\n'); selectedPreset = settings.provider == 'google_translate' ? 'google_translate' : settings.provider == 'bing_translate' ? 'bing_translate' : base.text.contains('generativelanguage.googleapis.com') ? 'gemini' : base.text.contains('openrouter.ai') ? 'openrouter' : 'custom'; provider = settings.provider; region.text = settings.region; loading = false; });
+      setState(() { base.text = settings.baseUrl; model.text = settings.model; keys.text = settings.apiKeys.join('\n'); selectedPreset = settings.provider == 'google_translate' ? 'google_translate' : settings.provider == 'bing_translate' ? 'bing_translate' : base.text.contains('generativelanguage.googleapis.com') ? 'gemini' : base.text.contains('openrouter.ai') ? 'openrouter' : base.text.contains('api.deepseek.com') ? 'deepseek' : 'custom'; provider = settings.provider; region.text = settings.region; loading = false; });
     } catch (error) { if (mounted) setState(() { loading = false; status = '读取设置失败：$error'; statusOk = false; }); }
   }
   void _applyPreset(String? preset) {
@@ -42,6 +44,9 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
       if (preset == 'openrouter') {
         base.text = 'https://openrouter.ai/api/v1';
         model.text = 'openrouter/free';
+      } else if (preset == 'deepseek') {
+        base.text = 'https://api.deepseek.com';
+        model.text = 'deepseek-flash';
       } else if (preset == 'google_translate') {
         base.text = 'https://translation.googleapis.com/language/translate/v2';
         model.text = 'Cloud Translation NMT';
@@ -57,6 +62,46 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
 
   List<String> _parseKeys() => keys.text.split(RegExp(r'[,;\n]')).map((e) => e.trim()).where((e) => e.isNotEmpty).toList();
   AppSettings _current() => AppSettings(baseUrl: base.text.trim(), model: model.text.trim(), apiKeys: _parseKeys(), provider: provider, region: region.text.trim());
+
+
+  Future<void> _fetchModels() async {
+    final config = _current();
+    if (config.provider != 'ai' && config.provider != 'custom') {
+      setState(() { status = '当前翻译方案不使用 OpenAI 兼容模型列表'; statusOk = false; });
+      return;
+    }
+    if (config.baseUrl.trim().isEmpty || config.apiKeys.isEmpty) {
+      setState(() { status = '请先填写 Base URL 和 API Key，再拉取远端模型'; statusOk = false; });
+      return;
+    }
+    setState(() { fetchingModels = true; status = '正在从服务商拉取模型列表…'; statusOk = null; });
+    try {
+      final models = await LlmClient(config.toLlmConfig()).fetchModels();
+      if (!mounted) return;
+      final current = model.text.trim().toLowerCase();
+      RemoteModel? match;
+      for (final item in models) {
+        if (item.id.toLowerCase() == current ||
+            (item.name.isNotEmpty && item.name.toLowerCase() == current)) {
+          match = item;
+          break;
+        }
+      }
+      setState(() {
+        remoteModels = models;
+        if (match != null) model.text = match!.id;
+        status = '已获取 ${models.length} 个模型。请求时使用模型 ID，不使用展示名称。';
+        statusOk = true;
+      });
+    } on DioException catch (error) {
+      final detail = error.response?.data?.toString() ?? error.message ?? '网络请求失败';
+      if (mounted) setState(() { status = '拉取模型失败：${detail}。部分兼容接口不开放 GET /models，可手动填写模型 ID。'; statusOk = false; });
+    } catch (error) {
+      if (mounted) setState(() { status = '拉取模型失败：${error}'; statusOk = false; });
+    } finally {
+      if (mounted) setState(() => fetchingModels = false);
+    }
+  }
 
   Future<void> _save() async {
     if (_parseKeys().isEmpty || (provider == 'ai' && (base.text.trim().isEmpty || model.text.trim().isEmpty))) {
@@ -100,6 +145,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
       items: const [
         DropdownMenuItem(value: 'openrouter', child: Text('OpenRouter · 免费模型自动路由')),
         DropdownMenuItem(value: 'gemini', child: Text('Google Gemini · 免费层')),
+        DropdownMenuItem(value: 'deepseek', child: Text('DeepSeek · V4.1 Flash / V4 Pro')),
         DropdownMenuItem(value: 'google_translate', child: Text('Google Cloud Translation · 每月前 50 万字符免费')),
         DropdownMenuItem(value: 'bing_translate', child: Text('Microsoft Translator · F0 每月 200 万字符免费')),
         DropdownMenuItem(value: 'custom', child: Text('自定义 OpenAI 兼容接口')),
@@ -115,12 +161,39 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     ],
     if (provider == 'ai' || provider == 'custom') TextField(controller: base, enabled: !loading && !saving, keyboardType: TextInputType.url, decoration: const InputDecoration(labelText: 'Base URL', hintText: 'https://api.example.com/v1')),
     if (provider == 'ai' || provider == 'custom') ...[
-      const SizedBox(height: 12), TextField(controller: model, enabled: !loading && !saving, decoration: const InputDecoration(labelText: '模型名称')),
+      const SizedBox(height: 12),
+      Row(children: [
+        Expanded(child: TextField(controller: model, enabled: !loading && !saving && !fetchingModels, decoration: const InputDecoration(labelText: '模型 ID', hintText: '例如 deepseek-flash'))),
+        const SizedBox(width: 8),
+        FilledButton.tonalIcon(
+          onPressed: loading || saving || testing || fetchingModels ? null : _fetchModels,
+          icon: fetchingModels ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.cloud_download_outlined),
+          label: Text(fetchingModels ? '拉取中' : '拉取模型'),
+        ),
+      ]),
+      if (remoteModels.isNotEmpty) ...[
+        const SizedBox(height: 10),
+        DropdownButtonFormField<String>(
+          value: remoteModels.any((item) => item.id == model.text.trim()) ? model.text.trim() : null,
+          isExpanded: true,
+          decoration: const InputDecoration(labelText: '已发现的远端模型'),
+          items: remoteModels.map((item) => DropdownMenuItem<String>(
+            value: item.id,
+            child: Text(item.displayName, overflow: TextOverflow.ellipsis),
+          )).toList(),
+          onChanged: loading || saving ? null : (value) {
+            if (value == null) return;
+            setState(() { model.text = value; });
+          },
+        ),
+      ],
+      const SizedBox(height: 6),
+      const Text('模型 ID 与模型展示名称可能不同。优先使用远端列表返回的 id；服务商未开放 GET /models 时可手动填写。', style: TextStyle(fontSize: 12)),
     ],
     const SizedBox(height: 12), TextField(controller: keys, enabled: !loading && !saving, obscureText: true, maxLines: 1, decoration: const InputDecoration(labelText: 'API Key（多个 Key 用逗号分隔）', hintText: 'sk-…')),
     const SizedBox(height: 6), const Text('测试接口会实际发起一次翻译请求。免费额度和超额计费由服务商决定。', style: TextStyle(fontSize: 12)),
     const SizedBox(height: 12),
-    Row(children: [Expanded(child: OutlinedButton(onPressed: loading || saving || testing ? null : _test, child: Text(testing ? '测试中…' : '测试接口'))), const SizedBox(width: 10), Expanded(child: FilledButton(onPressed: loading || saving ? null : _save, child: Text(saving ? '保存中…' : '安全保存')))]),
+    Row(children: [Expanded(child: OutlinedButton(onPressed: loading || saving || testing || fetchingModels ? null : _test, child: Text(testing ? '测试中…' : '测试接口'))), const SizedBox(width: 10), Expanded(child: FilledButton(onPressed: loading || saving || fetchingModels ? null : _save, child: Text(saving ? '保存中…' : '安全保存')))]),
     if (status != null) Padding(padding: const EdgeInsets.only(top: 12), child: Text(status!, style: Theme.of(context).textTheme.bodySmall?.copyWith(color: statusOk == false ? Theme.of(context).colorScheme.error : statusOk == true ? Colors.green : Theme.of(context).colorScheme.onSurfaceVariant))),
     const SizedBox(height: 22),
     Card(child: Column(children: const [ListTile(leading: Icon(Icons.security_outlined), title: Text('密钥安全'), subtitle: Text('API Key 使用 flutter_secure_storage，通过 Android Keystore 保护。')), Divider(height: 1), ListTile(leading: Icon(Icons.palette_outlined), title: Text('外观'), subtitle: Text('跟随系统深色 / 浅色模式')), Divider(height: 1), ListTile(leading: Icon(Icons.info_outline), title: Text('版本'), subtitle: Text('GameTranslator AI · 0.1.0 · 开发中'))])),
