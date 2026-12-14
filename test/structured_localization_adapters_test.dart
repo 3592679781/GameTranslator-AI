@@ -59,22 +59,26 @@ void main() {
       await scenes.create();
       final file = File('${scenes.path}/menu.tscn');
       await file.writeAsString(
-        '[node name="StartButton" type="Button"]\\r\\n'
+        '[node name="StartButton" type="Button"]\r\n'
         'text = "Start Game" # visible button caption\r\n'
         'tooltip_text = "Open the\\nmenu"\\r\\n'
-        'script = ExtResource("1_script")\\r\\n',
+        'script = ExtResource("1_script")\r\n',
       );
+      final resource = File('${scenes.path}/menu_theme.tres');
+      await resource.writeAsString('title = "Pause Menu"\\n');
       final adapter = GodotAdapter();
       final entries = await adapter.extract(root.path);
-      expect(entries.map((entry) => entry.source), ['Start Game', 'Open the\\nmenu']);
+      expect(entries.map((entry) => entry.source), ['Start Game', 'Open the\nmenu', 'Pause Menu']);
       await adapter.apply(root.path, [
         entries.first.copyWith(target: '开始游戏'),
-        entries.last.copyWith(target: '打开菜单'),
+        entries[1].copyWith(target: '打开菜单'),
+        entries[2].copyWith(target: '暂停菜单'),
       ], createBackup: true);
       final updated = await file.readAsString();
       expect(updated, contains('text = "开始游戏" # visible button caption'));
       expect(updated, contains('tooltip_text = "打开菜单"'));
       expect(updated, contains('script = ExtResource("1_script")'));
+      expect(await resource.readAsString(), contains('title = "暂停菜单"'));
       expect(await File('${file.path}.game-translator.bak').exists(), isTrue);
     });
 
