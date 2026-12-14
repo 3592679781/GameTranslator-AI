@@ -8,6 +8,7 @@ import '../../engines/engine_adapter.dart';
 import '../../engines/rpgmaker/rpgmaker_adapter.dart';
 import '../../engines/renpy/renpy_adapter.dart';
 import '../../engines/renpy/renpy_apk_inspector.dart';
+import '../../engines/renpy/renpy_apk_extractor.dart';
 import '../../engines/xunity/xunity_adapter.dart';
 import '../../engines/structured/po_csv_adapter.dart';
 import '../../engines/kag/kag_adapter.dart';
@@ -295,6 +296,38 @@ class SafGameProjectService {
     });
   }
 
+  /// Extracts only .rpy/.rpyc/.rpa assets into app-private storage.
+  /// The original APK remains untouched.
+  Future<RenpyApkImportResult?> extractRenpyApk({
+    void Function(int completed, int total, String path)? onProgress,
+  }) async {
+    final picked = await _saf.pickFile(
+      mimeTypes: const ['application/vnd.android.package-archive', 'application/zip'],
+      persistablePermission: false,
+    );
+    if (picked == null) return null;
+    final docs = await getApplicationDocumentsDirectory();
+    final workspace = Directory(p.join(
+      docs.path,
+      'game_translator',
+      'renpy_apk_${DateTime.now().microsecondsSinceEpoch}',
+    ));
+    await workspace.create(recursive: true);
+    try {
+      final result = await _saf.withFileDescriptor(picked.uri, 'r', (descriptor) async {
+        return RenpyApkExtractor().extractScripts(
+          File(descriptor.path),
+          workspace,
+          onProgress: onProgress,
+        );
+      });
+      return RenpyApkImportResult(directory: workspace, extraction: result);
+    } catch (_) {
+      if (await workspace.exists()) await workspace.delete(recursive: true);
+      rethrow;
+    }
+  }
+
   EngineAdapter adapterFor(GameProjectWorkspace project) => _adapters.firstWhere((a) => a.id == project.engineId);
 
   Future<List<TranslationEntry>> extract(GameProjectWorkspace project) => adapterFor(project).extract(project.localPath);
@@ -338,4 +371,11 @@ class SafGameProjectService {
     if (name.endsWith('.po')) return 'text/x-gettext-translation';
     return 'application/octet-stream';
   }
+}
+
+
+class RenpyApkImportResult {
+  const RenpyApkImportResult({required this.directory, required this.extraction});
+  final Directory directory;
+  final RenpyApkExtractionResult extraction;
 }
