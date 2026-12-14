@@ -653,7 +653,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     const SizedBox(height: 12),
     _buildApiKeyCards(),
     const SizedBox(height: 6),
-    const Text('启用的 Key 按卡片顺序轮换；停用的 Key 会跳过。每个 Key 的备注、启用状态和顺序随当前配置保存。', style: TextStyle(fontSize: 12)),
+    const Text('启用的 Key 按卡片顺序轮换；停用的 Key 会跳过。每张卡片可单独设置同时处理请求数（1–4 路），总并发仍受下方“并发批次数”限制。遇到 429 会按服务端 Retry-After 等待，重试时会继续轮换 Key。备注、启用状态、并发上限和顺序都会随当前配置保存。', style: TextStyle(fontSize: 12)),
     const SizedBox(height: 6), const Text('测试接口会实际发起一次翻译请求。免费额度和超额计费由服务商决定。', style: TextStyle(fontSize: 12)),
     const SizedBox(height: 12),
     Row(children: [Expanded(child: OutlinedButton(onPressed: loading || saving || testing || fetchingModels ? null : _test, child: Text(testing ? '测试中…' : '测试接口'))), const SizedBox(width: 10), Expanded(child: FilledButton(onPressed: loading || saving || fetchingModels ? null : _save, child: Text(saving ? '保存中…' : '安全保存')))]),
