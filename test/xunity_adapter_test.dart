@@ -1,4 +1,6 @@
+import 'dart:convert';
 import 'dart:io';
+import 'package:archive/archive.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:game_translator_ai/core/models/entry.dart';
 import 'package:game_translator_ai/engines/xunity/xunity_adapter.dart';
@@ -59,6 +61,39 @@ Directory=CustomCache\{Lang}\Text
       expect(await adapter.detect(root.path), isTrue);
       final entries = await adapter.extract(root.path);
       expect(entries.map((entry) => entry.source), contains('Custom'));
+    });
+
+    test('extracts and safely writes translations inside XUnity ZIP packages', () async {
+      final dir = Directory('${root.path}/BepInEx/Translation/zh/Text');
+      await dir.create(recursive: true);
+      final archive = Archive()
+        ..add(ArchiveFile.string('Text/zip-cache.txt', 'ZipHello=Hello\\r\\nZipSecond=Second\\r\\n'))
+        ..add(ArchiveFile.string('readme.txt', 'Keep=Original\\n'));
+      final zipFile = File('${dir.path}/package.zip');
+      await zipFile.writeAsBytes(ZipEncoder().encodeBytes(archive));
+
+      final adapter = XUnityAdapter();
+      final entries = await adapter.extract(root.path);
+      final hello = entries.singleWhere((entry) => entry.source == 'ZipHello');
+      expect(hello.context, 'XUnity ZIP translation package');
+      expect(hello.locator, 'zip:Text/zip-cache.txt|line:1');
+
+      final translated = TranslationEntry(
+        id: hello.id,
+        file: hello.file,
+        locator: hello.locator,
+        source: hello.source,
+        target: '压缩包你好',
+      );
+      await adapter.apply(root.path, [translated], createBackup: true);
+
+      final backup = File(zipFile.path + '.game-translator.bak');
+      expect(await backup.exists(), isTrue);
+      final updated = ZipDecoder().decodeBytes(await zipFile.readAsBytes(), verify: true, throwOnError: true);
+      final textFile = updated.files.singleWhere((entry) => entry.name == 'Text/zip-cache.txt');
+      expect(utf8.decode(textFile.content as List<int>), 'ZipHello=压缩包你好\\r\\nZipSecond=Second\\r\\n');
+      final readme = updated.files.singleWhere((entry) => entry.name == 'readme.txt');
+      expect(utf8.decode(readme.content as List<int>), 'Keep=Original\\n');
     });
 
     test('write-back preserves CRLF and creates backup', () async {
