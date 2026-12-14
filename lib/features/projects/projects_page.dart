@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/models/entry.dart';
@@ -19,6 +20,7 @@ class _ProjectsPageState extends ConsumerState<ProjectsPage> {
   String? message;
   ProjectImportProgress? importProgress;
   String? renpyApkReport;
+  Directory? renpyApkWorkspace;
 
   @override
   void initState() {
@@ -105,6 +107,7 @@ class _ProjectsPageState extends ConsumerState<ProjectsPage> {
       );
       if (!mounted) return;
       setState(() {
+        renpyApkWorkspace = result?.directory;
         renpyApkReport = result == null
             ? '已取消 APK 选择。'
             : [
@@ -114,11 +117,41 @@ class _ProjectsPageState extends ConsumerState<ProjectsPage> {
                 '.rpa：${result.extraction.rpaCount}',
                 '提取大小：${(result.extraction.totalBytes / (1024 * 1024)).toStringAsFixed(1)} MB',
                 '工作目录：${result.directory.path}',
-                '下一步：接入 RPA 解包与脚本翻译。',
+                '下一步：点击下方按钮解包 RPA 归档。',
               ].join('\n');
       });
     } catch (error) {
       if (mounted) setState(() => renpyApkReport = 'APK 提取失败：$error');
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  Future<void> _extractRenpyRpa() async {
+    final workspace = renpyApkWorkspace;
+    if (busy || workspace == null) return;
+    setState(() { busy = true; renpyApkReport = '正在扫描已提取的 RPA 归档…'; });
+    try {
+      final results = await ref.read(safGameProjectServiceProvider).extractRenpyRpaArchives(
+        workspace,
+        onProgress: (completed, total, path) {
+          if (mounted) setState(() => renpyApkReport = 'RPA 解包 $completed / $total：$path');
+        },
+      );
+      if (!mounted) return;
+      setState(() {
+        renpyApkReport = results.isEmpty
+            ? '没有找到可解包的 .rpa 文件。'
+            : [
+                'RPA 解包完成。',
+                for (final item in results)
+                  '${item.archive.path.split(Platform.pathSeparator).last}：RPA ${item.extraction.version}，.rpy ${item.extraction.rpyCount} 个，.rpyc ${item.extraction.rpycCount} 个，${(item.extraction.totalBytes / (1024 * 1024)).toStringAsFixed(1)} MB',
+                '解包目录：${results.map((e) => e.directory.path).join('\n')}',
+                '说明：.rpyc 目前只提取原始编译文件，尚未反编译。',
+              ].join('\n');
+      });
+    } catch (error) {
+      if (mounted) setState(() => renpyApkReport = 'RPA 解包失败：$error');
     } finally {
       if (mounted) setState(() => busy = false);
     }
@@ -251,6 +284,12 @@ class _ProjectsPageState extends ConsumerState<ProjectsPage> {
             onPressed: busy ? null : _extractRenpyApk,
             icon: const Icon(Icons.archive_outlined),
             label: Text(busy ? '正在处理…' : '提取脚本与 RPA 归档'),
+          )),
+          const SizedBox(height: 8),
+          SizedBox(width: double.infinity, child: OutlinedButton.icon(
+            onPressed: busy || renpyApkWorkspace == null ? null : _extractRenpyRpa,
+            icon: const Icon(Icons.folder_zip_outlined),
+            label: const Text('解包已提取的 RPA 文件'),
           )),
           if (renpyApkReport != null) Padding(
             padding: const EdgeInsets.only(top: 12),
