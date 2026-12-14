@@ -69,6 +69,7 @@ jobs:
           cp /tmp/rpycdec/LICENSE build_app/android/app/src/main/assets/licenses/rpycdec-MIT.txt
           cp tool/renpy/renpy_bridge.py build_app/android/app/src/main/python/renpy_bridge.py
           python -m compileall -q build_app/android/app/src/main/python
+          PYTHONPATH=tool/renpy python -m unittest discover -s tool/renpy -p 'test_*.py' -v
       - name: Configure embedded Python runtime
         run: |
           python3 - <<'PYCODE'
