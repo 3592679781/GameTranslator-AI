@@ -402,11 +402,12 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
       const SizedBox(height: 6),
       const Text('模型列表只代表服务商返回了该模型 ID，不代表当前账号有调用权限或免费额度。OpenRouter :free 是免费路由标记；Gemini、Groq、SambaNova 的免费资格需按账号、地区、配额和服务商控制台确认。自建中转不继承上游免费资格。', style: TextStyle(fontSize: 12)),
     ],
-    const SizedBox(height: 12), TextField(controller: keys, enabled: !loading && !saving, obscureText: true, maxLines: 1, decoration: const InputDecoration(labelText: 'API Key（多个 Key 用逗号分隔）', hintText: 'sk-…')),
+    const SizedBox(height: 12), TextField(controller: keys, enabled: !loading && !saving, obscureText: true, maxLines: 1, onChanged: (_) => setState(() {}), decoration: const InputDecoration(labelText: 'API Key（多个 Key 用逗号分隔）', hintText: 'sk-…')),
     const SizedBox(height: 8),
     TextField(
       controller: keyNotes,
       enabled: !loading && !saving,
+      onChanged: (_) => setState(() {}),
       minLines: 1,
       maxLines: 4,
       decoration: const InputDecoration(
@@ -427,7 +428,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
         items: List.generate(keyList.length, (index) {
           final note = index < notes.length && notes[index].trim().isNotEmpty
               ? notes[index].trim()
-              : 'Key $index';
+              : 'Key ${index + 1}';
           return DropdownMenuItem(value: index, child: Text(note));
         }),
         onChanged: loading || saving ? null : (value) {
