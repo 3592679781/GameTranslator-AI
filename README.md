@@ -9,7 +9,7 @@ The following matrix summarizes the current implementation work, including the o
 | Engine | Implemented file types / features | Current limitations |
 |---|---|---|
 | **RPG Maker（MV / MZ）** | JSON maps/events, database/system data, MapInfos, Tilesets, Animations; dialogue, scrolling text, choices and selected actor text; guarded JSON write-back | Plugin-specific schemas need real-game tests. Encrypted/packed projects are not covered. |
-| **Ren’Py（视觉小说引擎）** | `.rpy` generated `old` / `new` translation pairs; single/triple quotes, escaped and multiline strings; stale-source checks and safe write-back | Not a full Python/Ren'Py AST parser. `.rpa` archives and compiled `.rpyc` files are unsupported. |
+| **Ren’Py（视觉小说引擎）** | `.rpy` generated `old` / `new` translation pairs; single/triple quotes, escaped and multiline strings; stale-source checks and safe write-back; Android APK read-only ZIP central-directory inspection for `assets/game/` and `assets/x-game/`, inventorying `.rpy` / `.rpyc` / `.rpa` | APK inspection does not extract or translate assets yet. `.rpyc` decompilation, `.rpa` extraction, APK rebuilding, signing and installation are not implemented. Not a full Python/Ren'Py AST parser. |
 | **Unity（XUnity 翻译缓存）** | Imports and updates XUnity text cache files in common Translation folder layouts; recognizes Unity game markers | Unity marker detection is not asset parsing. XUnity text cache is required; Mono/IL2CPP assemblies, AssetBundles and serialized assets are not parsed. |
 | **Godot / Visionaire Studio** | CSV and PO localization extraction/write-back; multiline PO strings and staged validation | Godot `.tscn` / `.tres` scenes and compiled `.translation` / `.mo` catalogs are unsupported. |
 | **TyranoScript / Kirikiri（KAG）** | Token-preserving script dialogue extraction and write-back | Custom tag/plugin dialects still need broader real-game validation. |
@@ -53,3 +53,7 @@ SambaNova Free Tier 官方标注为每分钟 20 次、每日 20 次、每日 200
 ### 多套翻译接口配置
 
 设置页支持保存多套命名配置（例如“Gemini 免费”“自建中转”），可随时切换、更新或删除。每套配置独立保存服务商、Base URL、模型 ID、区域和 API Key；密钥与配置数据一并存放在 Android Keystore 保护的安全存储中。首次升级会把旧版单套接口设置自动迁移为“默认配置”，不会要求重新输入原有 API Key。
+
+## Ren'Py Android APK inspection
+
+The Projects page includes a separate **Ren'Py Android APK** picker. It uses Android SAF to select an APK and scans only the ZIP central directory; it does not inflate or alter APK entries. The first pass reports common `assets/game/` and `assets/x-game/` layouts and counts `.rpy`, `.rpyc`, and `.rpa` files. ZIP64 and split archives are explicitly rejected. This is an inventory step only: script decompilation, RPA extraction, translation write-back, APK rebuild/signing, and installation remain future work. Keep the original APK and game saves before any future rebuild workflow.
