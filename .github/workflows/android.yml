@@ -215,6 +215,44 @@ jobs:
                                       contentResolver.update(uri, done, null, null)
                                       result.success(uri.toString())
                                   }
+                                  "listTranslatedFiles" -> {
+                                      val projection = arrayOf(
+                                          MediaStore.MediaColumns._ID,
+                                          MediaStore.MediaColumns.DISPLAY_NAME,
+                                          MediaStore.MediaColumns.RELATIVE_PATH,
+                                          MediaStore.MediaColumns.MIME_TYPE,
+                                          MediaStore.MediaColumns.DATE_MODIFIED,
+                                          MediaStore.MediaColumns.SIZE
+                                      )
+                                      val rows = mutableListOf<Map<String, Any?>>()
+                                      contentResolver.query(
+                                          MediaStore.Downloads.EXTERNAL_CONTENT_URI,
+                                          projection,
+                                          "${MediaStore.MediaColumns.RELATIVE_PATH} LIKE ?",
+                                          arrayOf("Download/GameTranslator/%"),
+                                          "${MediaStore.MediaColumns.DATE_MODIFIED} DESC"
+                                      )?.use { cursor ->
+                                          val idCol = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns._ID)
+                                          val nameCol = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns.DISPLAY_NAME)
+                                          val pathCol = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns.RELATIVE_PATH)
+                                          val mimeCol = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns.MIME_TYPE)
+                                          val dateCol = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns.DATE_MODIFIED)
+                                          val sizeCol = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns.SIZE)
+                                          while (cursor.moveToNext()) {
+                                              val id = cursor.getLong(idCol)
+                                              val uri = Uri.withAppendedPath(MediaStore.Downloads.EXTERNAL_CONTENT_URI, id.toString())
+                                              rows.add(mapOf(
+                                                  "uri" to uri.toString(),
+                                                  "name" to cursor.getString(nameCol),
+                                                  "relativePath" to (cursor.getString(pathCol) ?: ""),
+                                                  "mimeType" to (cursor.getString(mimeCol) ?: "application/octet-stream"),
+                                                  "dateModified" to cursor.getLong(dateCol),
+                                                  "size" to cursor.getLong(sizeCol)
+                                              ))
+                                          }
+                                      }
+                                      result.success(rows)
+                                  }
                                   "openDownloadFile" -> {
                                       val uri = Uri.parse(call.argument<String>("uri") ?: "")
                                       val mimeType = call.argument<String>("mimeType") ?: "application/octet-stream"

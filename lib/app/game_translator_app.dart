@@ -4,6 +4,7 @@ import '../features/glossary/glossary_page.dart';
 import '../features/projects/projects_page.dart';
 import '../features/settings/settings_page.dart';
 import '../features/translation/translation_page.dart';
+import '../features/files/translated_files_page.dart';
 
 class GameTranslatorApp extends StatelessWidget {
   const GameTranslatorApp({super.key});
@@ -55,9 +56,9 @@ class AppShell extends StatefulWidget {
 
 class _AppShellState extends State<AppShell> {
   int index = 0;
-  static const pages = [ProjectsPage(), TranslationPage(), GlossaryPage(), SettingsPage()];
-  static const labels = ['项目', '翻译', '术语表', '设置'];
-  static const icons = [Icons.folder_outlined, Icons.translate, Icons.menu_book_outlined, Icons.tune];
+  static const pages = [ProjectsPage(), TranslationPage(), TranslatedFilesPage(), GlossaryPage(), SettingsPage()];
+  static const labels = ['项目', '翻译', '已翻译文件', '术语表', '设置'];
+  static const icons = [Icons.folder_outlined, Icons.translate, Icons.snippet_folder_outlined, Icons.menu_book_outlined, Icons.tune];
 
   @override
   Widget build(BuildContext context) => WithForegroundTask(
@@ -66,7 +67,7 @@ class _AppShellState extends State<AppShell> {
           bottomNavigationBar: NavigationBar(
             selectedIndex: index,
             onDestinationSelected: (value) => setState(() => index = value),
-            destinations: List.generate(4, (i) => NavigationDestination(icon: Icon(icons[i]), label: labels[i])),
+            destinations: List.generate(5, (i) => NavigationDestination(icon: Icon(icons[i]), label: labels[i])),
           ),
         ),
       );
