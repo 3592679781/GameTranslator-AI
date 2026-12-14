@@ -50,35 +50,47 @@ void main() {
     test('exact glossary translation overrides a conflicting cached translation', () async {
       final client = _FakeClient();
       final cache = _Memory()..values['English|简体中文|Dragon'] = '缓存里的龙译法';
+      TranslationStats? stats;
       final result = await TranslationService(client, cache: cache).translate(
         entries: [_entry('1', 'Dragon')], sourceLanguage: 'English', targetLanguage: '简体中文',
         glossary: const {'Dragon': '术语表固定译法'},
+        onStats: (value) => stats = value,
       );
       expect(result.single.target, '术语表固定译法');
       expect(client.calls, 0);
       expect(cache.lookups, 0);
       expect(cache.saves, 0);
+      expect(stats?.glossaryHits, 1);
+      expect(stats?.cacheHits, 0);
+      expect(stats?.apiRequests, 0);
     });
     test('cache hit skips AI translation', () async {
       final client = _FakeClient();
       final cache = _Memory()..values['English|简体中文|Hello'] = '你好（缓存）';
+      TranslationStats? stats;
       final result = await TranslationService(client, cache: cache).translate(
         entries: [_entry('1', 'Hello')], sourceLanguage: 'English', targetLanguage: '简体中文',
+        onStats: (value) => stats = value,
       );
       expect(result.single.target, '你好（缓存）');
       expect(client.calls, 0);
       expect(cache.saves, 0);
+      expect(stats?.cacheHits, 1);
+      expect(stats?.apiRequests, 0);
     });
     test('normalized duplicate lines call AI once and share the validated result', () async {
       final client = _FakeClient();
       final cache = _Memory();
+      TranslationStats? stats;
       final result = await TranslationService(client, cache: cache).translate(
         entries: [_entry('1', 'Hello  world'), _entry('2', 'Hello world')],
         sourceLanguage: 'English', targetLanguage: '简体中文', contextWindow: 0,
+        onStats: (value) => stats = value,
       );
       expect(client.calls, 1);
       expect(result.map((entry) => entry.target).toList(), ['译:Hello  world', '译:Hello  world']);
       expect(cache.saves, 1);
+      expect(stats?.apiRequests, 1);
     });
     test('each AI input carries only glossary terms found in that sentence', () async {
       final client = _FakeClient();
