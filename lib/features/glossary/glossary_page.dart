@@ -370,10 +370,11 @@ class _GlossaryPageState extends ConsumerState<GlossaryPage> with SingleTickerPr
             ])),
             Expanded(child: ListView.builder(
               padding: const EdgeInsets.fromLTRB(12, 0, 12, 24),
-              itemCount: cacheEntries.length + (cacheLoading ? 1 : 0) + (cacheEntries.length < cacheTotal ? 1 : 0),
+              itemCount: cacheEntries.length + (cacheLoading ? 1 : 0) + (cacheEntries.isEmpty && !cacheLoading ? 1 : 0) + (cacheEntries.isNotEmpty && cacheEntries.length < cacheTotal ? 1 : 0),
               itemBuilder:(ctx,i) {
                 if (i >= cacheEntries.length) {
                   if (cacheLoading) return const Center(child:Padding(padding:EdgeInsets.all(16),child:CircularProgressIndicator()));
+                  if (cacheEntries.isEmpty) return const Center(child:Padding(padding:EdgeInsets.all(24),child:Text('暂无匹配的翻译缓存')));
                   return TextButton(onPressed:() {cacheOffset += _pageSize; _loadCache();}, child:const Text('加载更多'));
                 }
                 final e=cacheEntries[i]; final mismatch=_cacheMismatch(e);
