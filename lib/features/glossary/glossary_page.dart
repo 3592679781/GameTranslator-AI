@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:async';
+import 'dart:typed_data';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -107,7 +108,7 @@ class _GlossaryPageState extends ConsumerState<GlossaryPage> with SingleTickerPr
         if (affected > 0 && mounted) {
           final clear = await showDialog<bool>(context: context, builder: (ctx) => AlertDialog(
             title: const Text('清理相关翻译缓存？'),
-            content: Text('当前已加载缓存中有 $affected 条可能包含此术语。清除后，下次翻译会重新应用新术语。'),
+            content: Text('有 $affected 条缓存的原文包含此术语。清除后，下次翻译会重新应用新术语。'),
             actions: [TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('保留')),
               FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('清除相关缓存'))],
           ));
@@ -254,7 +255,7 @@ class _GlossaryPageState extends ConsumerState<GlossaryPage> with SingleTickerPr
 
   Future<void> _saveFile(String name, String content) async {
     try {
-      final path = await FilePicker.platform.saveFile(fileName: name, bytes: utf8.encode(content));
+      final path = await FilePicker.platform.saveFile(fileName: name, bytes: Uint8List.fromList(utf8.encode(content)));
       if (path != null) _snack('已保存文件：$path');
     } catch (e) { _snack('保存文件失败：$e'); }
   }
