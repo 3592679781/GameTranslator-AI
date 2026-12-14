@@ -20,6 +20,7 @@ class TranslationService {
     int batchSize = 20,
     int contextWindow = 2,
     int maxRetries = 3,
+    int maxConcurrentBatches = 1,
     TranslationProgress? onProgress,
     TranslationBatchCompleted? onBatchCompleted,
     TranslationTaskControl? control,
@@ -27,46 +28,82 @@ class TranslationService {
     if (batchSize < 1 || batchSize > 100) throw ArgumentError.value(batchSize, 'batchSize', '必须在 1–100 之间');
     if (contextWindow < 0) throw ArgumentError.value(contextWindow, 'contextWindow', '不能小于 0');
     if (maxRetries < 0 || maxRetries > 8) throw ArgumentError.value(maxRetries, 'maxRetries', '必须在 0–8 之间');
+    if (maxConcurrentBatches < 1 || maxConcurrentBatches > 4) throw ArgumentError.value(maxConcurrentBatches, 'maxConcurrentBatches', '必须在 1–4 之间');
     final output = [...entries];
     var completed = output.where((e) => e.target?.isNotEmpty == true).length;
     onProgress?.call(completed, output.length);
-    for (var start = 0; start < output.length; start += batchSize) {
-      await control?.checkpoint();
-      final end = (start + batchSize).clamp(0, output.length).toInt();
-      final indexes = [for (var i = start; i < end; i++) if (output[i].target?.isNotEmpty != true) i];
-      if (indexes.isEmpty) continue;
-      final protected = <ProtectedText>[];
-      final payload = <Map<String, String>>[];
-      for (final index in indexes) {
-        final entry = output[index];
-        final item = _guard.protect(entry.source);
-        protected.add(item);
-        final before = output.sublist((index - contextWindow).clamp(0, output.length).toInt(), index)
-            .map((e) => e.target ?? e.source).join('\n');
-        final after = output.sublist(index + 1, (index + contextWindow + 1).clamp(0, output.length).toInt())
-            .map((e) => e.target ?? e.source).join('\n');
-        payload.add({'source': item.text, 'speaker': entry.speaker ?? '', 'context': '前文：$before\n后文：$after'});
+    final batchStarts = <int>[
+      for (var start = 0; start < output.length; start += batchSize) start,
+    ];
+    var nextBatch = 0;
+    var stopped = false;
+    Future<void> saveQueue = Future<void>.value();
+
+    Future<void> worker() async {
+      while (!stopped) {
+        await control?.checkpoint();
+        final batchNumber = nextBatch++;
+        if (batchNumber >= batchStarts.length) return;
+        final start = batchStarts[batchNumber];
+        final end = (start + batchSize).clamp(0, output.length).toInt();
+        final indexes = [
+          for (var i = start; i < end; i++)
+            if (output[i].target?.isNotEmpty != true) i,
+        ];
+        if (indexes.isEmpty) continue;
+        final protected = <ProtectedText>[];
+        final payload = <Map<String, String>>[];
+        for (final index in indexes) {
+          final entry = output[index];
+          final item = _guard.protect(entry.source);
+          protected.add(item);
+          final before = output
+              .sublist((index - contextWindow).clamp(0, output.length).toInt(), index)
+              .map((e) => e.target ?? e.source)
+              .join('\\n');
+          final after = output
+              .sublist(index + 1, (index + contextWindow + 1).clamp(0, output.length).toInt())
+              .map((e) => e.target ?? e.source)
+              .join('\\n');
+          payload.add({
+            'source': item.text,
+            'speaker': entry.speaker ?? '',
+            'context': '前文：$before\\n后文：$after',
+          });
+        }
+        try {
+          final translated = await _translateAdaptive(
+            payload,
+            protected,
+            sourceLanguage: sourceLanguage,
+            targetLanguage: targetLanguage,
+            glossary: glossary,
+            maxRetries: maxRetries,
+          );
+          for (var i = 0; i < indexes.length; i++) {
+            output[indexes[i]] = output[indexes[i]].copyWith(
+              target: translated[i],
+              status: EntryStatus.translated,
+            );
+            completed++;
+          }
+          onProgress?.call(completed, output.length);
+          final snapshot = List<TranslationEntry>.unmodifiable(output);
+          saveQueue = saveQueue.then((_) async {
+            await onBatchCompleted?.call(snapshot);
+          });
+          await saveQueue;
+        } catch (error) {
+          stopped = true;
+          throw TranslationBatchException(indexes, error);
+        }
       }
-      late final List<String> translated;
-      try {
-        translated = await _translateAdaptive(
-          payload,
-          protected,
-          sourceLanguage: sourceLanguage,
-          targetLanguage: targetLanguage,
-          glossary: glossary,
-          maxRetries: maxRetries,
-        );
-      } catch (error) {
-        throw TranslationBatchException(indexes, error);
-      }
-      for (var i = 0; i < indexes.length; i++) {
-        output[indexes[i]] = output[indexes[i]].copyWith(target: translated[i], status: EntryStatus.translated);
-        completed++;
-      }
-      onProgress?.call(completed, output.length);
-      await onBatchCompleted?.call(List.unmodifiable(output));
     }
+
+    final workerCount = maxConcurrentBatches.clamp(1, 4).toInt();
+    await Future.wait([
+      for (var i = 0; i < workerCount; i++) worker(),
+    ]);
     return output;
   }
 
