@@ -184,6 +184,8 @@ class StorageManagerService {
     await for (final entity in root.list(followLinks: false)) {
       if (entity is! Directory || !p.basename(entity.path).startsWith('apk_scan_')) continue;
       final stat = await _measure(entity);
+      final modified = stat.lastModified;
+      if (modified == null || DateTime.now().difference(modified) < const Duration(hours: 24)) continue;
       freed += stat.bytes;
       await entity.delete(recursive: true);
     }
