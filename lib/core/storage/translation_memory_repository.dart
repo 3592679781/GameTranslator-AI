@@ -233,12 +233,21 @@ class TranslationMemoryRepository implements TranslationCache {
     return before.read<int>('total');
   }
 
+  Future<void> replaceAfterRetranslation(TranslationCacheEntry entry, String target, String model) async {
+    final now = DateTime.now().millisecondsSinceEpoch;
+    await database.customStatement(
+      'UPDATE cache SET target = ?, model = ?, updated_at = ?, last_used_at = ?, is_locked = 0, glossary_stale = 0 WHERE source_hash = ? AND project_id = ?',
+      [target, model, now, now, _hash(entry.source, entry.sourceLanguage, entry.targetLanguage, entry.projectId), entry.projectId],
+    );
+  }
+
   Future<void> markGlossaryStale(TranslationCacheEntry entry) async {
     await database.customStatement('UPDATE cache SET glossary_stale = 1 WHERE source_hash = ? AND project_id = ?',
       [_hash(entry.source, entry.sourceLanguage, entry.targetLanguage, entry.projectId), entry.projectId]);
   }
 
   Future<void> saveLocked(String source, String target, String sourceLanguage, String targetLanguage, String model) async {
+    if ((await loadPolicy()).mode == CacheRetentionMode.none) return;
     final normalized = TranslationTextNormalizer.normalize(source);
     if (normalized.isEmpty || target.trim().isEmpty) return;
     final now = DateTime.now().millisecondsSinceEpoch;
@@ -252,7 +261,7 @@ class TranslationMemoryRepository implements TranslationCache {
 
   Future<void> _enforcePolicy(CachePolicy policy) async {
     if (policy.mode == CacheRetentionMode.none) {
-      await database.customStatement('DELETE FROM cache WHERE project_id = ? AND is_locked = 0', [_projectId]);
+      await database.customStatement('DELETE FROM cache WHERE project_id = ?', [_projectId]);
       return;
     }
     if (policy.mode == CacheRetentionMode.days7 || policy.mode == CacheRetentionMode.days30 || policy.mode == CacheRetentionMode.days90) {
@@ -288,7 +297,8 @@ class TranslationMemoryRepository implements TranslationCache {
 
   Future<String> exportJson() async {
     final rows = await database.customSelect(
-      'SELECT source_text, source_language, target_language, target, model, updated_at, project_id, is_locked FROM cache ORDER BY updated_at DESC',
+      'SELECT source_text, source_language, target_language, target, model, updated_at, project_id, is_locked FROM cache WHERE project_id = ? ORDER BY updated_at DESC',
+      variables: [Variable.withString(_projectId)],
     ).get();
     return const JsonEncoder.withIndent('  ').convert({
       'format': 'game-translator-memory-v1',
