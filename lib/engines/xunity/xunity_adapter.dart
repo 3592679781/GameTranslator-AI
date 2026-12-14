@@ -151,17 +151,64 @@ class XUnityAdapter implements EngineAdapter {
     return -1;
   }
 
-  String _decode(String value) => value
-      .replaceAll(r'\n', '\n')
-      .replaceAll(r'\r', '\r')
-      .replaceAll(r'\=', '=')
-      .replaceAll(r'\\', r'\');
+  /// Decode XUnity's escaped translation-line format in one pass.
+  ///
+  /// A one-pass decoder is important: replacing \\n before \\\\ would
+  /// otherwise turn a literal backslash followed by "n" into a newline.
+  String _decode(String value) {
+    final output = StringBuffer();
+    for (var i = 0; i < value.length; i++) {
+      final char = value[i];
+      if (char != r'\\' || i + 1 >= value.length) {
+        output.write(char);
+        continue;
+      }
+      final next = value[++i];
+      switch (next) {
+        case 'n':
+          output.write('\\n');
+          break;
+        case 'r':
+          output.write('\\r');
+          break;
+        case '=':
+          output.write('=');
+          break;
+        case r'\\':
+          output.write(r'\\');
+          break;
+        default:
+          // Preserve unknown escapes instead of silently dropping data.
+          output
+            ..write(r'\\')
+            ..write(next);
+      }
+    }
+    return output.toString();
+  }
 
-  String _encode(String value) => value
-      .replaceAll(r'\', r'\\')
-      .replaceAll('=', r'\=')
-      .replaceAll('\n', r'\n')
-      .replaceAll('\r', r'\r');
+  String _encode(String value) {
+    final output = StringBuffer();
+    for (final char in value.split('')) {
+      switch (char) {
+        case r'\\':
+          output.write(r'\\\\');
+          break;
+        case '=':
+          output.write(r'\\=');
+          break;
+        case '\\n':
+          output.write(r'\\n');
+          break;
+        case '\\r':
+          output.write(r'\\r');
+          break;
+        default:
+          output.write(char);
+      }
+    }
+    return output.toString();
+  }
 
   void _validateRelativePath(String value) {
     final normalized = p.normalize(value);
