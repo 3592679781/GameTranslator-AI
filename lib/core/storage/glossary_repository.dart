@@ -207,7 +207,7 @@ class GlossaryRepository {
 
   String _csvCell(String value) {
     if (!value.contains(',') && !value.contains('"') && !value.contains('\n') && !value.contains('\r')) return value;
-    return '"\${value.replaceAll('"', '""')}"';
+    return '"${value.replaceAll('"', '""')}"';
   }
 
   List<List<String>> _parseCsv(String input) {
