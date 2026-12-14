@@ -56,6 +56,8 @@ class TranslationMemoryRepository implements TranslationCache, LockAwareTranslat
   static bool _sessionInitialized = false;
   static const _policyKey = 'translation_cache_policy_v1';
   static const _activeProjectKey = 'translation_cache_active_project_v1';
+  CachePolicy? _cachedPolicy;
+  int _pendingSaves = 0;
 
   Future<void> activateProject(String projectId) async {
     final policy = await loadPolicy();
@@ -76,14 +78,18 @@ class TranslationMemoryRepository implements TranslationCache, LockAwareTranslat
   }
 
   Future<CachePolicy> loadPolicy() async {
+    final cached = _cachedPolicy;
+    if (cached != null) return cached;
     final rows = await database.customSelect('SELECT value FROM settings WHERE key = ?', variables: [Variable.withString(_policyKey)]).get();
-    if (rows.isEmpty) return const CachePolicy();
-    try { return CachePolicy.fromJson(Map<String, dynamic>.from(jsonDecode(rows.first.read<String>('value')) as Map)); }
-    catch (_) { return const CachePolicy(); }
+    if (rows.isEmpty) return _cachedPolicy = const CachePolicy();
+    try { return _cachedPolicy = CachePolicy.fromJson(Map<String, dynamic>.from(jsonDecode(rows.first.read<String>('value')) as Map)); }
+    catch (_) { return _cachedPolicy = const CachePolicy(); }
   }
 
   Future<void> savePolicy(CachePolicy policy) async {
+    _cachedPolicy = policy;
     await database.customStatement('INSERT INTO settings(key, value) VALUES(?, ?) ON CONFLICT(key) DO UPDATE SET value=excluded.value', [_policyKey, jsonEncode(policy.toJson())]);
+    _pendingSaves = 0;
     await _enforcePolicy(policy);
   }
 
@@ -140,7 +146,10 @@ class TranslationMemoryRepository implements TranslationCache, LockAwareTranslat
         await database.customStatement('UPDATE cache SET last_used_at = ? WHERE project_id = ? AND source_hash IN ($placeholders)', [DateTime.now().millisecondsSinceEpoch, _projectId, ...chunk.map((s) => _hash(s, sourceLanguage, targetLanguage))]);
       }
     }
-    await _enforcePolicy(await loadPolicy());
+    final policy = await loadPolicy();
+    if (policy.mode == CacheRetentionMode.days7 || policy.mode == CacheRetentionMode.days30 || policy.mode == CacheRetentionMode.days90 || policy.mode == CacheRetentionMode.none) {
+      await _enforcePolicy(policy);
+    }
     return results;
   }
 
@@ -160,7 +169,11 @@ class TranslationMemoryRepository implements TranslationCache, LockAwareTranslat
       WHERE cache.is_locked = 0
     ''', [_hash(normalized, sourceLanguage, targetLanguage), normalized, sourceLanguage,
       targetLanguage, target, model, now, _projectId, now]);
-    await _enforcePolicy(policy);
+    _pendingSaves++;
+    if (_pendingSaves >= 50) {
+      _pendingSaves = 0;
+      await _enforcePolicy(policy);
+    }
   }
 
   Future<int> count({String query = '', bool allProjects = false}) async {
@@ -301,6 +314,11 @@ class TranslationMemoryRepository implements TranslationCache, LockAwareTranslat
       return;
     }
     if (policy.mode != CacheRetentionMode.bounded) return;
+    final totals = await database.customSelect(
+      'SELECT COUNT(*) AS total, COALESCE(SUM(length(CAST(source_text AS BLOB)) + length(CAST(target AS BLOB)), 0) AS bytes FROM cache WHERE project_id = ? AND is_locked = 0',
+      variables: [Variable.withString(_projectId)],
+    ).getSingle();
+    if (totals.read<int>('total') <= policy.maxEntries && totals.read<int>('bytes') <= policy.maxBytes) return;
     final rows = await database.customSelect(
       'SELECT source_hash, length(CAST(source_text AS BLOB)) + length(CAST(target AS BLOB)) AS bytes FROM cache WHERE project_id = ? AND is_locked = 0 ORDER BY CASE WHEN length(source_text) <= 120 THEN 0 ELSE 1 END, last_used_at DESC',
       variables: [Variable.withString(_projectId)],
