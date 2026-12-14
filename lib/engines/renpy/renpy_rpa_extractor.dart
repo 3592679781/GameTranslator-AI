@@ -180,8 +180,10 @@ class _PickleReader {
       final op = _u8();
       switch (op) {
         case 0x80:
-          if (_u8() > 2) throw const FormatException('暂不支持 Pickle 协议 3 以上。');
+          if (_u8() > 5) throw const FormatException('暂不支持 Pickle 协议 6 以上。');
           break;
+        case 0x95: _take(8); break; // FRAME header; opcodes remain in the same stream.
+        case 0x94: memo[(memo.keys.isEmpty ? 0 : memo.keys.reduce((a, b) => a > b ? a : b) + 1)] = _peek(); break; // MEMOIZE
         case 0x2e:
           if (stack.length != 1) throw const FormatException('Pickle 栈状态无效。');
           return stack.single;
@@ -190,6 +192,9 @@ class _PickleReader {
         case 0x5d: stack.add(<Object?>[]); break;
         case 0x4e: stack.add(null); break;
         case 0x55: stack.add(_PBytes(_takeBytes(_u8()))); break;
+        case 0x43: stack.add(_PBytes(_takeBytes(_u8()))); break; // SHORT_BINBYTES
+        case 0x42: stack.add(_PBytes(_takeBytes(_length()))); break; // BINBYTES
+        case 0x8c: stack.add(utf8.decode(_takeBytes(_u8()))); break; // SHORT_BINUNICODE
         case 0x54: stack.add(_PBytes(_takeBytes(_length()))); break;
         case 0x58: stack.add(utf8.decode(_takeBytes(_length()))); break;
         case 0x4a: stack.add(d.getInt32(_take(4), Endian.little)); break;
