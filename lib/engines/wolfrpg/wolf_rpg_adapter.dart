@@ -92,22 +92,24 @@ class WolfRpgAdapter implements EngineAdapter {
     }
     final result = <TranslationEntry>[];
     final unsupportedCommonEvents = <String>[];
-    final databasePairs = <({String dataPath, String projectPath})>[];
-    final filesByPath = <String, File>{};
+    final unsupportedDatabases = <String>[];
+    final filesByPath = <String, ({String path, File file})>{};
     await for (final entity in root.list(recursive: true, followLinks: false)) {
       if (entity is File) {
         final relative = p.relative(entity.path, from: root.path).replaceAll('\\\\', '/');
-        filesByPath[relative.toLowerCase()] = entity;
+        filesByPath[relative.toLowerCase()] = (path: relative, file: entity);
       }
     }
     for (final item in filesByPath.entries) {
       if (!item.key.toLowerCase().endsWith('.project')) continue;
-      final dataPath = item.key.substring(0, item.key.length - '.project'.length) + '.dat';
-      final dataFile = filesByPath[dataPath];
-      if (dataFile == null) continue;
-      final projectFile = item.value;
+      final projectPath = item.value.path;
+      final dataPath = projectPath.substring(0, projectPath.length - '.project'.length) + '.dat';
+      final dataRecord = filesByPath[dataPath.toLowerCase()];
+      if (dataRecord == null) continue;
+      final dataFile = dataRecord.file;
+      final actualDataPath = dataRecord.path;
+      final projectFile = item.value.file;
       if (!item.key.toLowerCase().contains('basicdata/')) continue;
-      databasePairs.add((dataPath: dataPath, projectPath: item.key));
       try {
         final schema = _databaseProjectParser.parse(
           Uint8List.fromList(await projectFile.readAsBytes()),
@@ -117,15 +119,15 @@ class WolfRpgAdapter implements EngineAdapter {
         for (final value in database.stringValues.where((value) => value.isTranslatable && value.source.trim().isNotEmpty)) {
           final locator = 'database:' + value.locator;
           result.add(TranslationEntry(
-            id: sha1.convert(utf8.encode('wolfrpg|$dataPath|$locator')).toString(),
-            file: dataPath,
+            id: sha1.convert(utf8.encode('wolfrpg|$actualDataPath|$locator')).toString(),
+            file: actualDataPath,
             locator: locator,
             source: value.source,
             context: 'WOLF RPG database (read-only) / ' + value.context,
           ));
         }
       } on FormatException catch (error) {
-        unsupportedCommonEvents.add('$dataPath / $item：${error.message}');
+        unsupportedDatabases.add('$actualDataPath：${error.message}');
       }
     }
     await for (final entity in root.list(recursive: true, followLinks: false)) {
@@ -175,6 +177,9 @@ class WolfRpgAdapter implements EngineAdapter {
           context: 'WOLF RPG loose UTF-8 text resource',
         ));
       }
+    }
+    if (unsupportedDatabases.isNotEmpty) {
+      throw FormatException('发现无法解析的 WOLF 数据库文件：${unsupportedDatabases.join('；')}。当前数据库解析仅支持已识别的旧版未压缩 UTF-8 .dat 与配套 .project；压缩数据库、CP932 和未知版本暂不支持。');
     }
     if (unsupportedCommonEvents.isNotEmpty) {
       throw FormatException(
