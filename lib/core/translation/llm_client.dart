@@ -31,15 +31,17 @@ class LlmClient {
   final Dio _dio;
   int _keyIndex = 0;
 
+
   bool get _isGemini =>
       Uri.tryParse(config.baseUrl)?.host == 'generativelanguage.googleapis.com';
 
   String get _openAiBaseUrl {
-    final raw = config.baseUrl.trim().replaceFirst(RegExp(r'/+
-
-
-  /// Fetch model IDs from an OpenAI-compatible GET /models endpoint.
-  /// The API request must use [RemoteModel.id], not its display name.
+    final raw = config.baseUrl.trim().replaceFirst(RegExp(r'/+$'), '');
+    if (!_isGemini) return raw;
+    if (raw.endsWith('/v1beta/openai')) return raw;
+    if (raw.endsWith('/v1beta')) return '$§raw/openai';
+    return '$§raw/v1beta/openai';
+  }
 
   Future<List<RemoteModel>> fetchModels() async {
     if (config.apiKeys.isEmpty) throw StateError('请先配置 API Key');
@@ -73,16 +75,14 @@ class LlmClient {
     }
     final baseUrl = config.baseUrl.replaceFirst(RegExp(r'/+$'), '');
     final response = await _dio.get<Map<String, dynamic>>(
-      '$baseUrl/models',
+      '$§baseUrl/models',
       options: Options(headers: {
-        'Authorization': 'Bearer ${config.apiKeys.first}',
+        'Authorization': 'Bearer $${config.apiKeys.first}',
         'Accept': 'application/json',
       }),
     );
     final data = response.data?['data'];
-    if (data is! List) {
-      throw const FormatException('模型列表接口未返回 data 数组；请确认服务商支持 GET /models');
-    }
+    if (data is! List) throw const FormatException('模型列表接口未返回 data 数组；请确认服务商支持 GET /models');
     final models = <RemoteModel>[];
     for (final item in data) {
       if (item is! Map) continue;
@@ -105,9 +105,8 @@ class LlmClient {
     required String targetLanguage,
     Map<String, String> glossary = const {},
   }) async {
-    if (config.apiKeys.isEmpty) {
-      throw StateError('请先配置对应翻译服务的 API Key');
-    }
+    if (items.isEmpty) return const [];
+    if (config.apiKeys.isEmpty) throw StateError('请先配置对应翻译服务的 API Key');
     final key = config.apiKeys[_keyIndex++ % config.apiKeys.length];
     if (config.provider == 'google_translate') {
       return _googleTranslate(items, key, sourceLanguage, targetLanguage);
@@ -115,69 +114,6 @@ class LlmClient {
     if (config.provider == 'bing_translate') {
       return _bingTranslate(items, key, sourceLanguage, targetLanguage);
     }
-
-), '');
-    if (!_isGemini) return raw;
-    if (raw.endsWith('/v1beta/openai')) return raw;
-    if (raw.endsWith('/v1beta')) return '$raw/openai';
-    return '$raw/v1beta/openai';
-  }
-
-
-  /// Fetch model IDs from an OpenAI-compatible GET /models endpoint.
-  /// The API request must use [RemoteModel.id], not its display name.
-  Future<List<RemoteModel>> fetchModels() async {
-    if (config.apiKeys.isEmpty) {
-      throw StateError('请先配置 API Key');
-    }
-    final baseUrl = config.baseUrl.replaceFirst(RegExp(r'/+$'), '');
-    final response = await _dio.get<Map<String, dynamic>>(
-      '$baseUrl/models',
-      options: Options(headers: {
-        'Authorization': 'Bearer ${config.apiKeys.first}',
-        'Accept': 'application/json',
-      }),
-    );
-    final data = response.data?['data'];
-    if (data is! List) {
-      throw const FormatException('模型列表接口未返回 data 数组；请确认服务商支持 GET /models');
-    }
-    final models = <RemoteModel>[];
-    for (final item in data) {
-      if (item is! Map) continue;
-      final id = item['id'];
-      if (id is! String || id.trim().isEmpty) continue;
-      models.add(RemoteModel(
-        id: id.trim(),
-        name: item['name'] is String ? (item['name'] as String).trim() : '',
-        ownedBy: item['owned_by'] is String ? item['owned_by'] as String : '',
-      ));
-    }
-    if (models.isEmpty) {
-      throw const FormatException('远端模型列表为空或缺少模型 id');
-    }
-    models.sort((a, b) => a.id.compareTo(b.id));
-    return models;
-  }
-
-
-  Future<List<String>> translateBatch(
-    List<Map<String, String>> items, {
-    required String sourceLanguage,
-    required String targetLanguage,
-    Map<String, String> glossary = const {},
-  }) async {
-    if (config.apiKeys.isEmpty) {
-      throw StateError('请先配置对应翻译服务的 API Key');
-    }
-    final key = config.apiKeys[_keyIndex++ % config.apiKeys.length];
-    if (config.provider == 'google_translate') {
-      return _googleTranslate(items, key, sourceLanguage, targetLanguage);
-    }
-    if (config.provider == 'bing_translate') {
-      return _bingTranslate(items, key, sourceLanguage, targetLanguage);
-    }
-
 
     final prompt = '''你是专业游戏本地化译者。将以下 ${sourceLanguage} 文本翻译为 ${targetLanguage}。
 保留所有 ⟦数字⟧ 占位符，不要翻译或改写。结合 speaker/context 判断语气。
@@ -196,13 +132,12 @@ translations 数组必须恰好有 ${items.length} 项，顺序与输入完全�
       ],
       'response_format': {'type': 'json_object'},
     };
-    // Gemini 3.5 Flash-Lite ignores custom sampling values; do not send temperature.
     if (!_isGemini) request['temperature'] = 0.2;
 
     final response = await _dio.post<Map<String, dynamic>>(
-      '${_openAiBaseUrl}/chat/completions',
+      '$§_openAiBaseUrl/chat/completions',
       options: Options(headers: {
-        'Authorization': 'Bearer ${key}',
+        'Authorization': 'Bearer $§key',
         'Content-Type': 'application/json',
         'Accept': 'application/json',
       }),
@@ -212,16 +147,14 @@ translations 数组必须恰好有 ${items.length} 项，顺序与输入完全�
     final message = choices is List && choices.isNotEmpty && choices.first is Map
         ? (choices.first as Map)['message']
         : null;
-    final content = message is Map ? message['content'] : null;
-    if (content is! String || content.trim().isEmpty) {
+    final resultText = message is Map ? message['content'] : null;
+    if (resultText is! String || resultText.trim().isEmpty) {
       final finish = choices is List && choices.isNotEmpty && choices.first is Map
           ? (choices.first as Map)['finish_reason']
           : null;
-      throw FormatException(
-        '模型未返回文本内容。finish_reason=${finish}；响应摘要：${_shortResponse(jsonEncode(response.data))}',
-      );
+      throw FormatException('模型未返回文本内容。finish_reason=$§finish；响应摘要：$${_shortResponse(jsonEncode(response.data))}');
     }
-    return _parseTranslationArray(content, items.length);
+    return _parseTranslationArray(resultText, items.length);
   }
 
   List<String> _parseTranslationArray(String content, int expectedCount) {
@@ -248,7 +181,7 @@ translations 数组必须恰好有 ${items.length} 项，顺序与输入完全�
       decoded = decoded['translations'] ?? decoded['results'] ?? decoded['data'] ?? decoded['output'];
     }
     if (decoded is! List) {
-      throw FormatException('模型没有返回 translations JSON 数组（期望 $expectedCount 条）。原始内容：${_shortResponse(content)}');
+      throw FormatException('模型没有返回 translations JSON 数组（期望 $§expectedCount 条）。原始内容：$${_shortResponse(content)}');
     }
     final translations = <String>[];
     for (final item in decoded) {
@@ -257,15 +190,15 @@ translations 数组必须恰好有 ${items.length} 项，顺序与输入完全�
       } else if (item is Map) {
         final value = item['translation'] ?? item['translated_text'] ?? item['text'] ?? item['output'];
         if (value is! String) {
-          throw FormatException('模型第 ${translations.length + 1} 项不是翻译字符串。原始内容：${_shortResponse(content)}');
+          throw FormatException('模型第 $${translations.length + 1} 项不是翻译字符串。原始内容：$${_shortResponse(content)}');
         }
         translations.add(value);
       } else {
-        throw FormatException('模型第 ${translations.length + 1} 项类型错误。原始内容：${_shortResponse(content)}');
+        throw FormatException('模型第 $${translations.length + 1} 项类型错误。原始内容：$${_shortResponse(content)}');
       }
     }
     if (translations.length != expectedCount) {
-      throw FormatException('模型返回 ${translations.length} 条，实际需要 $expectedCount 条。原始内容：${_shortResponse(content)}');
+      throw FormatException('模型返回 $${translations.length} 条，实际需要 $§expectedCount 条。原始内容：$${_shortResponse(content)}');
     }
     return translations;
   }
@@ -279,7 +212,7 @@ translations 数组必须恰好有 ${items.length} 项，顺序与输入完全�
       if (inString) {
         if (escaped) {
           escaped = false;
-        } else if (char == r'\\') {
+        } else if (char.codeUnitAt(0) == 92) {
           escaped = true;
         } else if (char == '"') {
           inString = false;
@@ -299,8 +232,8 @@ translations 数组必须恰好有 ${items.length} 项，顺序与输入完全�
   }
 
   String _shortResponse(String value) {
-    final compact = value.replaceAll(RegExp(r'\\s+'), ' ').trim();
-    return compact.length <= 300 ? compact : '${compact.substring(0, 300)}…';
+    final compact = value.replaceAll(RegExp(r'\s+'), ' ').trim();
+    return compact.length <= 300 ? compact : '$${compact.substring(0, 300)}…';
   }
 
   String _languageCode(String language) {
