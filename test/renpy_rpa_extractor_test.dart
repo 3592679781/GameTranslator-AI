@@ -134,7 +134,6 @@ List<int> _rpaProtocol4Pickle(String path, int dataOffset, int dataLength, int p
     0x94, // MEMOIZE
     0x5d, // EMPTY_LIST
     0x94, // MEMOIZE
-    0x28, // MARK
     0x4b, dataOffset, // BININT1 offset
     0x4b, dataLength, // BININT1 length
     0x86, // TUPLE2
@@ -154,12 +153,10 @@ List<int> _rpa3Pickle(String path, int encodedOffset, int encodedLength) {
     0x28, // MARK
     0x55, name.length, ...name, // SHORT_BINSTRING
     0x5d, // EMPTY_LIST
-    0x28, // MARK
     0x4a, ..._i32(encodedOffset),
     0x4a, ..._i32(encodedLength),
     0x86, // TUPLE2
     0x61, // APPEND
-    0x65, // APPENDS
     0x75, // SETITEMS
     0x2e, // STOP
   ];
