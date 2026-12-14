@@ -74,6 +74,24 @@ class _StorageManagerPageState extends ConsumerState<StorageManagerPage> {
               ),
             ),
             const SizedBox(height: 12),
+            if (overview != null && overview.databaseFiles.isNotEmpty)
+              Card(
+                child: Padding(
+                  padding: const EdgeInsets.all(14),
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    const Text('项目数据库', style: TextStyle(fontWeight: FontWeight.w700)),
+                    const SizedBox(height: 6),
+                    for (final file in overview.databaseFiles)
+                      Row(children: [
+                        Expanded(child: Text(file.name, style: Theme.of(context).textTheme.bodySmall)),
+                        Text(StorageManagerService.formatBytes(file.bytes), style: Theme.of(context).textTheme.bodySmall),
+                      ]),
+                    const SizedBox(height: 6),
+                    const Text('数据库包含项目文本、术语表、翻译缓存和任务记录。请通过应用内对应页面清理，不要直接删除数据库文件。', style: TextStyle(fontSize: 12)),
+                  ]),
+                ),
+              ),
+            const SizedBox(height: 12),
             Card(
               child: Padding(
                 padding: const EdgeInsets.all(16),
