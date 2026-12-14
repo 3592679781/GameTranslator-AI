@@ -65,8 +65,6 @@ class RenpyAdapter implements EngineAdapter {
         }
         i = parsed.endLine;
       }
-    }
-    }
 
       // rpycdec emits dialogue blocks as a commented source line followed by
       // a translated say statement. Import both so compiled dialogue is not
@@ -94,6 +92,7 @@ class RenpyAdapter implements EngineAdapter {
           break;
         }
       }
+    }
     return entries;
   }
 
