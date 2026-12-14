@@ -42,7 +42,7 @@ class LlmClient {
           for (var i = 0; i < config.apiKeys.length; i++)
             _AsyncSemaphore(
               i < config.apiKeyConcurrencyLimits.length
-                  ? config.apiKeyConcurrencyLimits[i].clamp(1, 10)
+                  ? config.apiKeyConcurrencyLimits[i].clamp(1, 10).toInt()
                   : 1,
             ),
         ];
