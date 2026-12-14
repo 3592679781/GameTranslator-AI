@@ -32,7 +32,7 @@ class AppSettings {
   final int maxConcurrentBatches;
   final int maxRetries;
   final bool filterGlossaryPerBatch;
-  LlmConfig toLlmConfig() => LlmConfig(baseUrl: baseUrl, model: model, apiKeys: [for (var i = 0; i < apiKeys.length; i++) if (i >= apiKeyEnabled.length || apiKeyEnabled[i]) apiKeys[i]], apiKeyStartIndex: _enabledStartIndex, apiKeyConcurrencyLimits: [for (var i = 0; i < apiKeys.length; i++) if (i >= apiKeyEnabled.length || apiKeyEnabled[i]) (i < apiKeyConcurrencyLimits.length ? apiKeyConcurrencyLimits[i] : 1)], provider: provider, region: region);
+  LlmConfig toLlmConfig() => LlmConfig(baseUrl: baseUrl, model: model, apiKeys: [for (var i = 0; i < apiKeys.length; i++) if (i >= apiKeyEnabled.length || apiKeyEnabled[i]) apiKeys[i]], apiKeyStartIndex: _enabledStartIndex, apiKeyConcurrencyLimits: [for (var i = 0; i < apiKeys.length; i++) if (i >= apiKeyEnabled.length || apiKeyEnabled[i]) (i < apiKeyConcurrencyLimits.length ? apiKeyConcurrencyLimits[i] : 2)], provider: provider, region: region);
   int get _enabledStartIndex { final enabled = [for (var i = 0; i < apiKeys.length; i++) if (i >= apiKeyEnabled.length || apiKeyEnabled[i]) i]; final at = enabled.indexOf(activeApiKeyIndex); return at < 0 ? 0 : at; }
   Map<String, dynamic> toJson() => {'apiKeyEnabled': apiKeyEnabled, 'apiKeyConcurrencyLimits': apiKeyConcurrencyLimits, 'baseUrl': baseUrl, 'model': model, 'apiKeys': apiKeys, 'apiKeyNotes': apiKeyNotes, 'activeApiKeyIndex': activeApiKeyIndex, 'provider': provider, 'region': region, 'batchSize': batchSize, 'maxConcurrentBatches': maxConcurrentBatches, 'maxRetries': maxRetries, 'filterGlossaryPerBatch': filterGlossaryPerBatch};
   factory AppSettings.fromJson(Map<String, dynamic> json) => AppSettings(

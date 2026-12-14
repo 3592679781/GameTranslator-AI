@@ -63,7 +63,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
         keyNotes.text = settings.apiKeyNotes.join('\n');
         activeApiKeyIndex = settings.activeApiKeyIndex;
       keyEnabled = List.generate(settings.apiKeys.length, (i) => i < settings.apiKeyEnabled.length ? settings.apiKeyEnabled[i] : true);
-      keyConcurrencyLimits = List.generate(settings.apiKeys.length, (i) => i < settings.apiKeyConcurrencyLimits.length ? settings.apiKeyConcurrencyLimits[i] : 1);
+      keyConcurrencyLimits = List.generate(settings.apiKeys.length, (i) => i < settings.apiKeyConcurrencyLimits.length ? settings.apiKeyConcurrencyLimits[i] : 2);
         selectedPreset = settings.provider == 'google_translate' ? 'google_translate' : settings.provider == 'bing_translate' ? 'bing_translate' : base.text.contains('generativelanguage.googleapis.com') ? 'gemini' : base.text.contains('openrouter.ai') ? 'openrouter' : base.text.contains('api.groq.com') ? 'groq' : base.text.contains('api.sambanova.ai') ? 'sambanova' : base.text.contains('api.deepseek.com') ? 'deepseek' : base.text.contains('dashscope.aliyuncs.com') ? 'qwen' : base.text.contains('api.siliconflow.cn') ? 'siliconflow' : base.text.contains('open.bigmodel.cn') ? 'zhipu' : 'custom';
         provider = settings.provider;
         region.text = settings.region;
@@ -115,7 +115,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
   }
 
   List<String> _parseKeys() => keys.text.split(RegExp(r'[,;\n]')).map((e) => e.trim()).where((e) => e.isNotEmpty).toList();
-  AppSettings _current() => AppSettings(baseUrl: base.text.trim(), model: model.text.trim(), apiKeys: _parseKeys(), apiKeyNotes: keyNotes.text.split('\n').map((e) => e.trim()).toList(), activeApiKeyIndex: activeApiKeyIndex, provider: provider, region: region.text.trim(), batchSize: batchSize, maxConcurrentBatches: maxConcurrentBatches, maxRetries: maxRetries, filterGlossaryPerBatch: filterGlossaryPerBatch, apiKeyEnabled: List.generate(_parseKeys().length, (i) => i < keyEnabled.length ? keyEnabled[i] : true), apiKeyConcurrencyLimits: List.generate(_parseKeys().length, (i) => i < keyConcurrencyLimits.length ? keyConcurrencyLimits[i] : 1));
+  AppSettings _current() => AppSettings(baseUrl: base.text.trim(), model: model.text.trim(), apiKeys: _parseKeys(), apiKeyNotes: keyNotes.text.split('\n').map((e) => e.trim()).toList(), activeApiKeyIndex: activeApiKeyIndex, provider: provider, region: region.text.trim(), batchSize: batchSize, maxConcurrentBatches: maxConcurrentBatches, maxRetries: maxRetries, filterGlossaryPerBatch: filterGlossaryPerBatch, apiKeyEnabled: List.generate(_parseKeys().length, (i) => i < keyEnabled.length ? keyEnabled[i] : true), apiKeyConcurrencyLimits: List.generate(_parseKeys().length, (i) => i < keyConcurrencyLimits.length ? keyConcurrencyLimits[i] : 2));
 
 
 
@@ -190,7 +190,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
         keyNotes.text = next.settings.apiKeyNotes.join('\n');
         activeApiKeyIndex = next.settings.activeApiKeyIndex;
         keyEnabled = List.generate(next.settings.apiKeys.length, (i) => i < next.settings.apiKeyEnabled.length ? next.settings.apiKeyEnabled[i] : true);
-        keyConcurrencyLimits = List.generate(next.settings.apiKeys.length, (i) => i < next.settings.apiKeyConcurrencyLimits.length ? next.settings.apiKeyConcurrencyLimits[i] : 1);
+        keyConcurrencyLimits = List.generate(next.settings.apiKeys.length, (i) => i < next.settings.apiKeyConcurrencyLimits.length ? next.settings.apiKeyConcurrencyLimits[i] : 2);
         provider = next.settings.provider;
         region.text = next.settings.region;
         batchSize = next.settings.batchSize;
@@ -323,7 +323,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     final notes = keyNotes.text.split('\n');
     while (notes.length < items.length) { notes.add(''); }
     final enabled = List.generate(items.length, (i) => i < keyEnabled.length ? keyEnabled[i] : true);
-    final limits = List.generate(items.length, (i) => i < keyConcurrencyLimits.length ? keyConcurrencyLimits[i] : 1);
+    final limits = List.generate(items.length, (i) => i < keyConcurrencyLimits.length ? keyConcurrencyLimits[i] : 2);
     if (newIndex > oldIndex) newIndex--;
     var nextActiveIndex = activeApiKeyIndex;
     if (activeApiKeyIndex == oldIndex) {
@@ -358,7 +358,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     final merged = [...existing, ...incoming.where((key) => !existing.contains(key))];
     keys.text = merged.join('\n');
     while (keyEnabled.length < merged.length) { keyEnabled.add(true); }
-    while (keyConcurrencyLimits.length < merged.length) { keyConcurrencyLimits.add(1); }
+    while (keyConcurrencyLimits.length < merged.length) { keyConcurrencyLimits.add(2); }
     setState(() { status = '已导入 ${merged.length - existing.length} 个新 Key'; statusOk = true; });
   }
 
@@ -366,7 +366,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     final items = _parseKeys();
     final notes = keyNotes.text.split('\n');
     while (keyEnabled.length < items.length) { keyEnabled.add(true); }
-    while (keyConcurrencyLimits.length < items.length) { keyConcurrencyLimits.add(1); }
+    while (keyConcurrencyLimits.length < items.length) { keyConcurrencyLimits.add(2); }
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       Row(children: [
         Expanded(child: Text('API Key（${items.length}）', style: const TextStyle(fontWeight: FontWeight.w700))),
@@ -432,7 +432,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     setState(() { testing = true; status = '正在单独测试 Key ${index + 1}…'; statusOk = null; });
     try {
       final cfg = _current();
-      final single = AppSettings(baseUrl: cfg.baseUrl, model: cfg.model, apiKeys: [all[index]], apiKeyConcurrencyLimits: [index < keyConcurrencyLimits.length ? keyConcurrencyLimits[index] : 1], provider: cfg.provider, region: cfg.region);
+      final single = AppSettings(baseUrl: cfg.baseUrl, model: cfg.model, apiKeys: [all[index]], apiKeyConcurrencyLimits: [index < keyConcurrencyLimits.length ? keyConcurrencyLimits[index] : 2], provider: cfg.provider, region: cfg.region);
       final result = await LlmClient(single.toLlmConfig()).translateBatch(const [{'source':'Hello'}], sourceLanguage: 'English', targetLanguage: '简体中文');
       if (mounted) setState(() { status = 'Key ${index + 1} 测试成功：${result.first}'; statusOk = true; });
     } on DioException catch (error) {
@@ -554,7 +554,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
             keyConcurrencyLimits = List.generate(_parseKeys().length, (i) {
               final enabled = i >= keyEnabled.length || keyEnabled[i];
               return enabled ? recommended.clamp(1, 4).toInt() :
-                  (i < keyConcurrencyLimits.length ? keyConcurrencyLimits[i] : 1);
+                  (i < keyConcurrencyLimits.length ? keyConcurrencyLimits[i] : 2);
             });
           }
         });
@@ -676,7 +676,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     const SizedBox(height: 12),
     _buildApiKeyCards(),
     const SizedBox(height: 6),
-    const Text('启用的 Key 按卡片顺序轮换；停用的 Key 会跳过。每张卡片可单独设置同时处理请求数（1–4 路），总并发仍受下方“并发批次数”限制。遇到 429 会按服务端 Retry-After 等待，重试时会继续轮换 Key。备注、启用状态、并发上限和顺序都会随当前配置保存。', style: TextStyle(fontSize: 12)),
+    const Text('启用的 Key 按卡片顺序轮换；停用的 Key 会跳过。每张卡片可单独设置同时处理请求数（默认 2 路，可调 1–4 路），总并发仍受下方“并发批次数”限制。遇到 429 会按服务端 Retry-After 等待，重试时会继续轮换 Key。备注、启用状态、并发上限和顺序都会随当前配置保存。', style: TextStyle(fontSize: 12)),
     const SizedBox(height: 6), const Text('测试接口会实际发起一次翻译请求。免费额度和超额计费由服务商决定。', style: TextStyle(fontSize: 12)),
     const SizedBox(height: 12),
     Row(children: [Expanded(child: OutlinedButton(onPressed: loading || saving || testing || fetchingModels ? null : _test, child: Text(testing ? '测试中…' : '测试接口'))), const SizedBox(width: 10), Expanded(child: FilledButton(onPressed: loading || saving || fetchingModels ? null : _save, child: Text(saving ? '保存中…' : '安全保存')))]),
@@ -721,7 +721,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
             maxConcurrentBatches = suggested;
             keyConcurrencyLimits = List.generate(_parseKeys().length, (i) {
               final enabled = i >= keyEnabled.length || keyEnabled[i];
-              return enabled ? suggested : (i < keyConcurrencyLimits.length ? keyConcurrencyLimits[i] : 1);
+              return enabled ? suggested : (i < keyConcurrencyLimits.length ? keyConcurrencyLimits[i] : 2);
             });
           }),
           child: const Text('应用保守建议值'),
