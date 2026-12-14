@@ -80,7 +80,10 @@ class TranslationService {
             targetLanguage: targetLanguage,
             glossary: filterGlossaryPerBatch
                 ? Map.fromEntries(glossary.entries.where((term) =>
-                    indexes.any((index) => output[index].source.toLowerCase().contains(term.key.toLowerCase()))))
+                    indexes.any((index) => _containsGlossaryTerm(
+                      output[index].source,
+                      term.key,
+                    ))))
                 : glossary,
             maxRetries: maxRetries,
           );
@@ -174,6 +177,79 @@ class TranslationService {
       }
     }
     throw lastError ?? const FormatException('翻译批次失败，未获得有效结果。');
+  }
+
+  bool _containsGlossaryTerm(String text, String term) {
+    if (term.isEmpty) return false;
+    if (RegExp(r'^[A-Za-z0-9 _+.-]+
+    if (error is FormatException) return true;
+    final message = error.toString().toLowerCase();
+    return message.contains('token limit') ||
+        message.contains('max tokens') ||
+        message.contains('context length') ||
+        message.contains('too many tokens') ||
+        message.contains('response was truncated') ||
+        message.contains('incomplete response');
+  }
+
+}
+
+class TranslationBatchException implements Exception {
+  const TranslationBatchException(this.entryIndexes, this.cause);
+  final List<int> entryIndexes;
+  final Object cause;
+  @override String toString() => '翻译批次失败（条目索引：${entryIndexes.join(', ')}）：$cause';
+}
+
+/// Cooperative pause/resume/cancel control. Pausing takes effect between
+/// translation batches so an in-flight API request can finish safely.
+class TranslationTaskControl {
+  bool _paused = false;
+  bool _cancelled = false;
+  Completer<void>? _resumeSignal;
+
+  bool get isPaused => _paused;
+  bool get isCancelled => _cancelled;
+
+  void pause() {
+    if (_paused || _cancelled) return;
+    _paused = true;
+    _resumeSignal = Completer<void>();
+  }
+
+  void resume() {
+    if (!_paused) return;
+    _paused = false;
+    final signal = _resumeSignal;
+    _resumeSignal = null;
+    if (signal != null && !signal.isCompleted) signal.complete();
+  }
+
+  void cancel() {
+    _cancelled = true;
+    resume();
+  }
+
+  Future<void> checkpoint() async {
+    while (_paused && !_cancelled) {
+      await _resumeSignal?.future;
+    }
+    if (_cancelled) throw const TranslationCancelledException();
+  }
+}
+
+class TranslationCancelledException implements Exception {
+  const TranslationCancelledException();
+  @override
+  String toString() => '翻译任务已取消';
+}
+).hasMatch(term)) {
+      return RegExp(
+        r'(?<![A-Za-z0-9_])' + RegExp.escape(term) + r'(?![A-Za-z0-9_])',
+        caseSensitive: false,
+      ).hasMatch(text);
+    }
+    return text.contains(term);
   }
 
   bool _shouldSplitBatch(Object error) {
