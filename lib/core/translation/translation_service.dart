@@ -123,7 +123,13 @@ class TranslationService {
       final indexes = groupEntry.value;
       final normalized = normalizedByKey[key]!;
       final cached = cachedTranslations[normalized];
-      if (cached != null && cached.isNotEmpty) {
+      final requiredTerms = normalizedGlossary.entries
+          .where((term) => _containsGlossaryTerm(normalized, term.key))
+          .map((term) => term.value)
+          .where((value) => value.isNotEmpty);
+      final cacheConflictsWithGlossary = cached != null &&
+          requiredTerms.any((required) => !cached.contains(required));
+      if (cached != null && cached.isNotEmpty && !cacheConflictsWithGlossary) {
         cacheHits += indexes.length;
         for (final index in indexes) {
           output[index] = output[index].copyWith(target: cached, status: EntryStatus.translated);
