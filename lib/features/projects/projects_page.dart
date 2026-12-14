@@ -327,7 +327,7 @@ class _ProjectsPageState extends ConsumerState<ProjectsPage> {
             Text('Ren’Py 安卓 APK 工具', style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
           ]),
           const SizedBox(height: 8),
-          const Text('选择 Ren’Py 游戏 APK，扫描资源目录；也可以把 .rpy、.rpyc、.rpa 文件提取到应用私有工作目录。原 APK 不会被修改。'),
+          const Text('选择 Ren’Py 游戏 APK，扫描并提取脚本；支持解包 RPA、从 .rpyc 编译脚本生成对白/选项翻译模板。处理过程在本机离线运行，原 APK 不会被修改。仅处理可信来源的游戏文件。'),
           const SizedBox(height: 12),
           SizedBox(width: double.infinity, child: OutlinedButton.icon(
             onPressed: busy ? null : _inspectRenpyApk,
@@ -368,7 +368,7 @@ class _ProjectsPageState extends ConsumerState<ProjectsPage> {
     ]))),
     SliverPadding(padding: const EdgeInsets.fromLTRB(20, 0, 20, 24), sliver: SliverList(delegate: SliverChildListDelegate([
       const _EngineCard(icon: Icons.account_tree_outlined, name: 'RPG Maker MV / MZ（JSON 项目）', detail: 'JSON 地图事件、数据库与系统文本；支持对白、选项和滚动文本。', formats: 'data/*.json、MapInfos、Tilesets、Animations 等。', limitations: '加密/封包项目、XP / VX / VX Ace 的 Ruby Marshal 数据尚不支持；插件自定义结构需逐款验证。'),
-      const _EngineCard(icon: Icons.article_outlined, name: 'Ren’Py（视觉小说 / Python 脚本）', detail: '提取 Ren’Py 翻译脚本，保留引号、转义和多行文本；APK 提取、重建与安装工具列入开发。', formats: 'game/tl/**/*.rpy。', limitations: '.rpa 归档和编译后的 .rpyc 不支持；不是完整 Python 语法解析器。'),
+      const _EngineCard(icon: Icons.article_outlined, name: 'Ren’Py（视觉小说 / Python 脚本）', detail: '提取 Ren’Py 翻译脚本，保留引号、转义和多行文本；APK 提取、重建与安装工具列入开发。', formats: 'game/tl/**/*.rpy、.rpyc / .rpymc 编译脚本生成的翻译模板、RPA 3.0/4.0 归档。', limitations: 'APK 重建、重新签名和安装尚未完成；编译脚本反编译存在版本/混淆兼容边界。'),
       const _EngineCard(icon: Icons.videogame_asset_outlined, name: 'Unity（XUnity.AutoTranslator）', detail: '识别 Unity 游戏，并导入/写回 XUnity 翻译缓存。', formats: 'BepInEx、AutoTranslator、IPA Plugins、UnityInjector 等目录中的文本缓存。', limitations: '必须先安装并运行 XUnity，且游戏目录中已有文本缓存；目前支持 BepInEx、IPA、UnityInjector 常见缓存目录。不解析 Mono / IL2CPP 程序集、AssetBundle 或 Unity 原生序列化资源。'),
       const _EngineCard(icon: Icons.grid_view_outlined, name: 'Godot Engine（CSV / PO 本地化）', detail: '通过标准本地化表提取和写回文本。', formats: 'CSV、PO 本地化文件。', limitations: '.tscn / .tres 场景资源和编译后的 .translation / .mo 暂不支持。'),
       const _EngineCard(icon: Icons.dashboard_outlined, name: 'Visionaire Studio（CSV / PO 本地化）', detail: '通过结构化本地化表提取和写回文本。', formats: 'CSV、PO 本地化文件。', limitations: '专有二进制项目资源暂不支持。'),
