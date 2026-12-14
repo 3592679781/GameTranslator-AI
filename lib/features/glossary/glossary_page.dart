@@ -204,8 +204,7 @@ class _GlossaryPageState extends ConsumerState<GlossaryPage> with SingleTickerPr
             FilledButton(onPressed: () => Navigator.pop(ctx, 'replace'), child: const Text('覆盖'))],
         ));
         if (mode == 'merge' || mode == 'replace') {
-          if (mode == 'replace') await ref.read(glossaryRepositoryProvider).clearAll();
-          final count = await ref.read(glossaryRepositoryProvider).importJson(controller.text);
+          final count = await ref.read(glossaryRepositoryProvider).importJson(controller.text, overwriteConflicts: mode == 'replace');
           await _loadTerms();
           _snack('术语导入完成：写入 $count 条');
         }
