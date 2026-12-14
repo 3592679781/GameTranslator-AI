@@ -105,6 +105,9 @@ class TranslationService {
         output[i] = entry.copyWith(target: fixed, status: EntryStatus.translated);
         continue;
       }
+      if (normalizedGlossary.keys.any((term) => _containsGlossaryTerm(entry.source, term))) {
+        glossaryHits++;
+      }
       final key = '$sourceLanguage|$targetLanguage|$normalized';
       duplicateGroups.putIfAbsent(key, () => <int>[]).add(i);
       normalizedByKey[key] = normalized;
