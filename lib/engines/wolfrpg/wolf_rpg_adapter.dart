@@ -8,6 +8,8 @@ import 'package:path/path.dart' as p;
 import '../../core/models/entry.dart';
 import '../engine_adapter.dart';
 import 'wolf_common_event_parser.dart';
+import 'wolf_database_data_parser.dart';
+import 'wolf_database_project_parser.dart';
 
 /// Conservative first-stage WOLF RPG Editor adapter.
 ///
@@ -16,6 +18,8 @@ import 'wolf_common_event_parser.dart';
 /// Compressed CommonEvent write-back and other native formats remain unsupported.
 class WolfRpgAdapter implements EngineAdapter {
   final WolfCommonEventParser _commonEventParser = const WolfCommonEventParser();
+  final WolfDatabaseProjectParser _databaseProjectParser = const WolfDatabaseProjectParser();
+  final WolfDatabaseDataParser _databaseDataParser = const WolfDatabaseDataParser();
 
   @override
   String get id => 'wolfrpg';
@@ -88,6 +92,42 @@ class WolfRpgAdapter implements EngineAdapter {
     }
     final result = <TranslationEntry>[];
     final unsupportedCommonEvents = <String>[];
+    final databasePairs = <({String dataPath, String projectPath})>[];
+    final filesByPath = <String, File>{};
+    await for (final entity in root.list(recursive: true, followLinks: false)) {
+      if (entity is File) {
+        final relative = p.relative(entity.path, from: root.path).replaceAll('\\\\', '/');
+        filesByPath[relative.toLowerCase()] = entity;
+      }
+    }
+    for (final item in filesByPath.entries) {
+      if (!item.key.toLowerCase().endsWith('.project')) continue;
+      final dataPath = item.key.substring(0, item.key.length - '.project'.length) + '.dat';
+      final dataFile = filesByPath[dataPath];
+      if (dataFile == null) continue;
+      final projectFile = item.value;
+      if (!item.key.toLowerCase().contains('basicdata/')) continue;
+      databasePairs.add((dataPath: dataPath, projectPath: item.key));
+      try {
+        final schema = _databaseProjectParser.parse(
+          Uint8List.fromList(await projectFile.readAsBytes()),
+        );
+        final database = _databaseDataParser.parse(
+          Uint8List.fromList(await dataFile.readAsBytes()), schema);
+        for (final value in database.stringValues.where((value) => value.isTranslatable && value.source.trim().isNotEmpty)) {
+          final locator = 'database:' + value.locator;
+          result.add(TranslationEntry(
+            id: sha1.convert(utf8.encode('wolfrpg|$dataPath|$locator')).toString(),
+            file: dataPath,
+            locator: locator,
+            source: value.source,
+            context: 'WOLF RPG database (read-only) / ' + value.context,
+          ));
+        }
+      } on FormatException catch (error) {
+        unsupportedCommonEvents.add('$dataPath / $item：${error.message}');
+      }
+    }
     await for (final entity in root.list(recursive: true, followLinks: false)) {
       if (entity is! File) continue;
       final relative = p.relative(entity.path, from: root.path);
@@ -178,6 +218,9 @@ class WolfRpgAdapter implements EngineAdapter {
     }
     final grouped = <String, List<TranslationEntry>>{};
     for (final entry in entries.where((entry) => entry.target?.isNotEmpty == true)) {
+      if (entry.locator.startsWith('database:')) {
+        throw FormatException('WOLF RPG 数据库文本当前为只读提取，尚未启用安全写回：${entry.file}');
+      }
       if (!_isSupportedText(entry.file) && !_isCommonEventFile(entry.file)) {
         throw FormatException('当前 WOLF RPG 阶段不支持写回此文件：${entry.file}');
       }
