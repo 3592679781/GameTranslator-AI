@@ -28,13 +28,17 @@ class RemoteModel {
 }
 
 class LlmClient {
-  LlmClient(this.config, {Dio? dio, List<LlmClient> fallbackClients = const []})
-      : _dio = dio ?? Dio(),
-        _fallbackClients = List.unmodifiable(fallbackClients);
+  LlmClient(LlmConfig config, {Dio? dio, List<LlmClient> fallbackClients = const []})
+      : config = config,
+        _dio = dio ?? Dio(),
+        _fallbackClients = List.unmodifiable(fallbackClients),
+        _keyIndex = config.apiKeys.isEmpty
+            ? 0
+            : config.apiKeyStartIndex.clamp(0, config.apiKeys.length - 1);
   final LlmConfig config;
   final Dio _dio;
   final List<LlmClient> _fallbackClients;
-  int _keyIndex = config.apiKeys.isEmpty ? 0 : config.apiKeyStartIndex.clamp(0, config.apiKeys.length - 1);
+  int _keyIndex;
   int _routeIndex = 0;
 
 

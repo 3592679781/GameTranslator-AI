@@ -80,7 +80,6 @@ class GodotSceneTextAdapter implements EngineAdapter {
         final match = _textProperty.firstMatch(raw);
         if (match == null) throw FormatException('Godot 场景属性已变化，拒绝覆盖: ${entry.locator}');
         final equals = raw.indexOf('=');
-        final prefix = raw.substring(0, equals + 1);
         final rest = raw.substring(equals + 1);
         final leading = RegExp(r'^\s*').firstMatch(rest)!.group(0)!;
         final quotedMatch = RegExp(r'^"(?:\\.|[^"\\])*"').firstMatch(rest.substring(leading.length));

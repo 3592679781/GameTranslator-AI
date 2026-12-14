@@ -210,7 +210,7 @@ class SakiEngineAdapter implements EngineAdapter {
           throw FormatException('SKS 原文已变化，拒绝覆盖: ${entry.locator}');
         }
         final updatedRaw = _updateLanguage(
-          currentRaw!, metadata['sourceLanguage'] as String? ?? defaultLanguage,
+          currentRaw, metadata['sourceLanguage'] as String? ?? defaultLanguage,
           targetTag, entry.target!,
         );
         final updatedQuote = jsonEncode(updatedRaw);
