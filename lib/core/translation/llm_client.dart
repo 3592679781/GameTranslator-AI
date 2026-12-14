@@ -26,10 +26,14 @@ class RemoteModel {
 }
 
 class LlmClient {
-  LlmClient(this.config, {Dio? dio}) : _dio = dio ?? Dio();
+  LlmClient(this.config, {Dio? dio, List<LlmClient> fallbackClients = const []})
+      : _dio = dio ?? Dio(),
+        _fallbackClients = List.unmodifiable(fallbackClients);
   final LlmConfig config;
   final Dio _dio;
+  final List<LlmClient> _fallbackClients;
   int _keyIndex = 0;
+  int _routeIndex = 0;
 
 
   bool get _isGemini =>
@@ -100,6 +104,31 @@ class LlmClient {
   }
 
   Future<List<String>> translateBatch(
+    List<Map<String, String>> items, {
+    required String sourceLanguage,
+    required String targetLanguage,
+    Map<String, String> glossary = const {},
+  }) async {
+    if (items.isEmpty) return const [];
+    final clients = [this, ..._fallbackClients];
+    final first = _routeIndex++ % clients.length;
+    for (var offset = 0; offset < clients.length; offset++) {
+      final client = clients[(first + offset) % clients.length];
+      try {
+        return await client._translateBatchOnce(
+          items,
+          sourceLanguage: sourceLanguage,
+          targetLanguage: targetLanguage,
+          glossary: glossary,
+        );
+      } catch (_) {
+        if (offset == clients.length - 1) rethrow;
+      }
+    }
+    throw StateError('没有可用的翻译接口');
+  }
+
+  Future<List<String>> _translateBatchOnce(
     List<Map<String, String>> items, {
     required String sourceLanguage,
     required String targetLanguage,
