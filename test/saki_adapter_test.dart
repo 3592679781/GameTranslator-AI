@@ -48,6 +48,25 @@ void main() {
       expect(await File('${file.path}.game-translator.bak').exists(), isTrue);
     });
 
+    test('writes multiple translated strings on the same line without offset drift', () async {
+      final file = File('${scripts.path}/start.sks');
+      await file.writeAsString('yk happy "First line" "Second line"\\n');
+      final adapter = SakiEngineAdapter();
+      final entries = await adapter.extract(root.path);
+      expect(entries.map((entry) => entry.source), ['First line', 'Second line']);
+
+      await adapter.apply(root.path, [
+        entries[0].copyWith(target: '第一段较长的翻译文本'),
+        entries[1].copyWith(target: '第二段'),
+      ], createBackup: true, targetLanguage: '简体中文');
+
+      final updated = await adapter.extract(root.path);
+      expect(updated.map((entry) => entry.source), ['First line', 'Second line']);
+      final output = await file.readAsString();
+      expect(output, contains('/zhs 第一段较长的翻译文本/'));
+      expect(output, contains('/zhs 第二段/'));
+    });
+
     test('adds a missing target language without replacing the default text', () async {
       final file = File('${scripts.path}/start.sks');
       await file.writeAsString('"欢迎来到游戏。"\n');
