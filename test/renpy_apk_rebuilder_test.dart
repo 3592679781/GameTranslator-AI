@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:archive/archive.dart';
@@ -56,7 +57,9 @@ void main() {
         'compiled-script'.codeUnits,
       );
       expect(
-        rebuilt.find('assets/x-game/tl/chinese/script.rpy')?.content,
+        utf8.decode(
+          rebuilt.find('assets/x-game/tl/chinese/script.rpy')!.content as List<int>,
+        ),
         contains('你好'),
       );
       expect(rebuilt.find('META-INF/MANIFEST.MF'), isNull);
