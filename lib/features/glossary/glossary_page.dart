@@ -276,7 +276,7 @@ class _GlossaryPageState extends ConsumerState<GlossaryPage> with SingleTickerPr
   Future<void> _clearCache() async {
     final yes = await showDialog<bool>(context: context, builder: (ctx) => AlertDialog(
       title: const Text('清空全部翻译缓存？'),
-      content: Text('将删除 $cacheTotal 条缓存记录，此操作不可撤销。'),
+      content: const Text('将删除全部翻译缓存记录，此操作不可撤销。'),
       actions: [TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('取消')),
         FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('清空'))],
     ));
