@@ -66,7 +66,7 @@ class _StorageManagerPageState extends ConsumerState<StorageManagerPage> {
                     ),
                     const SizedBox(height: 8),
                     Text(
-                      overview == null ? '正在读取应用私有目录' : '共 ${overview.totalFiles} 个文件 · ${overview.items.length} 个目录',
+                      overview == null ? '正在读取应用私有目录' : '共 ${overview.totalFiles} 个文件 · ${overview.items.length} 个目录 · 数据库 ${StorageManagerService.formatBytes(overview.databaseBytes)}',
                       style: Theme.of(context).textTheme.bodySmall?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant),
                     ),
                   ],
@@ -84,7 +84,7 @@ class _StorageManagerPageState extends ConsumerState<StorageManagerPage> {
                     const SizedBox(height: 8),
                     const Text('Ren’Py APK 工作目录通常同时保存一份 source.apk 和提取出的 .rpy / .rpyc / .rpa 文件。重建时还会生成未签名 APK、已签名 APK，因此可能出现原 APK + 提取资源 + 两份重建包同时存在的情况。'),
                     const SizedBox(height: 8),
-                    Text('这里统计的是应用自己的工作目录和 APK 检查临时目录，不是手机全部储存空间。原始游戏目录不会被扫描或删除。', style: Theme.of(context).textTheme.bodySmall),
+                    Text('这里统计的是应用自己的工作目录、APK 检查临时目录，以及项目数据库（含缓存、术语和项目记录），不是手机全部储存空间。数据库不会在此直接删除；如需清理翻译缓存，请到「术语表 → 缓存」。原始游戏目录不会被扫描或删除。', style: Theme.of(context).textTheme.bodySmall),
                   ],
                 ),
               ),
