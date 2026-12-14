@@ -23,6 +23,8 @@ class StorageItem {
     required this.lastModified,
     required this.isActive,
     required this.largestFiles,
+    required this.sourceApkBytes,
+    required this.rebuildBytes,
   });
   final String id;
   final String name;
@@ -33,6 +35,8 @@ class StorageItem {
   final DateTime? lastModified;
   final bool isActive;
   final List<StorageFileEntry> largestFiles;
+  final int sourceApkBytes;
+  final int rebuildBytes;
   String get sizeLabel => StorageManagerService.formatBytes(bytes);
 }
 
@@ -62,7 +66,7 @@ class StorageManagerService {
         if (entity is! Directory) continue;
         final path = p.normalize(entity.absolute.path);
         final active = activeWorkspacePath != null &&
-            p.equals(path, p.normalize(Directory(activeWorkspacePath).absolute.path));
+            path == p.normalize(Directory(activeWorkspacePath).absolute.path);
         final stats = await _measure(entity);
         final name = p.basename(path);
         final isApk = name.startsWith('renpy_apk_');
@@ -80,6 +84,8 @@ class StorageManagerService {
           lastModified: stats.lastModified,
           isActive: active,
           largestFiles: (stats.files..sort((a, b) => b.bytes.compareTo(a.bytes))).take(8).toList(),
+          sourceApkBytes: stats.files.where((f) => p.basename(f.name).toLowerCase() == 'source.apk').fold(0, (n, f) => n + f.bytes),
+          rebuildBytes: stats.files.where((f) => f.name.split(p.separator).first.toLowerCase() == 'rebuilt').fold(0, (n, f) => n + f.bytes),
         ));
       }
     }
@@ -125,6 +131,36 @@ class StorageManagerService {
     final bytes = item.bytes;
     await dir.delete(recursive: true);
     return bytes;
+  }
+
+  Future<int> deleteRenpySourceApk(StorageItem item) async {
+    final file = await _validatedRenpyFile(item, 'source.apk');
+    if (!await file.exists()) return 0;
+    final bytes = await file.length();
+    await file.delete();
+    return bytes;
+  }
+
+  Future<int> deleteRenpyBuildOutputs(StorageItem item) async {
+    final root = await _validatedRenpyFile(item, 'rebuilt');
+    final directory = Directory(root.path);
+    if (!await directory.exists()) return 0;
+    final stats = await _measure(directory);
+    await directory.delete(recursive: true);
+    return stats.bytes;
+  }
+
+  Future<File> _validatedRenpyFile(StorageItem item, String child) async {
+    if (item.kind != StorageItemKind.renpyApkWorkspace || item.isActive) {
+      throw StateError('仅允许清理非活动的 Ren’Py APK 工作目录。');
+    }
+    final docs = await getApplicationDocumentsDirectory();
+    final root = p.normalize(p.join(docs.path, 'game_translator'));
+    final workspace = p.normalize(Directory(item.path).absolute.path);
+    if (!p.isWithin(root, workspace)) throw StateError('工作目录不在应用管理范围内。');
+    final target = p.normalize(p.join(workspace, child));
+    if (!p.isWithin(workspace, target)) throw StateError('拒绝访问工作目录之外的文件。');
+    return File(target);
   }
 
   Future<int> cleanTemporaryApkScans() async {
