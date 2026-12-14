@@ -11,7 +11,7 @@ class PlaceholderGuard {
     RegExp(r'\[[A-Za-z_][A-Za-z0-9_.]*\]'),
     RegExp(r'\{/?[A-Za-z][^}]*\}'),
     RegExp(r'%(?:\d+\$)?[sdif]'),
-    RegExp(r'<br\\s*/?>', caseSensitive: false),
+    RegExp(r'<br\s*/?>', caseSensitive: false),
   ];
 
   ProtectedText protect(String input) {
