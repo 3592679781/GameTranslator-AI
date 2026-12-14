@@ -281,10 +281,10 @@ class _GlossaryPageState extends ConsumerState<GlossaryPage> with SingleTickerPr
 
   @override
   Widget build(BuildContext context) {
-    final categories = ['全部', ...terms.map((e) => e.category).toSet().toList()..sort()];
+    final categories = ['全部', ...terms.map((e) => '${e.lang} · ${e.category}').toSet().toList()..sort()];
     final query = _search.text.trim().toLowerCase();
     final filtered = terms.where((t) =>
-      (category == '全部' || t.category == category) &&
+      (category == '全部' || '${t.lang} · ${t.category}' == category) &&
       (query.isEmpty || t.source.toLowerCase().contains(query) || t.target.toLowerCase().contains(query) || (t.note ?? '').toLowerCase().contains(query))
     ).toList();
     return Scaffold(
