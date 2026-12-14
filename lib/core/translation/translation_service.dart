@@ -46,21 +46,19 @@ class TranslationService {
             .map((e) => e.target ?? e.source).join('\n');
         payload.add({'source': item.text, 'speaker': entry.speaker ?? '', 'context': '前文：$before\n后文：$after'});
       }
-      Object? lastError;
-      var translated = <String>[];
-      for (var attempt = 0; attempt <= maxRetries; attempt++) {
-        try {
-          translated = await client.translateBatch(payload, sourceLanguage: sourceLanguage, targetLanguage: targetLanguage, glossary: glossary);
-          for (var i = 0; i < translated.length; i++) { translated[i] = _guard.restore(translated[i], protected[i]); }
-          lastError = null;
-          break;
-        } catch (error) {
-          lastError = error;
-          if (attempt == maxRetries) break;
-          await Future<void>.delayed(Duration(milliseconds: 700 * (1 << attempt)));
-        }
+      late final List<String> translated;
+      try {
+        translated = await _translateAdaptive(
+          payload,
+          protected,
+          sourceLanguage: sourceLanguage,
+          targetLanguage: targetLanguage,
+          glossary: glossary,
+          maxRetries: maxRetries,
+        );
+      } catch (error) {
+        throw TranslationBatchException(indexes, error);
       }
-      if (lastError != null) throw TranslationBatchException(indexes, lastError);
       for (var i = 0; i < indexes.length; i++) {
         output[indexes[i]] = output[indexes[i]].copyWith(target: translated[i], status: EntryStatus.translated);
         completed++;
@@ -70,6 +68,77 @@ class TranslationService {
     }
     return output;
   }
+
+  /// Retries transient failures and automatically halves malformed/oversized
+  /// batches. Each returned item is restored against its own protected source,
+  /// so splitting cannot shift placeholders or translation indexes.
+  Future<List<String>> _translateAdaptive(
+    List<Map<String, String>> payload,
+    List<ProtectedText> protected, {
+    required String sourceLanguage,
+    required String targetLanguage,
+    required Map<String, String> glossary,
+    required int maxRetries,
+  }) async {
+    Object? lastError;
+    for (var attempt = 0; attempt <= maxRetries; attempt++) {
+      try {
+        final translated = await client.translateBatch(
+          payload,
+          sourceLanguage: sourceLanguage,
+          targetLanguage: targetLanguage,
+          glossary: glossary,
+        );
+        if (translated.length != payload.length) {
+          throw FormatException(
+            '模型返回 ${translated.length} 条，当前批次需要 ${payload.length} 条。',
+          );
+        }
+        return [
+          for (var i = 0; i < translated.length; i++)
+            _guard.restore(translated[i], protected[i]),
+        ];
+      } catch (error) {
+        lastError = error;
+        if (_shouldSplitBatch(error) && payload.length > 1) {
+          final midpoint = payload.length ~/ 2;
+          final left = await _translateAdaptive(
+            payload.sublist(0, midpoint),
+            protected.sublist(0, midpoint),
+            sourceLanguage: sourceLanguage,
+            targetLanguage: targetLanguage,
+            glossary: glossary,
+            maxRetries: maxRetries,
+          );
+          final right = await _translateAdaptive(
+            payload.sublist(midpoint),
+            protected.sublist(midpoint),
+            sourceLanguage: sourceLanguage,
+            targetLanguage: targetLanguage,
+            glossary: glossary,
+            maxRetries: maxRetries,
+          );
+          return [...left, ...right];
+        }
+        if (attempt < maxRetries) {
+          await Future<void>.delayed(Duration(milliseconds: 700 * (1 << attempt)));
+        }
+      }
+    }
+    throw lastError ?? const FormatException('翻译批次失败，未获得有效结果。');
+  }
+
+  bool _shouldSplitBatch(Object error) {
+    if (error is FormatException) return true;
+    final message = error.toString().toLowerCase();
+    return message.contains('token limit') ||
+        message.contains('max tokens') ||
+        message.contains('context length') ||
+        message.contains('too many tokens') ||
+        message.contains('response was truncated') ||
+        message.contains('incomplete response');
+  }
+
 }
 
 class TranslationBatchException implements Exception {
