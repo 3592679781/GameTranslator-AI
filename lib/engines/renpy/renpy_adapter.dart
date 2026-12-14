@@ -16,10 +16,11 @@ class RenpyAdapter implements EngineAdapter {
   @override
   Future<bool> detect(String directoryUri) async {
     final game = Directory(p.join(directoryUri, 'game'));
-    if (!await game.exists()) return false;
-    await for (final entity in game.list(recursive: true, followLinks: false)) {
+    final root = await game.exists() ? game : Directory(directoryUri);
+    if (!await root.exists()) return false;
+    await for (final entity in root.list(recursive: true, followLinks: false)) {
       if (entity is File && entity.path.toLowerCase().endsWith('.rpy')) {
-        final parts = p.split(p.relative(entity.path, from: game.path)).map((v) => v.toLowerCase());
+        final parts = p.split(p.relative(entity.path, from: root.path)).map((v) => v.toLowerCase());
         if (parts.contains('tl')) return true;
       }
     }
@@ -28,7 +29,8 @@ class RenpyAdapter implements EngineAdapter {
 
   @override
   Future<List<TranslationEntry>> extract(String directoryUri) async {
-    final root = Directory(p.join(directoryUri, 'game'));
+    final game = Directory(p.join(directoryUri, 'game'));
+    final root = await game.exists() ? game : Directory(directoryUri);
     final entries = <TranslationEntry>[];
     if (!await root.exists()) return entries;
 
