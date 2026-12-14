@@ -292,7 +292,7 @@ class _GlossaryPageState extends ConsumerState<GlossaryPage> with SingleTickerPr
       body: Column(children: [
         Padding(padding: const EdgeInsets.fromLTRB(16, 12, 8, 4), child: Row(children: [
           Expanded(child: Text('术语与缓存', style: Theme.of(context).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w800))),
-          PopupMenuButton<String>(tooltip: '导入 / 导出', icon: const Icon(Icons.more_vert), onSelected: (v) {
+          PopupMenuButton<String>(tooltip: '导入 / 导出', position: PopupMenuPosition.under, icon: const Icon(Icons.more_vert), onSelected: (v) {
             switch(v) {
               case 'term_import': _pickImport(false);
               case 'term_export': _exportTerms();
