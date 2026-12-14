@@ -64,6 +64,24 @@ void main() {
       expect(stats?.cacheHits, 0);
       expect(stats?.apiRequests, 0);
     });
+    test('active glossary terms invalidate conflicting sentence cache entries', () async {
+      final client = _FakeClient();
+      final cache = _Memory()..values['English|简体中文|Dragon appears'] = '龙出现了';
+      TranslationStats? stats;
+      final result = await TranslationService(client, cache: cache).translate(
+        entries: [_entry('1', 'Dragon appears')],
+        sourceLanguage: 'English',
+        targetLanguage: '简体中文',
+        glossary: const {'Dragon': '巨龙'},
+        onStats: (value) => stats = value,
+        contextWindow: 0,
+      );
+      expect(client.calls, 1);
+      expect(result.single.target, '译:Dragon appears');
+      expect(stats?.glossaryHits, 1);
+      expect(stats?.cacheHits, 0);
+      expect(stats?.apiRequests, 1);
+    });
     test('cache hit skips AI translation', () async {
       final client = _FakeClient();
       final cache = _Memory()..values['English|简体中文|Hello'] = '你好（缓存）';
