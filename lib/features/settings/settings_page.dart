@@ -704,6 +704,8 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
           onChanged: loading || saving ? null : (value) => setState(() => maxConcurrentBatches = value.round()),
         ),
         Text('当前模型的保守起点：${_suggestedConcurrency()} 路。该值只是起步建议，不代表服务商承诺的并发上限。', style: const TextStyle(fontSize: 12)),
+        const SizedBox(height: 4),
+        const Text('实际并发同时受全局批次数和每张 Key 的并发上限约束。例：只有 1 张 Key 且它设为 1 路时，全局即使设为 4 路，实际也最多同时发送 1 个请求。', style: TextStyle(fontSize: 12)),
         const SizedBox(height: 6),
         Text(_concurrencyExplanation(), style: const TextStyle(fontSize: 12)),
         Align(alignment: Alignment.centerRight, child: TextButton(
