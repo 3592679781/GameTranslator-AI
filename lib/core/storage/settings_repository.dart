@@ -8,6 +8,8 @@ class AppSettings {
     this.baseUrl = 'https://openrouter.ai/api/v1',
     this.model = 'openrouter/free',
     this.apiKeys = const [],
+    this.apiKeyNotes = const [],
+    this.activeApiKeyIndex = 0,
     this.provider = 'ai',
     this.region = '',
     this.batchSize = 30,
@@ -18,18 +20,22 @@ class AppSettings {
   final String baseUrl;
   final String model;
   final List<String> apiKeys;
+  final List<String> apiKeyNotes;
+  final int activeApiKeyIndex;
   final String provider;
   final String region;
   final int batchSize;
   final int maxConcurrentBatches;
   final int maxRetries;
   final bool filterGlossaryPerBatch;
-  LlmConfig toLlmConfig() => LlmConfig(baseUrl: baseUrl, model: model, apiKeys: apiKeys, provider: provider, region: region);
-  Map<String, dynamic> toJson() => {'baseUrl': baseUrl, 'model': model, 'apiKeys': apiKeys, 'provider': provider, 'region': region, 'batchSize': batchSize, 'maxConcurrentBatches': maxConcurrentBatches, 'maxRetries': maxRetries, 'filterGlossaryPerBatch': filterGlossaryPerBatch};
+  LlmConfig toLlmConfig() => LlmConfig(baseUrl: baseUrl, model: model, apiKeys: apiKeys, apiKeyStartIndex: activeApiKeyIndex, provider: provider, region: region);
+  Map<String, dynamic> toJson() => {'baseUrl': baseUrl, 'model': model, 'apiKeys': apiKeys, 'apiKeyNotes': apiKeyNotes, 'activeApiKeyIndex': activeApiKeyIndex, 'provider': provider, 'region': region, 'batchSize': batchSize, 'maxConcurrentBatches': maxConcurrentBatches, 'maxRetries': maxRetries, 'filterGlossaryPerBatch': filterGlossaryPerBatch};
   factory AppSettings.fromJson(Map<String, dynamic> json) => AppSettings(
     baseUrl: json['baseUrl'] as String? ?? 'https://openrouter.ai/api/v1',
     model: json['model'] as String? ?? 'openrouter/free',
     apiKeys: (json['apiKeys'] as List<dynamic>? ?? const []).whereType<String>().toList(),
+    apiKeyNotes: (json['apiKeyNotes'] as List<dynamic>? ?? const []).whereType<String>().toList(),
+    activeApiKeyIndex: ((json['activeApiKeyIndex'] as num?)?.toInt() ?? 0).clamp(0, (((json['apiKeys'] as List<dynamic>?)?.length ?? 1) - 1).clamp(0, 1000)).toInt(),
     provider: json['provider'] as String? ?? 'ai',
     region: json['region'] as String? ?? '',
     batchSize: ((json['batchSize'] as num?)?.toInt() ?? 30).clamp(10, 50).toInt(),
