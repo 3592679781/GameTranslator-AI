@@ -100,6 +100,12 @@ class TranslationService {
         ];
       } catch (error) {
         lastError = error;
+        if (error is DioException &&
+            const {400, 401, 403, 404}.contains(error.response?.statusCode)) {
+          // These are request/permission failures, not transient model output
+          // issues. Do not waste time retrying the same invalid request.
+          rethrow;
+        }
         if (_shouldSplitBatch(error) && payload.length > 1) {
           final midpoint = payload.length ~/ 2;
           final left = await _translateAdaptive(
