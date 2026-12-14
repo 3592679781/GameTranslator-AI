@@ -383,7 +383,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
           _test();
         },
         icon: const Icon(Icons.swap_horiz),
-        label: Text('切换到建议模型：$suggestedModelId'),
+        label: Text('切换到建议模型并重试：$suggestedModelId', maxLines: 2, overflow: TextOverflow.ellipsis),
       ),
     ),
     const SizedBox(height: 22),
