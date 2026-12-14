@@ -22,6 +22,7 @@ class TranslationPage extends ConsumerStatefulWidget {
 
 class _TranslationPageState extends ConsumerState<TranslationPage> {
 
+  static const MethodChannel _filesChannel = MethodChannel('game_translator_ai/files');
   static const String _customLanguage = '__custom_language__';
   static const List<String> _commonLanguages = [
     'English',
@@ -391,6 +392,32 @@ class _TranslationPageState extends ConsumerState<TranslationPage> {
     }
   }
 
+  Future<void> _openExportFile(String uri, String mimeType) async {
+    try {
+      if (uri.startsWith('content://')) {
+        await _filesChannel.invokeMethod<bool>('openDownloadFile', {
+          'uri': uri,
+          'mimeType': mimeType,
+        });
+      } else {
+        final result = await OpenFilex.open(uri);
+        if (result.type != ResultType.done && mounted) {
+          setState(() { message = '无法直接打开文件，请从保存目录查看。'; messageOk = false; });
+        }
+      }
+    } catch (error) {
+      if (mounted) setState(() { message = '打开文件失败：$error'; messageOk = false; });
+    }
+  }
+
+  Future<void> _openDownloadsFolder() async {
+    try {
+      await _filesChannel.invokeMethod<bool>('openDownloadsFolder');
+    } catch (error) {
+      if (mounted) setState(() { message = '无法打开下载目录：$error'; messageOk = false; });
+    }
+  }
+
   Future<void> _editTranslation(TranslationEntry entry) async {
     final controller = TextEditingController(text: entry.target ?? '');
     final approved = await showDialog<bool>(
@@ -522,10 +549,7 @@ class _TranslationPageState extends ConsumerState<TranslationPage> {
               Wrap(spacing: 8, runSpacing: 8, children: [
                 OutlinedButton.icon(
                   onPressed: () async {
-                    final result = await OpenFilex.open(_lastExport!.resultFilePath);
-                    if (mounted && result.type != ResultType.done) {
-                      setState(() { message = '无法直接打开文件，请使用文件管理器访问保存路径。'; messageOk = false; });
-                    }
+                    await _openExportFile(_lastExport!.resultFilePath, 'application/json');
                   },
                   icon: const Icon(Icons.open_in_new),
                   label: const Text('打开翻译结果'),
@@ -539,11 +563,13 @@ class _TranslationPageState extends ConsumerState<TranslationPage> {
                   label: const Text('复制保存路径'),
                 ),
                 OutlinedButton.icon(
+                  onPressed: _openDownloadsFolder,
+                  icon: const Icon(Icons.folder_open),
+                  label: const Text('打开 Download 文件夹'),
+                ),
+                OutlinedButton.icon(
                   onPressed: () async {
-                    final result = await OpenFilex.open(_lastExport!.guideFilePath);
-                    if (mounted && result.type != ResultType.done) {
-                      setState(() { message = '无法打开替换说明，请从保存目录查看「替换说明.txt」。'; messageOk = false; });
-                    }
+                    await _openExportFile(_lastExport!.guideFilePath, 'text/plain');
                   },
                   icon: const Icon(Icons.menu_book_outlined),
                   label: const Text('查看本引擎替换说明'),
