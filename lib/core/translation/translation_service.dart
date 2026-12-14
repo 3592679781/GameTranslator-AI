@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:dio/dio.dart';
 import '../models/entry.dart';
 import 'llm_client.dart';
 import 'placeholder_guard.dart';
