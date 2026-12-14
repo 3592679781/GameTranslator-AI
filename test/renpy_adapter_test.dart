@@ -53,6 +53,27 @@ line three"""
       expect(await File('${script.path}.game-translator.bak').exists(), isTrue);
     });
 
+    test('extracts and writes back dialogue generated from compiled rpyc files', () async {
+      final script = File('${temp.path}/game/tl/chinese/story.rpy');
+      await script.parent.create(recursive: true);
+      await script.writeAsString('''
+# game/story.rpy:12
+translate chinese abc123:
+
+    # e "Hello from compiled script"
+    # TODO: Translate this text.
+    e ""
+''');
+      final adapter = RenpyAdapter();
+      final entries = await adapter.extract(temp.path);
+      expect(entries, hasLength(1));
+      expect(entries.single.source, 'Hello from compiled script');
+      expect(entries.single.locator, 'say:7');
+      await adapter.apply(temp.path, [entries.single.copyWith(target: '来自编译脚本的问候')], createBackup: true);
+      final result = await script.readAsString();
+      expect(result, contains('    e "来自编译脚本的问候"'));
+      expect(result, contains('# e "Hello from compiled script"'));
+    });
     test('detects and extracts translation scripts nested under an unpacked RPA', () async {
       final script = File(temp.path + '/game/story_unpacked/tl/english/script.rpy');
       await script.parent.create(recursive: true);
