@@ -17,6 +17,10 @@ abstract interface class LockAwareTranslationCache {
   Future<Map<String, String>> lookupLockedMany(List<String> sources, String sourceLanguage, String targetLanguage);
 }
 
+abstract interface class GlossaryAwareTranslationCache {
+  Future<void> saveLocked(String source, String target, String sourceLanguage, String targetLanguage, String model);
+}
+
 class TranslationTextNormalizer {
   static String normalize(String input) => input
       .replaceAll('\r\n', '\n')
@@ -117,6 +121,9 @@ class TranslationService {
       final fixed = normalizedGlossary[normalized];
       if (fixed != null) {
         glossaryHits++;
+        if (_cache is GlossaryAwareTranslationCache) {
+          await (_cache as GlossaryAwareTranslationCache).saveLocked(normalized, fixed, sourceLanguage, targetLanguage, client.config.model);
+        }
         output[i] = entry.copyWith(target: fixed, status: EntryStatus.translated);
         continue;
       }
@@ -227,9 +234,19 @@ class TranslationService {
             final representative = indexes[i];
             final normalized = TranslationTextNormalizer.normalize(output[representative].source);
             try {
-              await _cache?.save(
-                normalized, translated[i], sourceLanguage, targetLanguage, client.config.model,
+              final usedTerms = glossary.entries
+                  .where((term) => _containsGlossaryTerm(output[representative].source, term.key))
+                  .toList();
+              final glossaryWasApplied = usedTerms.isNotEmpty && usedTerms.every(
+                (term) => translated[i].toLowerCase().contains(term.value.toLowerCase()),
               );
+              if (glossaryWasApplied && _cache is GlossaryAwareTranslationCache) {
+                await (_cache as GlossaryAwareTranslationCache).saveLocked(
+                  normalized, translated[i], sourceLanguage, targetLanguage, client.config.model,
+                );
+              } else {
+                await _cache?.save(normalized, translated[i], sourceLanguage, targetLanguage, client.config.model);
+              }
             } catch (_) {
               // Cache persistence is best-effort; it must not discard a valid translation.
             }
