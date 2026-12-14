@@ -68,9 +68,30 @@ class TranslationMemoryRepository implements TranslationCache {
       targetLanguage, target, model, DateTime.now().millisecondsSinceEpoch]);
   }
 
-  Future<int> count() async {
-    final row = await database.customSelect('SELECT COUNT(*) AS total FROM cache').getSingle();
+  Future<int> count({String query = ''}) async {
+    final q = query.trim();
+    final row = await database.customSelect(
+      'SELECT COUNT(*) AS total FROM cache ${q.isEmpty ? '' : 'WHERE source_text LIKE ? OR target LIKE ?'}',
+      variables: [
+        if (q.isNotEmpty) Variable.withString('%$q%'),
+        if (q.isNotEmpty) Variable.withString('%$q%'),
+      ],
+    ).getSingle();
     return row.read<int>('total');
+  }
+
+  Future<int> countContainingSource(String term) async {
+    final row = await database.customSelect(
+      'SELECT COUNT(*) AS total FROM cache WHERE source_text LIKE ?',
+      variables: [Variable.withString('%$term%')],
+    ).getSingle();
+    return row.read<int>('total');
+  }
+
+  Future<int> deleteContainingSource(String term) async {
+    final count = await countContainingSource(term);
+    await database.customStatement('DELETE FROM cache WHERE source_text LIKE ?', ['%$term%']);
+    return count;
   }
 
   Future<List<TranslationCacheEntry>> list({int limit = 100, int offset = 0, String query = ''}) async {
