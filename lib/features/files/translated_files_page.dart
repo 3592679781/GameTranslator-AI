@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:intl/intl.dart';
 
 class TranslatedFilesPage extends StatefulWidget {
   const TranslatedFilesPage({super.key});
@@ -39,7 +38,9 @@ class _TranslatedFilesPageState extends State<TranslatedFilesPage> {
   String _formatDate(dynamic value) {
     final seconds = (value as num?)?.toInt() ?? 0;
     if (seconds <= 0) return '时间未知';
-    return DateFormat('yyyy-MM-dd HH:mm').format(DateTime.fromMillisecondsSinceEpoch(seconds * 1000));
+    final date = DateTime.fromMillisecondsSinceEpoch(seconds * 1000).toLocal();
+    String two(int value) => value.toString().padLeft(2, '0');
+    return '${date.year}-${two(date.month)}-${two(date.day)} ${two(date.hour)}:${two(date.minute)}';
   }
 
   Future<void> _open(Map<String, dynamic> file) async {
