@@ -85,19 +85,21 @@ class RenpyApkRebuilder {
         }
       }
 
+      // Materialize each bounded translation file before adding it. Stream-backed
+      // ArchiveFile entries are not reliably readable through content after a
+      // second ZIP decode, which also made validation and CRC checks ambiguous.
       for (var i = 0; i < translationFiles.length; i++) {
         final file = translationFiles[i];
         final relative = p.relative(file.path, from: gameRoot.path).replaceAll('\\\\', '/');
         final archivePath = '$assetRoot$relative';
         _validateArchivePath(archivePath);
-        final inputStream = InputFileStream(file.path);
-        archive.add(ArchiveFile.stream(archivePath, inputStream));
+        final bytes = await file.readAsBytes();
+        archive.addFile(ArchiveFile(archivePath, bytes.length, bytes));
         added++;
         onProgress?.call(i + 1, translationFiles.length, relative);
       }
 
-      final encoder = ZipEncoder();
-      encoder.encodeStream(archive, output, autoClose: false);
+      ZipEncoder().encodeStream(archive, output, autoClose: false);
       await output.close();
       final outputLength = await outputApk.length();
       if (outputLength < 22) throw const FormatException('重建后的 APK ZIP 文件不完整。');
