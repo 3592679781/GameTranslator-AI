@@ -63,6 +63,9 @@ class _TranslationPageState extends ConsumerState<TranslationPage> {
   bool _showTaskHistory = false;
   int completed = 0;
   int total = 0;
+  int _glossaryHits = 0;
+  int _cacheHits = 0;
+  int _requestBatches = 0;
   String? message;
   bool? messageOk;
   String? _activeTaskId;
@@ -262,7 +265,7 @@ class _TranslationPageState extends ConsumerState<TranslationPage> {
     _activeProjectName = project.name;
     var foregroundStarted = false;
     _control = control;
-    setState(() { running = true; paused = false; completed = session.entries.where((e) => e.target?.isNotEmpty == true).length; total = session.entries.length; message = '正在准备翻译…'; messageOk = null; });
+    setState(() { running = true; paused = false; completed = session.entries.where((e) => e.target?.isNotEmpty == true).length; total = session.entries.length; _glossaryHits = 0; _cacheHits = 0; _requestBatches = 0; message = '正在准备翻译…'; messageOk = null; });
     try {
       await _recordTaskEvent(
         taskId: taskId,
@@ -309,6 +312,13 @@ class _TranslationPageState extends ConsumerState<TranslationPage> {
         maxRetries: settings.maxRetries,
         maxConcurrentBatches: settings.maxConcurrentBatches,
         filterGlossaryPerBatch: settings.filterGlossaryPerBatch,
+        onStats: (stats) {
+          if (mounted) setState(() {
+            _glossaryHits = stats.glossaryHits;
+            _cacheHits = stats.cacheHits;
+            _requestBatches = stats.requestBatches;
+          });
+        },
         onProgress: (done, count) {
           if (mounted) setState(() { completed = done; total = count; });
           unawaited(ForegroundTranslationService.updateProgress(done, count));
@@ -509,6 +519,12 @@ class _TranslationPageState extends ConsumerState<TranslationPage> {
         const SizedBox(height: 14),
         Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [const Text('翻译进度'), Text('$translated / ${entries.length} 条')]),
         const SizedBox(height: 8), LinearProgressIndicator(value: running ? (total == 0 ? null : completed / total) : (entries.isEmpty ? 0 : translated / entries.length)),
+        const SizedBox(height: 8),
+        Wrap(spacing: 14, runSpacing: 4, children: [
+          Text('术语命中 $_glossaryHits', style: Theme.of(context).textTheme.bodySmall),
+          Text('缓存命中 $_cacheHits', style: Theme.of(context).textTheme.bodySmall),
+          Text('已发起 API 批次 $_requestBatches', style: Theme.of(context).textTheme.bodySmall),
+        ]),
         const SizedBox(height: 14), SizedBox(width: double.infinity, child: FilledButton.icon(onPressed: running || writingBack ? null : _start, icon: Icon(running ? Icons.hourglass_top : Icons.play_arrow), label: Text(running ? '翻译进行中…' : translated > 0 ? '继续 / 翻译剩余条目' : '开始 AI 翻译'))),
         if (running) ...[
           const SizedBox(height: 8),
