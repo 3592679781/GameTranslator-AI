@@ -49,7 +49,7 @@ class CacheUsage {
       : '${(bytes / (1024 * 1024)).toStringAsFixed(1)} MB';
 }
 
-class TranslationMemoryRepository implements TranslationCache {
+class TranslationMemoryRepository implements TranslationCache, LockAwareTranslationCache {
   TranslationMemoryRepository(this.database);
   final AppDatabase database;
   String _projectId = 'global';
@@ -96,6 +96,26 @@ class TranslationMemoryRepository implements TranslationCache {
   Future<String?> lookup(String source, String sourceLanguage, String targetLanguage) async {
     final normalized = TranslationTextNormalizer.normalize(source);
     return (await lookupMany([normalized], sourceLanguage, targetLanguage))[normalized];
+  }
+
+  @override
+  Future<Map<String, String>> lookupLockedMany(List<String> sources, String sourceLanguage, String targetLanguage) async {
+    final normalized = sources.map(TranslationTextNormalizer.normalize).where((s) => s.isNotEmpty).toSet().toList();
+    final results = <String, String>{};
+    for (var offset = 0; offset < normalized.length; offset += 500) {
+      final chunk = normalized.skip(offset).take(500).toList();
+      if (chunk.isEmpty) continue;
+      final hashes = chunk.map((source) => _hash(source, sourceLanguage, targetLanguage)).toList();
+      final placeholders = List.filled(hashes.length, '?').join(',');
+      final rows = await database.customSelect(
+        'SELECT source_text, target FROM cache WHERE project_id = ? AND is_locked = 1 AND source_hash IN ($placeholders)',
+        variables: [Variable.withString(_projectId), for (final hash in hashes) Variable.withString(hash)],
+      ).get();
+      for (final row in rows) results[row.read<String>('source_text')] = row.read<String>('target');
+      await database.customStatement('UPDATE cache SET last_used_at = ? WHERE project_id = ? AND is_locked = 1 AND source_hash IN ($placeholders)',
+        [DateTime.now().millisecondsSinceEpoch, _projectId, ...hashes]);
+    }
+    return results;
   }
 
   @override
