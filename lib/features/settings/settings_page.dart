@@ -403,7 +403,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                 const Text('单 Key 并发上限', style: TextStyle(fontSize: 12)),
                 const SizedBox(width: 8),
                 DropdownButton<int>(
-                  value: keyConcurrencyLimits[index].clamp(1, 4),
+                  value: keyConcurrencyLimits[index].clamp(1, 4).toInt(),
                   items: const [1, 2, 3, 4].map((v) => DropdownMenuItem(value: v, child: Text('$v 路'))).toList(),
                   onChanged: loading || saving ? null : (v) => setState(() => keyConcurrencyLimits[index] = v ?? 1),
                 ),
@@ -533,7 +533,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
             '建议并发：${lastGood > 0 ? '$recommended 路' : '暂未测出可用并发，先检查接口/Key/模型错误，再用 1 路重试。'}',
             '注意：本测试只测当前 Key、当前模型、当前时段；不同账号、模型版本和额度等级结果可能不同。',
           ].join('\n');
-          if (lastGood > 0) maxConcurrentBatches = recommended.clamp(1, 4);
+          if (lastGood > 0) maxConcurrentBatches = recommended.clamp(1, 4).toInt();
         });
       }
     } finally {
