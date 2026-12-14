@@ -12,6 +12,7 @@ import '../../core/models/entry.dart';
 import '../../core/translation/llm_client.dart';
 import '../../core/translation/api_error_formatter.dart';
 import '../../core/translation/translation_service.dart';
+import '../../core/translation/translation_service.dart' as translation;
 import '../projects/project_session.dart';
 import '../projects/project_providers.dart';
 
@@ -57,7 +58,7 @@ class _TranslationPageState extends ConsumerState<TranslationPage> {
   String targetLanguage = '简体中文';
   bool running = false;
   bool paused = false;
-  TranslationTaskControl? _control;
+  translation.TranslationTaskControl? _control;
   bool writingBack = false;
   bool _showTaskHistory = false;
   int completed = 0;
@@ -252,7 +253,7 @@ class _TranslationPageState extends ConsumerState<TranslationPage> {
       setState(() { message = '请先在「项目」页面导入游戏并提取文本'; messageOk = false; });
       return;
     }
-    final control = TranslationTaskControl();
+    final control = translation.TranslationTaskControl();
     final repository = ref.read(entryRepositoryProvider);
     final projectId = repository.projectIdFor(project.rootUri);
     final taskId = DateTime.now().microsecondsSinceEpoch.toString();
