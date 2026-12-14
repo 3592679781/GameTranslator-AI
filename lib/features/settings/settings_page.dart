@@ -716,7 +716,14 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
         const SizedBox(height: 6),
         Text(_concurrencyExplanation(), style: const TextStyle(fontSize: 12)),
         Align(alignment: Alignment.centerRight, child: TextButton(
-          onPressed: loading || saving || benchmarkingConcurrency ? null : () => setState(() => maxConcurrentBatches = _suggestedConcurrency()),
+          onPressed: loading || saving || benchmarkingConcurrency ? null : () => setState(() {
+            final suggested = _suggestedConcurrency();
+            maxConcurrentBatches = suggested;
+            keyConcurrencyLimits = List.generate(_parseKeys().length, (i) {
+              final enabled = i >= keyEnabled.length || keyEnabled[i];
+              return enabled ? suggested : (i < keyConcurrencyLimits.length ? keyConcurrencyLimits[i] : 1);
+            });
+          }),
           child: const Text('应用保守建议值'),
         )),
         const SizedBox(height: 8),
