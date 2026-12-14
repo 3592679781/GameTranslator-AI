@@ -53,7 +53,7 @@ class XUnityAdapter implements EngineAdapter {
       }
       if (directory == null) continue;
       final expanded = directory!
-          .replaceAll('\\\\', p.separator)
+          .replaceAll(String.fromCharCode(92), p.separator)
           .replaceAll('/', p.separator)
           .replaceAll('{Lang}', language)
           .replaceAll('{lang}', language);
