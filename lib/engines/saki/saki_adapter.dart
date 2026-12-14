@@ -161,7 +161,17 @@ class SakiEngineAdapter implements EngineAdapter {
       if (!await file.exists()) throw FileSystemException('SKS 文件不存在', group.key);
       final original = await file.readAsString();
       final lines = original.split('\n');
-      for (final entry in group.value) {
+      // Apply entries on each source line from right to left. Replacing an
+      // earlier quoted string changes the character offsets of later strings.
+      final orderedEntries = [...group.value]..sort((left, right) {
+        final leftMatch = RegExp(r'^sks:(\d+):(\d+)$').firstMatch(left.locator);
+        final rightMatch = RegExp(r'^sks:(\d+):(\d+)$').firstMatch(right.locator);
+        if (leftMatch == null || rightMatch == null) return 0;
+        final lineOrder = int.parse(rightMatch.group(1)!).compareTo(int.parse(leftMatch.group(1)!));
+        if (lineOrder != 0) return lineOrder;
+        return int.parse(rightMatch.group(2)!).compareTo(int.parse(leftMatch.group(2)!));
+      });
+      for (final entry in orderedEntries) {
         final match = RegExp(r'^sks:(\d+):(\d+)$').firstMatch(entry.locator);
         if (match == null) throw FormatException('SKS 定位信息无效: ${entry.locator}');
         final lineIndex = int.parse(match.group(1)!) - 1;
