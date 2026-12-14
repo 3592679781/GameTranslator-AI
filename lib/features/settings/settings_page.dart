@@ -407,7 +407,8 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                   items: const [1, 2, 3, 4].map((v) => DropdownMenuItem(value: v, child: Text('$v 路'))).toList(),
                   onChanged: loading || saving ? null : (v) => setState(() => keyConcurrencyLimits[index] = v ?? 1),
                 ),
-                const Spacer(),
+              ]),
+              Row(children: [
                 Expanded(child: RadioListTile<int>(dense: true, contentPadding: EdgeInsets.zero, title: const Text('设为起始', style: TextStyle(fontSize: 12)),
                   value: index, groupValue: activeApiKeyIndex, onChanged: loading || saving ? null : (v) => setState(() => activeApiKeyIndex = v ?? 0))),
                 Switch(value: index < keyEnabled.length ? keyEnabled[index] : true, onChanged: loading || saving ? null : (v) => setState(() { keyEnabled[index] = v; })),
