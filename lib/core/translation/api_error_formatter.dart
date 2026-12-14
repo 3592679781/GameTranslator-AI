@@ -47,7 +47,14 @@ class ApiErrorFormatter {
     } else if (statusCode == 401) {
       lines.add('处理：检查 API Key 是否正确、是否过期，以及密钥是否属于当前 Base URL 对应的服务商。');
     } else if (statusCode == 403) {
-      lines.add('处理：检查模型权限、项目权限、地区限制、账单状态及服务商策略。');
+      if (providerCode == 'AllocationQuota.FreeTierOnly' ||
+          lower.contains('freetieronly') ||
+          lower.contains('free tier quota')) {
+        lines.add('原因：服务商已停止本次请求，通常是该模型的免费额度耗尽或触发“免费额度用完即停”。');
+        lines.add('处理：查看模型免费额度和有效期；如果不希望产生费用，不要关闭用完即停。可切换到另一套仍有免费额度的接口继续未完成批次。');
+      } else {
+        lines.add('处理：检查模型权限、项目/工作空间权限、API Key 与 Base URL 是否属于同一地域，以及地区限制和账单状态。');
+      }
     } else if (statusCode == 429) {
       lines.add('处理：可能触发速率限制或额度耗尽；稍后重试、降低并发，或检查账号剩余额度。');
     } else if (statusCode != null && statusCode >= 500) {
