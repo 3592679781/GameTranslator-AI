@@ -201,8 +201,19 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     }
     setState(() { saving = true; status = null; });
     try {
-      await ref.read(settingsRepositoryProvider).save(_current());
-      if (mounted) setState(() { status = '接口配置已通过 Android Keystore 安全存储'; statusOk = true; });
+      final repository = ref.read(settingsRepositoryProvider);
+      final id = await repository.saveProfile(
+        name: profileName.text.trim().isEmpty ? '默认配置' : profileName.text.trim(),
+        settings: _current(),
+        id: activeProfileId,
+      );
+      final loaded = await repository.loadProfiles();
+      if (mounted) setState(() {
+        profiles = loaded;
+        activeProfileId = id;
+        status = '「${profileName.text.trim()}」已更新，API Key 已独立安全保存';
+        statusOk = true;
+      });
     } catch (error) { if (mounted) setState(() { status = '保存失败：$error'; statusOk = false; }); }
     finally { if (mounted) setState(() => saving = false); }
   }
