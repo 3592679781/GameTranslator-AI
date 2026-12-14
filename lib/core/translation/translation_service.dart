@@ -1,14 +1,20 @@
 import 'dart:async';
+
 import 'package:dio/dio.dart';
+
 import '../models/entry.dart';
 import 'llm_client.dart';
 import 'placeholder_guard.dart';
 
 typedef TranslationProgress = void Function(int completed, int total);
-typedef TranslationBatchCompleted = Future<void> Function(List<TranslationEntry> entries);
+typedef TranslationBatchCompleted = Future<void> Function(
+  List<TranslationEntry> entries,
+);
 
 class TranslationService {
-  TranslationService(this.client, {PlaceholderGuard? guard}) : _guard = guard ?? PlaceholderGuard();
+  TranslationService(this.client, {PlaceholderGuard? guard})
+      : _guard = guard ?? PlaceholderGuard();
+
   final LlmClient client;
   final PlaceholderGuard _guard;
 
@@ -26,13 +32,28 @@ class TranslationService {
     TranslationBatchCompleted? onBatchCompleted,
     TranslationTaskControl? control,
   }) async {
-    if (batchSize < 1 || batchSize > 100) throw ArgumentError.value(batchSize, 'batchSize', '必须在 1–100 之间');
-    if (contextWindow < 0) throw ArgumentError.value(contextWindow, 'contextWindow', '不能小于 0');
-    if (maxRetries < 0 || maxRetries > 8) throw ArgumentError.value(maxRetries, 'maxRetries', '必须在 0–8 之间');
-    if (maxConcurrentBatches < 1 || maxConcurrentBatches > 10) throw ArgumentError.value(maxConcurrentBatches, 'maxConcurrentBatches', '必须在 1–10 之间');
+    if (batchSize < 1 || batchSize > 100) {
+      throw ArgumentError.value(batchSize, 'batchSize', '必须在 1–100 之间');
+    }
+    if (contextWindow < 0) {
+      throw ArgumentError.value(contextWindow, 'contextWindow', '不能小于 0');
+    }
+    if (maxRetries < 0 || maxRetries > 8) {
+      throw ArgumentError.value(maxRetries, 'maxRetries', '必须在 0–8 之间');
+    }
+    if (maxConcurrentBatches < 1 || maxConcurrentBatches > 10) {
+      throw ArgumentError.value(
+        maxConcurrentBatches,
+        'maxConcurrentBatches',
+        '必须在 1–10 之间',
+      );
+    }
+
     final output = [...entries];
-    var completed = output.where((e) => e.target?.isNotEmpty == true).length;
+    var completed =
+        output.where((entry) => entry.target?.isNotEmpty == true).length;
     onProgress?.call(completed, output.length);
+
     final batchStarts = <int>[
       for (var start = 0; start < output.length; start += batchSize) start,
     ];
@@ -45,6 +66,7 @@ class TranslationService {
         await control?.checkpoint();
         final batchNumber = nextBatch++;
         if (batchNumber >= batchStarts.length) return;
+
         final start = batchStarts[batchNumber];
         final end = (start + batchSize).clamp(0, output.length).toInt();
         final indexes = [
@@ -52,41 +74,53 @@ class TranslationService {
             if (output[i].target?.isNotEmpty != true) i,
         ];
         if (indexes.isEmpty) continue;
+
         final protected = <ProtectedText>[];
         final payload = <Map<String, String>>[];
         for (final index in indexes) {
           final entry = output[index];
           final item = _guard.protect(entry.source);
           protected.add(item);
+
           final before = output
-              .sublist((index - contextWindow).clamp(0, output.length).toInt(), index)
-              .map((e) => e.target ?? e.source)
-              .join('\\n');
+              .sublist(
+                (index - contextWindow).clamp(0, output.length).toInt(),
+                index,
+              )
+              .map((entry) => entry.target ?? entry.source)
+              .join('\n');
           final after = output
-              .sublist(index + 1, (index + contextWindow + 1).clamp(0, output.length).toInt())
-              .map((e) => e.target ?? e.source)
-              .join('\\n');
+              .sublist(
+                index + 1,
+                (index + contextWindow + 1).clamp(0, output.length).toInt(),
+              )
+              .map((entry) => entry.target ?? entry.source)
+              .join('\n');
+
           payload.add({
             'source': item.text,
             'speaker': entry.speaker ?? '',
-            'context': '前文：$before\\n后文：$after',
+            'context': '前文：$before\n后文：$after',
           });
         }
+
         try {
+          final batchGlossary = filterGlossaryPerBatch
+              ? Map<String, String>.fromEntries(
+                  glossary.entries.where((term) => indexes.any((index) =>
+                      _containsGlossaryTerm(output[index].source, term.key))),
+                )
+              : glossary;
+
           final translated = await _translateAdaptive(
             payload,
             protected,
             sourceLanguage: sourceLanguage,
             targetLanguage: targetLanguage,
-            glossary: filterGlossaryPerBatch
-                ? Map.fromEntries(glossary.entries.where((term) =>
-                    indexes.any((index) => _containsGlossaryTerm(
-                      output[index].source,
-                      term.key,
-                    ))))
-                : glossary,
+            glossary: batchGlossary,
             maxRetries: maxRetries,
           );
+
           for (var i = 0; i < indexes.length; i++) {
             output[indexes[i]] = output[indexes[i]].copyWith(
               target: translated[i],
@@ -94,6 +128,7 @@ class TranslationService {
             );
             completed++;
           }
+
           onProgress?.call(completed, output.length);
           final snapshot = List<TranslationEntry>.unmodifiable(output);
           saveQueue = saveQueue.then((_) async {
@@ -114,9 +149,8 @@ class TranslationService {
     return output;
   }
 
-  /// Retries transient failures and automatically halves malformed/oversized
-  /// batches. Each returned item is restored against its own protected source,
-  /// so splitting cannot shift placeholders or translation indexes.
+  /// Retries transient failures and splits malformed/oversized batches.
+  /// Each returned item is restored against its own protected source.
   Future<List<String>> _translateAdaptive(
     List<Map<String, String>> payload,
     List<ProtectedText> protected, {
@@ -134,23 +168,26 @@ class TranslationService {
           targetLanguage: targetLanguage,
           glossary: glossary,
         );
+
         if (translated.length != payload.length) {
           throw FormatException(
             '模型返回 ${translated.length} 条，当前批次需要 ${payload.length} 条。',
           );
         }
+
         return [
           for (var i = 0; i < translated.length; i++)
             _guard.restore(translated[i], protected[i]),
         ];
       } catch (error) {
         lastError = error;
+
         if (error is DioException &&
             const {400, 401, 403, 404}.contains(error.response?.statusCode)) {
-          // These are request/permission failures, not transient model output
-          // issues. Do not waste time retrying the same invalid request.
+          // Invalid requests and permission failures are not transient.
           rethrow;
         }
+
         if (_shouldSplitBatch(error) && payload.length > 1) {
           final midpoint = payload.length ~/ 2;
           final left = await _translateAdaptive(
@@ -171,79 +208,21 @@ class TranslationService {
           );
           return [...left, ...right];
         }
+
         if (attempt < maxRetries) {
-          await Future<void>.delayed(Duration(milliseconds: 700 * (1 << attempt)));
+          await Future<void>.delayed(
+            Duration(milliseconds: 700 * (1 << attempt)),
+          );
         }
       }
     }
+
     throw lastError ?? const FormatException('翻译批次失败，未获得有效结果。');
   }
 
   bool _containsGlossaryTerm(String text, String term) {
     if (term.isEmpty) return false;
-    if (RegExp(r'^[A-Za-z0-9 _+.-]+
-    if (error is FormatException) return true;
-    final message = error.toString().toLowerCase();
-    return message.contains('token limit') ||
-        message.contains('max tokens') ||
-        message.contains('context length') ||
-        message.contains('too many tokens') ||
-        message.contains('response was truncated') ||
-        message.contains('incomplete response');
-  }
-
-}
-
-class TranslationBatchException implements Exception {
-  const TranslationBatchException(this.entryIndexes, this.cause);
-  final List<int> entryIndexes;
-  final Object cause;
-  @override String toString() => '翻译批次失败（条目索引：${entryIndexes.join(', ')}）：$cause';
-}
-
-/// Cooperative pause/resume/cancel control. Pausing takes effect between
-/// translation batches so an in-flight API request can finish safely.
-class TranslationTaskControl {
-  bool _paused = false;
-  bool _cancelled = false;
-  Completer<void>? _resumeSignal;
-
-  bool get isPaused => _paused;
-  bool get isCancelled => _cancelled;
-
-  void pause() {
-    if (_paused || _cancelled) return;
-    _paused = true;
-    _resumeSignal = Completer<void>();
-  }
-
-  void resume() {
-    if (!_paused) return;
-    _paused = false;
-    final signal = _resumeSignal;
-    _resumeSignal = null;
-    if (signal != null && !signal.isCompleted) signal.complete();
-  }
-
-  void cancel() {
-    _cancelled = true;
-    resume();
-  }
-
-  Future<void> checkpoint() async {
-    while (_paused && !_cancelled) {
-      await _resumeSignal?.future;
-    }
-    if (_cancelled) throw const TranslationCancelledException();
-  }
-}
-
-class TranslationCancelledException implements Exception {
-  const TranslationCancelledException();
-  @override
-  String toString() => '翻译任务已取消';
-}
-).hasMatch(term)) {
+    if (RegExp(r'^[A-Za-z0-9 _+.-]+$$').hasMatch(term)) {
       return RegExp(
         r'(?<![A-Za-z0-9_])' + RegExp.escape(term) + r'(?![A-Za-z0-9_])',
         caseSensitive: false,
@@ -254,6 +233,9 @@ class TranslationCancelledException implements Exception {
 
   bool _shouldSplitBatch(Object error) {
     if (error is FormatException) return true;
+    if (error is DioException && error.response?.statusCode == 413) {
+      return true;
+    }
     final message = error.toString().toLowerCase();
     return message.contains('token limit') ||
         message.contains('max tokens') ||
@@ -262,14 +244,17 @@ class TranslationCancelledException implements Exception {
         message.contains('response was truncated') ||
         message.contains('incomplete response');
   }
-
 }
 
 class TranslationBatchException implements Exception {
   const TranslationBatchException(this.entryIndexes, this.cause);
+
   final List<int> entryIndexes;
   final Object cause;
-  @override String toString() => '翻译批次失败（条目索引：${entryIndexes.join(', ')}）：$cause';
+
+  @override
+  String toString() =>
+      '翻译批次失败（条目索引：${entryIndexes.join(', ')}）：$cause';
 }
 
 /// Cooperative pause/resume/cancel control. Pausing takes effect between
@@ -311,6 +296,7 @@ class TranslationTaskControl {
 
 class TranslationCancelledException implements Exception {
   const TranslationCancelledException();
+
   @override
   String toString() => '翻译任务已取消';
 }
