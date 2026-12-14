@@ -316,7 +316,7 @@ class _TranslationPageState extends ConsumerState<TranslationPage> {
           if (mounted) setState(() {
             _glossaryHits = stats.glossaryHits;
             _cacheHits = stats.cacheHits;
-            _requestBatches = stats.requestBatches;
+            _requestBatches = stats.apiRequests;
           });
         },
         onProgress: (done, count) {
@@ -523,7 +523,7 @@ class _TranslationPageState extends ConsumerState<TranslationPage> {
         Wrap(spacing: 14, runSpacing: 4, children: [
           Text('术语命中 $_glossaryHits', style: Theme.of(context).textTheme.bodySmall),
           Text('缓存命中 $_cacheHits', style: Theme.of(context).textTheme.bodySmall),
-          Text('已发起 API 批次 $_requestBatches', style: Theme.of(context).textTheme.bodySmall),
+          Text('实际 API 请求 $_requestBatches', style: Theme.of(context).textTheme.bodySmall),
         ]),
         const SizedBox(height: 14), SizedBox(width: double.infinity, child: FilledButton.icon(onPressed: running || writingBack ? null : _start, icon: Icon(running ? Icons.hourglass_top : Icons.play_arrow), label: Text(running ? '翻译进行中…' : translated > 0 ? '继续 / 翻译剩余条目' : '开始 AI 翻译'))),
         if (running) ...[
