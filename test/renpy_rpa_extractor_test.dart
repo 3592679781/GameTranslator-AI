@@ -32,6 +32,30 @@ void main() {
       expect(await File('${output.path}/game/tl/english.rpy').readAsString(), script);
     });
 
+    for (final protocol in [4, 5]) {
+      test('extracts protocol $protocol framed pickle indexes', () async {
+        const script = 'translate english strings:\\n    old "Hello"\\n    new "你好"\\n';
+        final payload = utf8.encode(script);
+        const headerLength = 24;
+        final indexOffset = headerLength + payload.length;
+        final pickle = _rpaProtocol4Pickle(
+          'game/tl/english.rpy', headerLength, payload.length, protocol,
+        );
+        final index = ZLibEncoder().convert(pickle);
+        final header = ascii.encode(
+          'RPA-2.0 ${indexOffset.toRadixString(16).padLeft(16, '0')}',
+        );
+        final archive = File('${temp.path}/protocol_$protocol.rpa');
+        await archive.writeAsBytes([...header, ...payload, ...index]);
+        final output = Directory('${temp.path}/protocol_$protocol');
+
+        final result = await RenpyRpaExtractor().extractScripts(archive, output);
+        expect(result.version, '2.0');
+        expect(result.rpyCount, 1);
+        expect(await File('${output.path}/game/tl/english.rpy').readAsString(), script);
+      });
+    }
+
     test('rejects unsupported pickle opcodes without writing files', () async {
       const headerLength = 24;
       final payload = utf8.encode('payload');
@@ -76,4 +100,25 @@ List<int> _rpa2Pickle(String path, int dataOffset, int dataLength) {
 List<int> _i32(int value) {
   final data = ByteData(4)..setInt32(0, value, Endian.little);
   return data.buffer.asUint8List();
+}
+List<int> _rpaProtocol4Pickle(String path, int dataOffset, int dataLength, int protocol) {
+  final name = utf8.encode(path);
+  final body = <int>[
+    0x7d, // EMPTY_DICT
+    0x94, // MEMOIZE
+    0x28, // MARK
+    0x8c, name.length, ...name, // SHORT_BINUNICODE
+    0x94, // MEMOIZE
+    0x5d, // EMPTY_LIST
+    0x94, // MEMOIZE
+    0x28, // MARK
+    0x4b, dataOffset, // BININT1 offset
+    0x4b, dataLength, // BININT1 length
+    0x86, // TUPLE2
+    0x61, // APPEND
+    0x75, // SETITEMS
+    0x2e, // STOP
+  ];
+  final frameLength = ByteData(8)..setUint64(0, body.length, Endian.little);
+  return [0x80, protocol, 0x95, ...frameLength.buffer.asUint8List(), ...body];
 }
