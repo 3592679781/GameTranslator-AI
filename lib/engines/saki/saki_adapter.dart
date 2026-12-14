@@ -60,9 +60,24 @@ class SakiEngineAdapter implements EngineAdapter {
           String sourceLanguage = defaultLanguage;
           String sourceText = raw;
           if (segments.isNotEmpty) {
-            final selected = _firstSegment(segments, defaultLanguage) ?? segments.first;
-            sourceLanguage = selected.language;
-            sourceText = selected.text;
+            final selected = _firstSegment(segments, defaultLanguage);
+            if (selected != null) {
+              sourceLanguage = selected.language;
+              sourceText = selected.text;
+            } else {
+              // When a file starts with plain default-language text and only
+              // has an appended target-language fragment, keep the plain
+              // prefix as the source instead of mistaking the translation
+              // fragment for the source on the next extraction.
+              final defaultText = raw.substring(0, segments.first.start).trim();
+              if (defaultText.isNotEmpty) {
+                sourceLanguage = defaultLanguage;
+                sourceText = defaultText;
+              } else {
+                sourceLanguage = segments.first.language;
+                sourceText = segments.first.text;
+              }
+            }
           }
           if (sourceText.trim().isEmpty) continue;
           final locator = 'sks:${lineIndex + 1}:$quoteIndex';
