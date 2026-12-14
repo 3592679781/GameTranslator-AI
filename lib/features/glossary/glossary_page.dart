@@ -245,14 +245,11 @@ class _GlossaryPageState extends ConsumerState<GlossaryPage> with SingleTickerPr
   }
 
   Future<void> _pickImport(bool cache) async {
-    final result = await FilePicker.platform.pickFiles(type: FileType.custom, allowedExtensions: ['json','csv'], withData: true);
+    final result = await FilePicker.platform.pickFiles(type: FileType.custom, allowedExtensions: ['json'], withData: true);
     if (result == null || result.files.single.bytes == null) return;
     final text = utf8.decode(result.files.single.bytes!);
     if (cache) { await _importCache(initialText: text); }
-    else if (result.files.single.extension == 'csv') {
-      try { final n = await ref.read(glossaryRepositoryProvider).importCsv(text); await _loadTerms(); _snack('导入 CSV：新增 $n 条'); }
-      catch (e) { _snack('CSV 导入失败：$e'); }
-    } else { await _importTerms(initialText: text); }
+    else { await _importTerms(initialText: text); }
   }
 
   Future<void> _saveFile(String name, String content) async {
