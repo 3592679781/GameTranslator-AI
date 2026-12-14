@@ -2,7 +2,6 @@ import 'dart:convert';
 import 'dart:async';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/storage/glossary_repository.dart';
 import '../../core/storage/storage_providers.dart';
@@ -33,6 +32,7 @@ class _GlossaryPageState extends ConsumerState<GlossaryPage> with SingleTickerPr
     super.initState();
     unawaited(_loadTerms());
     unawaited(_loadCache(reset: true));
+    _tabs.addListener(() { if (mounted) setState(() {}); });
     _search.addListener(() => setState(() {}));
     _cacheSearch.addListener(() => _loadCache(reset: true));
   }
@@ -62,7 +62,7 @@ class _GlossaryPageState extends ConsumerState<GlossaryPage> with SingleTickerPr
     setState(() => cacheLoading = true);
     try {
       final repo = ref.read(translationMemoryRepositoryProvider);
-      final total = await repo.count();
+      final total = await repo.count(query: _cacheSearch.text);
       final rows = await repo.list(limit: _pageSize, offset: cacheOffset, query: _cacheSearch.text);
       if (mounted) setState(() {
         cacheTotal = total;
@@ -103,7 +103,7 @@ class _GlossaryPageState extends ConsumerState<GlossaryPage> with SingleTickerPr
         category: categoryController.text.trim().isEmpty ? '自定义' : categoryController.text.trim(),
         lang: term?.lang ?? 'all', protect: term?.protect ?? false, enabled: term?.enabled ?? true);
       if (term != null && term.target != target.text.trim()) {
-        final affected = cacheEntries.where((e) => e.source.toLowerCase().contains(term.source.toLowerCase())).length;
+        final affected = await ref.read(translationMemoryRepositoryProvider).countContainingSource(term.source);
         if (affected > 0 && mounted) {
           final clear = await showDialog<bool>(context: context, builder: (ctx) => AlertDialog(
             title: const Text('清理相关翻译缓存？'),
@@ -112,10 +112,7 @@ class _GlossaryPageState extends ConsumerState<GlossaryPage> with SingleTickerPr
               FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('清除相关缓存'))],
           ));
           if (clear == true) {
-            final memory = ref.read(translationMemoryRepositoryProvider);
-            for (final e in cacheEntries.where((e) => e.source.toLowerCase().contains(term.source.toLowerCase()))) {
-              await memory.deleteEntry(e);
-            }
+            await ref.read(translationMemoryRepositoryProvider).deleteContainingSource(term.source);
             await _loadCache(reset: true);
           }
         }
@@ -347,13 +344,18 @@ class _GlossaryPageState extends ConsumerState<GlossaryPage> with SingleTickerPr
                     title: Text(t.source, style: const TextStyle(fontWeight:FontWeight.w700)),
                     subtitle: Text('${t.target}\n${t.lang} · ${t.category}${t.note?.isNotEmpty == true ? ' · ${t.note}' : ''}'),
                     isThreeLine: true,
-                    trailing: Wrap(mainAxisSize: MainAxisSize.min, spacing: 0, children: [
+                    trailing: Row(mainAxisSize: MainAxisSize.min, children: [
                       Switch(value:t.enabled, onChanged:(v) async {
                         await ref.read(glossaryRepositoryProvider).save(id:t.id, source:t.source, target:t.target, note:t.note, category:t.category, lang:t.lang, protect:t.protect, enabled:v);
                         await _loadTerms();
                       }),
-                      IconButton(icon:const Icon(Icons.edit_outlined), onPressed:()=>_edit(term:t)),
-                      IconButton(icon:const Icon(Icons.delete_outline), onPressed:() async {await ref.read(glossaryRepositoryProvider).delete(t.id); await _loadTerms();}),
+                      PopupMenuButton<String>(onSelected:(v) async {
+                        if (v == 'edit') await _edit(term:t);
+                        if (v == 'delete') { await ref.read(glossaryRepositoryProvider).delete(t.id); await _loadTerms(); }
+                      }, itemBuilder:(_) => const [
+                        PopupMenuItem(value:'edit', child:Text('编辑')),
+                        PopupMenuItem(value:'delete', child:Text('删除')),
+                      ]),
                     ]),
                   ),
                 ));
