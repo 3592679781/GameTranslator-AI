@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/storage/glossary_repository.dart';
 import '../../core/storage/storage_providers.dart';
 import '../../core/storage/translation_memory_repository.dart';
+import '../projects/project_session.dart';
 
 class GlossaryPage extends ConsumerStatefulWidget {
   const GlossaryPage({super.key});
@@ -26,6 +27,8 @@ class _GlossaryPageState extends ConsumerState<GlossaryPage> with SingleTickerPr
   bool _builtInsEnsured = false;
   String category = '全部';
   int cacheTotal = 0;
+  CacheUsage cacheUsage = const CacheUsage(entries: 0, bytes: 0);
+  CachePolicy cachePolicy = const CachePolicy();
   int cacheOffset = 0;
   static const int _pageSize = 100;
 
@@ -67,10 +70,17 @@ class _GlossaryPageState extends ConsumerState<GlossaryPage> with SingleTickerPr
     setState(() => cacheLoading = true);
     try {
       final repo = ref.read(translationMemoryRepositoryProvider);
+      final project = ref.read(projectSessionProvider).project;
+      final projectId = project == null ? 'global' : ref.read(entryRepositoryProvider).projectIdFor(project.rootUri);
+      await repo.activateProject(projectId);
       final total = await repo.count(query: _cacheSearch.text);
+      final usage = await repo.usage();
+      final policy = await repo.loadPolicy();
       final rows = await repo.list(limit: _pageSize, offset: cacheOffset, query: _cacheSearch.text);
       if (mounted) setState(() {
         cacheTotal = total;
+        cacheUsage = usage;
+        cachePolicy = policy;
         cacheEntries = reset ? rows : [...cacheEntries, ...rows];
         cacheLoading = false;
       });
@@ -108,18 +118,10 @@ class _GlossaryPageState extends ConsumerState<GlossaryPage> with SingleTickerPr
         category: categoryController.text.trim().isEmpty ? '自定义' : categoryController.text.trim(),
         lang: term?.lang ?? 'all', protect: term?.protect ?? false, enabled: term?.enabled ?? true);
       if (term != null && term.target != target.text.trim()) {
-        final affected = await ref.read(translationMemoryRepositoryProvider).countContainingSource(term.source);
+        final affected = await ref.read(translationMemoryRepositoryProvider).markContainingSourceStale(term.source);
         if (affected > 0 && mounted) {
-          final clear = await showDialog<bool>(context: context, builder: (ctx) => AlertDialog(
-            title: const Text('清理相关翻译缓存？'),
-            content: Text('有 $affected 条缓存的原文包含此术语。清除后，下次翻译会重新应用新术语。'),
-            actions: [TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('保留')),
-              FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('清除相关缓存'))],
-          ));
-          if (clear == true) {
-            await ref.read(translationMemoryRepositoryProvider).deleteContainingSource(term.source);
-            await _loadCache(reset: true);
-          }
+          _snack('已标记 $affected 条相关缓存为「与术语表不一致」，原译文已保留；可逐条选择按新术语重翻。');
+          await _loadCache(reset: true);
         }
       }
       await _loadTerms();
@@ -274,14 +276,44 @@ class _GlossaryPageState extends ConsumerState<GlossaryPage> with SingleTickerPr
   }
 
   Future<void> _clearCache() async {
-    final yes = await showDialog<bool>(context: context, builder: (ctx) => AlertDialog(
-      title: const Text('清空全部翻译缓存？'),
-      content: const Text('将删除全部翻译缓存记录，此操作不可撤销。'),
-      actions: [TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('取消')),
-        FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('清空'))],
+    final scope = await showDialog<String>(context: context, builder: (ctx) => AlertDialog(
+      title: const Text('选择清理范围'),
+      content: const Text('清理操作会立即删除所选范围内的缓存。锁定译文仅在选择「全部项目」时一并删除。'),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(ctx, 'cancel'), child: const Text('取消')),
+        TextButton(onPressed: () => Navigator.pop(ctx, 'project'), child: const Text('当前项目全部')),
+        TextButton(onPressed: () => Navigator.pop(ctx, 'unlocked'), child: const Text('仅未锁定')),
+        TextButton(onPressed: () => Navigator.pop(ctx, 'stale'), child: const Text('仅术语冲突')),
+        FilledButton(onPressed: () => Navigator.pop(ctx, 'all'), child: const Text('全部项目')),
+      ],
     ));
-    if (yes == true) { await ref.read(translationMemoryRepositoryProvider).clear(); await _loadCache(reset: true); }
+    if (scope == null || scope == 'cancel') return;
+    final repo = ref.read(translationMemoryRepositoryProvider);
+    final removed = await switch (scope) {
+      'all' => repo.clear(allProjects: true),
+      'unlocked' => repo.clear(onlyUnlocked: true),
+      'stale' => repo.clear(onlyStale: true),
+      _ => repo.clear(),
+    };
+    await _loadCache(reset: true);
+    _snack('已清理 $removed 条缓存');
   }
+
+  Future<void> _changeCacheMode(CacheRetentionMode mode) async {
+    final next = CachePolicy(mode: mode, maxEntries: cachePolicy.maxEntries, maxBytes: cachePolicy.maxBytes);
+    await ref.read(translationMemoryRepositoryProvider).savePolicy(next);
+    await _loadCache(reset: true);
+  }
+
+  String _cacheModeLabel(CacheRetentionMode mode) => switch (mode) {
+    CacheRetentionMode.none => '不保存',
+    CacheRetentionMode.session => '仅本次会话',
+    CacheRetentionMode.bounded => '${cachePolicy.maxEntries} 条 / ${(cachePolicy.maxBytes / (1024 * 1024)).round()} MB',
+    CacheRetentionMode.days7 => '7 天',
+    CacheRetentionMode.days30 => '30 天',
+    CacheRetentionMode.days90 => '90 天',
+    CacheRetentionMode.unlimited => '全部保存',
+  };
 
   @override
   Widget build(BuildContext context) {
@@ -367,9 +399,25 @@ class _GlossaryPageState extends ConsumerState<GlossaryPage> with SingleTickerPr
             Padding(padding: const EdgeInsets.fromLTRB(16, 8, 16, 4), child: TextField(controller:_cacheSearch,
               decoration: const InputDecoration(prefixIcon:Icon(Icons.search), hintText:'搜索缓存原文或译文', border:OutlineInputBorder(), isDense:true))),
             Padding(padding: const EdgeInsets.symmetric(horizontal:16, vertical:8), child: Row(children: [
-              Text('缓存共 $cacheTotal 条'),
-              const Spacer(),
-              TextButton.icon(onPressed:_clearCache, icon:const Icon(Icons.delete_sweep_outlined), label:const Text('清空缓存')),
+              Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text('缓存共 $cacheTotal 条 · ${cacheUsage.formattedBytes}', maxLines: 1, overflow: TextOverflow.ellipsis),
+                Text('模式：${_cacheModeLabel(cachePolicy.mode)}', style: Theme.of(context).textTheme.bodySmall),
+              ])),
+              PopupMenuButton<CacheRetentionMode>(
+                tooltip: '切换缓存保存模式',
+                icon: const Icon(Icons.tune),
+                onSelected: _changeCacheMode,
+                itemBuilder: (_) => const [
+                  PopupMenuItem(value: CacheRetentionMode.none, child: Text('不保存')),
+                  PopupMenuItem(value: CacheRetentionMode.session, child: Text('仅本次会话')),
+                  PopupMenuItem(value: CacheRetentionMode.bounded, child: Text('按上限保存（默认）')),
+                  PopupMenuItem(value: CacheRetentionMode.days7, child: Text('保留 7 天')),
+                  PopupMenuItem(value: CacheRetentionMode.days30, child: Text('保留 30 天')),
+                  PopupMenuItem(value: CacheRetentionMode.days90, child: Text('保留 90 天')),
+                  PopupMenuItem(value: CacheRetentionMode.unlimited, child: Text('全部保存')),
+                ],
+              ),
+              IconButton(onPressed:_clearCache, tooltip:'清理缓存', icon:const Icon(Icons.delete_sweep_outlined)),
             ])),
             Expanded(child: ListView.builder(
               padding: const EdgeInsets.fromLTRB(12, 0, 12, 24),
@@ -380,23 +428,24 @@ class _GlossaryPageState extends ConsumerState<GlossaryPage> with SingleTickerPr
                   if (cacheEntries.isEmpty) return const Center(child:Padding(padding:EdgeInsets.all(24),child:Text('暂无匹配的翻译缓存')));
                   return TextButton(onPressed:() {cacheOffset += _pageSize; _loadCache();}, child:const Text('加载更多'));
                 }
-                final e=cacheEntries[i]; final mismatch=_cacheMismatch(e);
+                final e=cacheEntries[i]; final mismatch=e.glossaryStale || _cacheMismatch(e);
                 return Card(child:ListTile(
                   title: Text(e.source, maxLines:2, overflow:TextOverflow.ellipsis),
                   subtitle: Column(crossAxisAlignment:CrossAxisAlignment.start, children: [
                     Text(e.target, maxLines:3, overflow:TextOverflow.ellipsis),
                     Text('${e.sourceLanguage} → ${e.targetLanguage} · ${DateTime.fromMillisecondsSinceEpoch(e.updatedAt).toLocal()}',
                       style:Theme.of(context).textTheme.bodySmall),
+                    if(e.isLocked) const Padding(padding:EdgeInsets.only(top:4), child:Chip(avatar:Icon(Icons.lock, size:14), label:Text('锁定译文'), visualDensity:VisualDensity.compact)),
                     if(mismatch) const Padding(padding:EdgeInsets.only(top:4), child:Chip(label:Text('与术语表不一致'), visualDensity:VisualDensity.compact)),
                   ]),
                   isThreeLine:true,
                   trailing:PopupMenuButton<String>(onSelected:(v) async {
                     if(v=='edit') await _editCache(e);
                     if(v=='delete') {await ref.read(translationMemoryRepositoryProvider).deleteEntry(e); await _loadCache(reset:true);}
-                    if(v=='repair') {await ref.read(translationMemoryRepositoryProvider).deleteEntry(e); await _loadCache(reset:true); _snack('已移除旧缓存，下次翻译会重新应用术语表');}
+                    if(v=='repair') {await ref.read(translationMemoryRepositoryProvider).markGlossaryStale(e); await _loadCache(reset:true); _snack('已标记待重翻，原译文已保留');}
                   }, itemBuilder:(_)=>[
                     const PopupMenuItem(value:'edit',child:Text('编辑译文')),
-                    if(mismatch) const PopupMenuItem(value:'repair',child:Text('一键修复（清除旧缓存）')),
+                    if(mismatch) const PopupMenuItem(value:'repair',child:Text('标记为待重翻')),
                     const PopupMenuItem(value:'delete',child:Text('删除')),
                   ]),
                 ));
