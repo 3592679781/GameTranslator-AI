@@ -35,8 +35,8 @@ class CachePolicy {
   Map<String, dynamic> toJson() => {'mode': mode.name, 'maxEntries': maxEntries, 'maxBytes': maxBytes};
   factory CachePolicy.fromJson(Map<String, dynamic> json) => CachePolicy(
     mode: CacheRetentionMode.values.firstWhere((v) => v.name == json['mode'], orElse: () => CacheRetentionMode.bounded),
-    maxEntries: ((json['maxEntries'] as num?)?.toInt() ?? 20000).clamp(100, 1000000),
-    maxBytes: ((json['maxBytes'] as num?)?.toInt() ?? 50 * 1024 * 1024).clamp(1024 * 1024, 2 * 1024 * 1024 * 1024),
+    maxEntries: ((json['maxEntries'] as num?)?.toInt() ?? 20000).clamp(100, 1000000).toInt(),
+    maxBytes: ((json['maxBytes'] as num?)?.toInt() ?? 50 * 1024 * 1024).clamp(1024 * 1024, 2 * 1024 * 1024 * 1024).toInt(),
   );
 }
 
@@ -175,7 +175,8 @@ class TranslationMemoryRepository implements TranslationCache {
   }
 
   Future<int> deleteContainingSource(String term) async {
-    final count = await countContainingSource(term);
+    final countRow = await database.customSelect('SELECT COUNT(*) AS total FROM cache WHERE project_id = ? AND is_locked = 0 AND source_text LIKE ?', variables: [Variable.withString(_projectId), Variable.withString('%$term%')]).getSingle();
+    final count = countRow.read<int>('total');
     await database.customStatement('DELETE FROM cache WHERE project_id = ? AND is_locked = 0 AND source_text LIKE ?', [_projectId, '%$term%']);
     return count;
   }
@@ -215,7 +216,7 @@ class TranslationMemoryRepository implements TranslationCache {
 
   Future<CacheUsage> usage({bool allProjects = false}) async {
     final rows = await database.customSelect(
-      'SELECT COUNT(*) AS total, COALESCE(SUM(length(source_text) + length(target)), 0) AS bytes FROM cache WHERE ${allProjects ? '1=1' : 'project_id = ?'}',
+      'SELECT COUNT(*) AS total, COALESCE(SUM(length(CAST(source_text AS BLOB)) + length(CAST(target AS BLOB))), 0) AS bytes FROM cache WHERE ${allProjects ? '1=1' : 'project_id = ?'}',
       variables: [if (!allProjects) Variable.withString(_projectId)],
     ).get();
     return CacheUsage(entries: rows.first.read<int>('total'), bytes: rows.first.read<int>('bytes'));
@@ -239,6 +240,7 @@ class TranslationMemoryRepository implements TranslationCache {
       'UPDATE cache SET target = ?, model = ?, updated_at = ?, last_used_at = ?, is_locked = 0, glossary_stale = 0 WHERE source_hash = ? AND project_id = ?',
       [target, model, now, now, _hash(entry.source, entry.sourceLanguage, entry.targetLanguage, entry.projectId), entry.projectId],
     );
+    await _enforcePolicy(await loadPolicy());
   }
 
   Future<void> markGlossaryStale(TranslationCacheEntry entry) async {
@@ -272,7 +274,7 @@ class TranslationMemoryRepository implements TranslationCache {
     }
     if (policy.mode != CacheRetentionMode.bounded) return;
     final rows = await database.customSelect(
-      'SELECT source_hash, length(source_text) + length(target) AS bytes FROM cache WHERE project_id = ? AND is_locked = 0 ORDER BY CASE WHEN length(source_text) <= 120 THEN 0 ELSE 1 END, last_used_at DESC',
+      'SELECT source_hash, length(CAST(source_text AS BLOB)) + length(CAST(target AS BLOB)) AS bytes FROM cache WHERE project_id = ? AND is_locked = 0 ORDER BY CASE WHEN length(source_text) <= 120 THEN 0 ELSE 1 END, last_used_at DESC',
       variables: [Variable.withString(_projectId)],
     ).get();
     var kept = 0;
