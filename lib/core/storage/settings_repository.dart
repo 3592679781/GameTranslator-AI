@@ -10,6 +10,7 @@ class AppSettings {
     this.apiKeys = const [],
     this.apiKeyNotes = const [],
     this.apiKeyEnabled = const [],
+    this.apiKeyConcurrencyLimits = const [],
     this.activeApiKeyIndex = 0,
     this.provider = 'ai',
     this.region = '',
@@ -23,6 +24,7 @@ class AppSettings {
   final List<String> apiKeys;
   final List<String> apiKeyNotes;
   final List<bool> apiKeyEnabled;
+  final List<int> apiKeyConcurrencyLimits;
   final int activeApiKeyIndex;
   final String provider;
   final String region;
@@ -30,15 +32,16 @@ class AppSettings {
   final int maxConcurrentBatches;
   final int maxRetries;
   final bool filterGlossaryPerBatch;
-  LlmConfig toLlmConfig() => LlmConfig(baseUrl: baseUrl, model: model, apiKeys: [for (var i = 0; i < apiKeys.length; i++) if (i >= apiKeyEnabled.length || apiKeyEnabled[i]) apiKeys[i]], apiKeyStartIndex: _enabledStartIndex, provider: provider, region: region);
+  LlmConfig toLlmConfig() => LlmConfig(baseUrl: baseUrl, model: model, apiKeys: [for (var i = 0; i < apiKeys.length; i++) if (i >= apiKeyEnabled.length || apiKeyEnabled[i]) apiKeys[i]], apiKeyStartIndex: _enabledStartIndex, apiKeyConcurrencyLimits: [for (var i = 0; i < apiKeys.length; i++) if (i >= apiKeyEnabled.length || apiKeyEnabled[i]) (i < apiKeyConcurrencyLimits.length ? apiKeyConcurrencyLimits[i] : 1)], provider: provider, region: region);
   int get _enabledStartIndex { final enabled = [for (var i = 0; i < apiKeys.length; i++) if (i >= apiKeyEnabled.length || apiKeyEnabled[i]) i]; final at = enabled.indexOf(activeApiKeyIndex); return at < 0 ? 0 : at; }
-  Map<String, dynamic> toJson() => {'apiKeyEnabled': apiKeyEnabled, 'baseUrl': baseUrl, 'model': model, 'apiKeys': apiKeys, 'apiKeyNotes': apiKeyNotes, 'activeApiKeyIndex': activeApiKeyIndex, 'provider': provider, 'region': region, 'batchSize': batchSize, 'maxConcurrentBatches': maxConcurrentBatches, 'maxRetries': maxRetries, 'filterGlossaryPerBatch': filterGlossaryPerBatch};
+  Map<String, dynamic> toJson() => {'apiKeyEnabled': apiKeyEnabled, 'apiKeyConcurrencyLimits': apiKeyConcurrencyLimits, 'baseUrl': baseUrl, 'model': model, 'apiKeys': apiKeys, 'apiKeyNotes': apiKeyNotes, 'activeApiKeyIndex': activeApiKeyIndex, 'provider': provider, 'region': region, 'batchSize': batchSize, 'maxConcurrentBatches': maxConcurrentBatches, 'maxRetries': maxRetries, 'filterGlossaryPerBatch': filterGlossaryPerBatch};
   factory AppSettings.fromJson(Map<String, dynamic> json) => AppSettings(
     baseUrl: json['baseUrl'] as String? ?? 'https://openrouter.ai/api/v1',
     model: json['model'] as String? ?? 'openrouter/free',
     apiKeys: (json['apiKeys'] as List<dynamic>? ?? const []).whereType<String>().toList(),
     apiKeyNotes: (json['apiKeyNotes'] as List<dynamic>? ?? const []).whereType<String>().toList(),
     apiKeyEnabled: (json['apiKeyEnabled'] as List<dynamic>? ?? const []).map((v) => v == true).toList(),
+    apiKeyConcurrencyLimits: (json['apiKeyConcurrencyLimits'] as List<dynamic>? ?? const []).map((v) => ((v as num?)?.toInt() ?? 1).clamp(1, 10)).toList(),
     activeApiKeyIndex: ((json['activeApiKeyIndex'] as num?)?.toInt() ?? 0).clamp(0, (((json['apiKeys'] as List<dynamic>?)?.length ?? 1) - 1).clamp(0, 1000)).toInt(),
     provider: json['provider'] as String? ?? 'ai',
     region: json['region'] as String? ?? '',
