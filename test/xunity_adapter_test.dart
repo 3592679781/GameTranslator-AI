@@ -32,7 +32,7 @@ void main() {
       await dir.create(recursive: true);
       final file = File('${dir.path}/escape.txt');
       await file.writeAsString(r'Literal\\n=Value\\n' + '\\n' +
-          r'Escaped\\=Key=Value\\=Part' + '\\n' +
+          r'Escaped\=Key=Value\=Part' + '\\n' +
           r'Unknown\q=Keep\q' + '\\n');
       final entries = await XUnityAdapter().extract(root.path);
       expect(entries.map((e) => e.source), containsAll([
