@@ -298,6 +298,7 @@ class TranslationService {
             targetLanguage: targetLanguage,
             glossary: glossary,
             maxRetries: maxRetries,
+            onRequest: onRequest,
           );
           return [...left, ...right];
         }
