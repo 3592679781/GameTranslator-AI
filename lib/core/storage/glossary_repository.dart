@@ -120,6 +120,26 @@ class GlossaryRepository {
     await database.customStatement('DELETE FROM glossary WHERE id = ?', [id]);
   }
 
+  Future<void> deleteMany(Iterable<int> ids) async {
+    await database.transaction(() async {
+      for (final id in ids) {
+        await database.customStatement('DELETE FROM glossary WHERE id = ?', [id]);
+      }
+    });
+  }
+
+  Future<void> setCategoryMany(Iterable<int> ids, String category) async {
+    await database.transaction(() async {
+      for (final id in ids) {
+        await database.customStatement('UPDATE glossary SET category = ? WHERE id = ?', [category, id]);
+      }
+    });
+  }
+
+  Future<void> clearAll() async {
+    await database.customStatement('DELETE FROM glossary');
+  }
+
   Future<String> exportJson() async {
     final terms = await load();
     return const JsonEncoder.withIndent('  ').convert(terms.map((term) => {
