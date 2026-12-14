@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/storage/settings_repository.dart';
 import '../../core/storage/storage_providers.dart';
 import '../../core/translation/llm_client.dart';
+import '../../core/translation/api_error_formatter.dart';
 
 class SettingsPage extends ConsumerStatefulWidget {
   const SettingsPage({super.key});
@@ -167,8 +168,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     final host = Uri.tryParse(base.text.trim())?.host.toLowerCase() ?? '';
     final id = item.id.toLowerCase().replaceFirst(RegExp(r'^models/'), '');
     if (host == 'generativelanguage.googleapis.com') {
-      const freeIds = {'gemini-2.5-flash', 'gemini-2.5-flash-lite'};
-      if (freeIds.contains(id)) return 'Google 免费层可用*';
+      if (id.contains('gemini')) return 'Google 模型 · 免费资格需核实';
       if (id.contains('image') || id.contains('audio') || id.contains('tts') ||
           id.contains('live') || id.contains('computer-use') ||
           id.contains('deep-research') || id.contains('preview')) {
@@ -177,22 +177,20 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
       return '免费状态未确认';
     }
     if (host == 'openrouter.ai') {
-      return id.endsWith(':free') ? '免费模型路由可用*' : '该模型可能按量收费';
+      return id.endsWith(':free') ? '免费路由 · 有额度/速率限制' : '该模型可能按量收费';
     }
     if (host == 'api.groq.com') {
-      const freeIds = {'openai/gpt-oss-120b', 'openai/gpt-oss-20b', 'qwen/qwen3.8-27b'};
-      return freeIds.contains(id) ? 'Groq 免费层可用*' : '免费状态未确认';
+      return 'Groq 开发者额度 · 以账号为准';
     }
     if (host == 'api.sambanova.ai') {
-      const freeIds = {'gpt-oss-120b', 'gemma-4-31b-it'};
-      return freeIds.contains(id) ? 'SambaNova 免费层可用*' : '免费状态未确认';
+      return 'SambaNova 额度 · 以账号为准';
     }
     if (host == 'api.deepseek.com') return 'DeepSeek API 按量计费';
     return '计费由当前服务商决定';
   }
 
   Color _modelCostColor(String hint, ColorScheme colors) {
-    if (hint.contains('免费层可用') || hint.startsWith('免费模型路由')) return Colors.green;
+    if (hint.contains('免费路由')) return Colors.green;
     if (hint.startsWith('预览/') || hint.contains('按量收费')) return Colors.orange;
     return colors.onSurfaceVariant;
   }
@@ -226,7 +224,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
         statusOk = true;
       });
     } on DioException catch (error) {
-      final detail = error.response?.data?.toString() ?? error.message ?? '网络请求失败';
+      final detail = ApiErrorFormatter.format(error, modelId: 'GET /models');
       if (mounted) setState(() { status = '拉取模型失败：${detail}。部分兼容接口不开放 GET /models，可手动填写模型 ID。'; statusOk = false; });
     } catch (error) {
       if (mounted) setState(() { status = '拉取模型失败：${error}'; statusOk = false; });
@@ -268,7 +266,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
         const [{'source': 'Hello'}], sourceLanguage: 'English', targetLanguage: '简体中文');
       if (mounted) setState(() { status = '连接成功，测试译文：${result.first}'; statusOk = true; });
     } on DioException catch (error) {
-      final detail = error.response?.data?.toString() ?? error.message ?? '网络请求失败';
+      final detail = ApiErrorFormatter.format(error, modelId: config.model);
       if (mounted) setState(() { status = '接口请求失败：$detail'; statusOk = false; });
     } catch (error) { if (mounted) setState(() { status = '测试失败：$error'; statusOk = false; }); }
     finally { if (mounted) setState(() => testing = false); }
@@ -363,7 +361,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
         ),
       ],
       const SizedBox(height: 6),
-      const Text('模型 ID 与展示名称可能不同，调用时使用远端返回的 id。免费提示按官方接口域名和已知免费模型 ID 判断：Gemini、OpenRouter :free、Groq、SambaNova；自建中转不继承上游免费资格。*额度、地区、账号等级和速率限制可能变化，请以服务商控制台为准。', style: TextStyle(fontSize: 12)),
+      const Text('模型列表只代表服务商返回了该模型 ID，不代表当前账号有调用权限或免费额度。OpenRouter :free 是免费路由标记；Gemini、Groq、SambaNova 的免费资格需按账号、地区、配额和服务商控制台确认。自建中转不继承上游免费资格。', style: TextStyle(fontSize: 12)),
     ],
     const SizedBox(height: 12), TextField(controller: keys, enabled: !loading && !saving, obscureText: true, maxLines: 1, decoration: const InputDecoration(labelText: 'API Key（多个 Key 用逗号分隔）', hintText: 'sk-…')),
     const SizedBox(height: 6), const Text('测试接口会实际发起一次翻译请求。免费额度和超额计费由服务商决定。', style: TextStyle(fontSize: 12)),
