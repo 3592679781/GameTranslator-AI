@@ -13,6 +13,10 @@ abstract interface class TranslationCache {
   Future<void> save(String source, String target, String sourceLanguage, String targetLanguage, String model);
 }
 
+abstract interface class LockAwareTranslationCache {
+  Future<Map<String, String>> lookupLockedMany(List<String> sources, String sourceLanguage, String targetLanguage);
+}
+
 class TranslationTextNormalizer {
   static String normalize(String input) => input
       .replaceAll('\r\n', '\n')
@@ -90,6 +94,11 @@ class TranslationService {
     var cacheHits = 0;
     var apiRequests = 0;
     void publishStats() => onStats?.call(TranslationStats(glossaryHits: glossaryHits, cacheHits: cacheHits, apiRequests: apiRequests));
+    final allUntranslated = output.where((entry) => entry.target?.isNotEmpty != true)
+        .map((entry) => TranslationTextNormalizer.normalize(entry.source)).where((source) => source.isNotEmpty).toSet().toList();
+    final lockedTranslations = _cache is LockAwareTranslationCache
+        ? await (_cache as LockAwareTranslationCache).lookupLockedMany(allUntranslated, sourceLanguage, targetLanguage)
+        : const <String, String>{};
     final uniqueIndexes = <int>[];
     final duplicateGroups = <String, List<int>>{};
     final duplicateKeys = <int, String>{};
@@ -99,6 +108,12 @@ class TranslationService {
       if (entry.target?.isNotEmpty == true) continue;
       final normalized = TranslationTextNormalizer.normalize(entry.source);
       if (normalized.isEmpty) continue;
+      final locked = lockedTranslations[normalized];
+      if (locked != null && locked.isNotEmpty) {
+        cacheHits++;
+        output[i] = entry.copyWith(target: locked, status: EntryStatus.translated);
+        continue;
+      }
       final fixed = normalizedGlossary[normalized];
       if (fixed != null) {
         glossaryHits++;
