@@ -47,7 +47,7 @@ class GlossaryRepository {
       if (protect && source != target) throw FormatException('保护型术语必须保持原文不变：$source');
       terms.add((source: source, target: target, note: note.isEmpty ? null : note, category: category, lang: lang, protect: protect));
     }
-    await _merge(terms);
+    await _merge(terms, updateExisting: false);
   }
 
   Future<List<GlossaryTerm>> load() async {
@@ -188,7 +188,7 @@ class GlossaryRepository {
     return _merge(terms);
   }
 
-  Future<int> _merge(List<({String source, String target, String? note, String category, String lang, bool protect})> terms) async {
+  Future<int> _merge(List<({String source, String target, String? note, String category, String lang, bool protect})> terms, {bool updateExisting = true}) async {
     var inserted = 0;
     await database.transaction(() async {
       for (final term in terms) {
@@ -202,7 +202,7 @@ class GlossaryRepository {
             [term.source, term.target, term.note, term.category, term.lang, term.protect ? 1 : 0],
           );
           inserted++;
-        } else {
+        } else if (updateExisting) {
           await database.customStatement(
             'UPDATE glossary SET target = ?, note = ?, category = ?, is_protected = ? WHERE id = ?',
             [term.target, term.note, term.category, term.protect ? 1 : 0, existing.read<int>('id')],
