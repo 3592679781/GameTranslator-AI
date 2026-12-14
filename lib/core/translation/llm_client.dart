@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'package:dio/dio.dart';
 
@@ -9,6 +10,7 @@ class LlmConfig {
     this.provider = 'ai',
     this.region = '',
     this.apiKeyStartIndex = 0,
+    this.apiKeyConcurrencyLimits = const [],
   });
   final String baseUrl;
   final String model;
@@ -16,6 +18,7 @@ class LlmConfig {
   final String provider;
   final String region;
   final int apiKeyStartIndex;
+  final List<int> apiKeyConcurrencyLimits;
 }
 
 class RemoteModel {
@@ -34,12 +37,21 @@ class LlmClient {
         _fallbackClients = List.unmodifiable(fallbackClients),
         _keyIndex = config.apiKeys.isEmpty
             ? 0
-            : config.apiKeyStartIndex.clamp(0, config.apiKeys.length - 1);
+            : config.apiKeyStartIndex.clamp(0, config.apiKeys.length - 1),
+        _keySemaphores = [
+          for (var i = 0; i < config.apiKeys.length; i++)
+            _AsyncSemaphore(
+              i < config.apiKeyConcurrencyLimits.length
+                  ? config.apiKeyConcurrencyLimits[i].clamp(1, 10)
+                  : 1,
+            ),
+        ];
   final LlmConfig config;
   final Dio _dio;
   final List<LlmClient> _fallbackClients;
   int _keyIndex;
   int _routeIndex = 0;
+  final List<_AsyncSemaphore> _keySemaphores;
 
 
   bool get _isGemini =>
@@ -142,13 +154,17 @@ class LlmClient {
   }) async {
     if (items.isEmpty) return const [];
     if (config.apiKeys.isEmpty) throw StateError('请先配置对应翻译服务的 API Key');
-    final key = config.apiKeys[_keyIndex++ % config.apiKeys.length];
-    if (config.provider == 'google_translate') {
-      return _googleTranslate(items, key, sourceLanguage, targetLanguage);
-    }
-    if (config.provider == 'bing_translate') {
-      return _bingTranslate(items, key, sourceLanguage, targetLanguage);
-    }
+    final keyIndex = _keyIndex++ % config.apiKeys.length;
+    final key = config.apiKeys[keyIndex];
+    final semaphore = _keySemaphores[keyIndex];
+    await semaphore.acquire();
+    try {
+      if (config.provider == 'google_translate') {
+        return await _googleTranslate(items, key, sourceLanguage, targetLanguage);
+      }
+      if (config.provider == 'bing_translate') {
+        return await _bingTranslate(items, key, sourceLanguage, targetLanguage);
+      }
 
     final prompt = '''你是专业游戏本地化译者。将以下 ${sourceLanguage} 文本翻译为 ${targetLanguage}。
 保留所有 ⟦数字⟧ 占位符，不要翻译或改写。结合 speaker/context 判断语气。
@@ -190,6 +206,9 @@ translations 数组必须恰好有 ${items.length} 项，顺序与输入完全�
       throw FormatException('模型未返回文本内容。finish_reason=$finish；响应摘要：${_shortResponse(jsonEncode(response.data))}');
     }
     return _parseTranslationArray(resultText, items.length);
+    } finally {
+      semaphore.release();
+    }
   }
 
   List<String> _parseTranslationArray(String content, int expectedCount) {
@@ -373,4 +392,31 @@ translations 数组必须恰好有 ${items.length} 项，顺序与输入完全�
       .replaceAll('&quot;', '"')
       .replaceAll('&#39;', "'")
       .replaceAll('&#x27;', "'");
+}
+
+
+class _AsyncSemaphore {
+  _AsyncSemaphore(this.limit);
+  final int limit;
+  int _active = 0;
+  final List<Completer<void>> _waiters = [];
+
+  Future<void> acquire() async {
+    if (_active < limit) {
+      _active++;
+      return;
+    }
+    final waiter = Completer<void>();
+    _waiters.add(waiter);
+    await waiter.future;
+    _active++;
+  }
+
+  void release() {
+    if (_active > 0) _active--;
+    if (_waiters.isNotEmpty) {
+      final next = _waiters.removeAt(0);
+      if (!next.isCompleted) next.complete();
+    }
+  }
 }
