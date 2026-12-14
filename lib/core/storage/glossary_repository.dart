@@ -29,6 +29,7 @@ class GlossaryRepository {
     final targetIndex = index('target');
     final categoryIndex = index('category');
     final noteIndex = index('note');
+    final enabledIndex = index('enabled');
     if ([langIndex, sourceIndex, targetIndex, categoryIndex, noteIndex].any((i) => i < 0)) {
       throw const FormatException('内置术语 CSV 必须包含 lang,source,target,category,note');
     }
@@ -207,7 +208,7 @@ class GlossaryRepository {
       final protect = field(protectIndex).toLowerCase() == 'true' || lang == 'protect' || category == 'protect';
       if (source.isEmpty || target.isEmpty) throw const FormatException('CSV 中存在空原文或空译文');
       if (protect && source != target) throw FormatException('保护型术语必须保持原文不变：$source');
-      terms.add((source: source, target: target, note: noteIndex >= 0 ? field(noteIndex) : null, category: category, lang: lang, protect: protect, enabled: true));
+      terms.add((source: source, target: target, note: noteIndex >= 0 ? field(noteIndex) : null, category: category, lang: lang, protect: protect, enabled: field(enabledIndex).toLowerCase() != 'false'));
     }
     return _merge(terms);
   }
