@@ -56,7 +56,7 @@ void main() {
         'compiled-script'.codeUnits,
       );
       expect(
-        rebuilt.find('assets/x-game/game/tl/chinese/script.rpy')?.content,
+        rebuilt.find('assets/x-game/tl/chinese/script.rpy')?.content,
         contains('你好'),
       );
       expect(rebuilt.find('META-INF/MANIFEST.MF'), isNull);
