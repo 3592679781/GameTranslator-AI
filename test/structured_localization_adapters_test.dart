@@ -54,14 +54,14 @@ void main() {
     });
 
     test('Godot TSCN and TRES extract selected text properties and safely write back', () async {
-      await File('${root.path}/project.godot').writeAsString('config_version=5\\n');
+      await File('${root.path}/project.godot').writeAsString('config_version=5\n');
       final scenes = Directory('${root.path}/scenes');
       await scenes.create();
       final file = File('${scenes.path}/menu.tscn');
       await file.writeAsString(
         '[node name="StartButton" type="Button"]\\r\\n'
-        'text = "Start Game" # visible button caption\\r\\n'
-        'tooltip_text = "Open the\\\\nmenu"\\r\\n'
+        'text = "Start Game" # visible button caption\r\n'
+        'tooltip_text = "Open the\\nmenu"\\r\\n'
         'script = ExtResource("1_script")\\r\\n',
       );
       final adapter = GodotAdapter();
