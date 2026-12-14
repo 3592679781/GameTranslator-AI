@@ -94,6 +94,36 @@ class _ProjectsPageState extends ConsumerState<ProjectsPage> {
     }
   }
 
+  Future<void> _extractRenpyApk() async {
+    if (busy) return;
+    setState(() { busy = true; message = null; renpyApkReport = '等待选择 APK…'; });
+    try {
+      final result = await ref.read(safGameProjectServiceProvider).extractRenpyApk(
+        onProgress: (completed, total, path) {
+          if (mounted) setState(() => renpyApkReport = '正在提取 $completed / $total：$path');
+        },
+      );
+      if (!mounted) return;
+      setState(() {
+        renpyApkReport = result == null
+            ? '已取消 APK 选择。'
+            : [
+                'APK 资源提取完成（原 APK 未修改）。',
+                '.rpy：${result.extraction.rpyCount}',
+                '.rpyc：${result.extraction.rpycCount}',
+                '.rpa：${result.extraction.rpaCount}',
+                '提取大小：${(result.extraction.totalBytes / (1024 * 1024)).toStringAsFixed(1)} MB',
+                '工作目录：${result.directory.path}',
+                '下一步：接入 RPA 解包与脚本翻译。',
+              ].join('\n');
+      });
+    } catch (error) {
+      if (mounted) setState(() => renpyApkReport = 'APK 提取失败：$error');
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
   Future<void> _removeProject() async {
     final current = project;
     if (current == null || busy) return;
@@ -209,12 +239,18 @@ class _ProjectsPageState extends ConsumerState<ProjectsPage> {
             Text('Ren’Py 安卓 APK 工具', style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
           ]),
           const SizedBox(height: 8),
-          const Text('选择 Ren’Py 游戏 APK，扫描内部资源目录，识别 .rpy、.rpyc 和 .rpa 文件。当前为只读检查，不会修改原 APK。'),
+          const Text('选择 Ren’Py 游戏 APK，扫描资源目录；也可以把 .rpy、.rpyc、.rpa 文件提取到应用私有工作目录。原 APK 不会被修改。'),
           const SizedBox(height: 12),
           SizedBox(width: double.infinity, child: OutlinedButton.icon(
             onPressed: busy ? null : _inspectRenpyApk,
-            icon: const Icon(Icons.file_open_outlined),
-            label: Text(busy ? '正在检查…' : '选择 Ren’Py APK 并检查'),
+            icon: const Icon(Icons.search),
+            label: const Text('扫描 APK 资源目录'),
+          )),
+          const SizedBox(height: 8),
+          SizedBox(width: double.infinity, child: FilledButton.tonalIcon(
+            onPressed: busy ? null : _extractRenpyApk,
+            icon: const Icon(Icons.archive_outlined),
+            label: Text(busy ? '正在处理…' : '提取脚本与 RPA 归档'),
           )),
           if (renpyApkReport != null) Padding(
             padding: const EdgeInsets.only(top: 12),
