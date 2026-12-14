@@ -89,7 +89,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
       }
       setState(() {
         remoteModels = models;
-        if (match != null) model.text = match!.id;
+        if (match != null) model.text = match.id;
         status = '已获取 ${models.length} 个模型。请求时使用模型 ID，不使用展示名称。';
         statusOk = true;
       });
