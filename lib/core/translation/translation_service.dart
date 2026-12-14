@@ -26,10 +26,10 @@ class TranslationTextNormalizer {
 }
 
 class TranslationStats {
-  const TranslationStats({required this.glossaryHits, required this.cacheHits, required this.requestBatches});
+  const TranslationStats({required this.glossaryHits, required this.cacheHits, required this.apiRequests});
   final int glossaryHits;
   final int cacheHits;
-  final int requestBatches;
+  final int apiRequests;
 }
 
 typedef TranslationStatsCallback = void Function(TranslationStats stats);
@@ -88,8 +88,8 @@ class TranslationService {
     };
     var glossaryHits = 0;
     var cacheHits = 0;
-    var requestBatches = 0;
-    void publishStats() => onStats?.call(TranslationStats(glossaryHits: glossaryHits, cacheHits: cacheHits, requestBatches: requestBatches));
+    var apiRequests = 0;
+    void publishStats() => onStats?.call(TranslationStats(glossaryHits: glossaryHits, cacheHits: cacheHits, apiRequests: apiRequests));
     final uniqueIndexes = <int>[];
     final duplicateGroups = <String, List<int>>{};
     final duplicateKeys = <int, String>{};
@@ -189,8 +189,6 @@ class TranslationService {
         }
 
         try {
-          requestBatches++;
-          publishStats();
           final translated = await _translateAdaptive(
             payload,
             protected,
@@ -198,6 +196,7 @@ class TranslationService {
             targetLanguage: targetLanguage,
             glossary: const {},
             maxRetries: maxRetries,
+            onRequest: () { apiRequests++; publishStats(); },
           );
 
           for (var i = 0; i < indexes.length; i++) {
@@ -249,10 +248,12 @@ class TranslationService {
     required String targetLanguage,
     required Map<String, String> glossary,
     required int maxRetries,
+    void Function()? onRequest,
   }) async {
     Object? lastError;
     for (var attempt = 0; attempt <= maxRetries; attempt++) {
       try {
+        onRequest?.call();
         final translated = await client.translateBatch(
           payload,
           sourceLanguage: sourceLanguage,
@@ -288,6 +289,7 @@ class TranslationService {
             targetLanguage: targetLanguage,
             glossary: glossary,
             maxRetries: maxRetries,
+            onRequest: onRequest,
           );
           final right = await _translateAdaptive(
             payload.sublist(midpoint),
