@@ -9,6 +9,7 @@ class AppSettings {
     this.model = 'openrouter/free',
     this.apiKeys = const [],
     this.apiKeyNotes = const [],
+    this.apiKeyEnabled = const [],
     this.activeApiKeyIndex = 0,
     this.provider = 'ai',
     this.region = '',
@@ -21,6 +22,7 @@ class AppSettings {
   final String model;
   final List<String> apiKeys;
   final List<String> apiKeyNotes;
+  final List<bool> apiKeyEnabled;
   final int activeApiKeyIndex;
   final String provider;
   final String region;
@@ -28,13 +30,15 @@ class AppSettings {
   final int maxConcurrentBatches;
   final int maxRetries;
   final bool filterGlossaryPerBatch;
-  LlmConfig toLlmConfig() => LlmConfig(baseUrl: baseUrl, model: model, apiKeys: apiKeys, apiKeyStartIndex: activeApiKeyIndex, provider: provider, region: region);
-  Map<String, dynamic> toJson() => {'baseUrl': baseUrl, 'model': model, 'apiKeys': apiKeys, 'apiKeyNotes': apiKeyNotes, 'activeApiKeyIndex': activeApiKeyIndex, 'provider': provider, 'region': region, 'batchSize': batchSize, 'maxConcurrentBatches': maxConcurrentBatches, 'maxRetries': maxRetries, 'filterGlossaryPerBatch': filterGlossaryPerBatch};
+  LlmConfig toLlmConfig() => LlmConfig(baseUrl: baseUrl, model: model, apiKeys: [for (var i = 0; i < apiKeys.length; i++) if (i >= apiKeyEnabled.length || apiKeyEnabled[i]) apiKeys[i]], apiKeyStartIndex: _enabledStartIndex, provider: provider, region: region);
+  int get _enabledStartIndex { final enabled = [for (var i = 0; i < apiKeys.length; i++) if (i >= apiKeyEnabled.length || apiKeyEnabled[i]) i]; final at = enabled.indexOf(activeApiKeyIndex); return at < 0 ? 0 : at; }
+  Map<String, dynamic> toJson() => {'apiKeyEnabled': apiKeyEnabled, 'baseUrl': baseUrl, 'model': model, 'apiKeys': apiKeys, 'apiKeyNotes': apiKeyNotes, 'activeApiKeyIndex': activeApiKeyIndex, 'provider': provider, 'region': region, 'batchSize': batchSize, 'maxConcurrentBatches': maxConcurrentBatches, 'maxRetries': maxRetries, 'filterGlossaryPerBatch': filterGlossaryPerBatch};
   factory AppSettings.fromJson(Map<String, dynamic> json) => AppSettings(
     baseUrl: json['baseUrl'] as String? ?? 'https://openrouter.ai/api/v1',
     model: json['model'] as String? ?? 'openrouter/free',
     apiKeys: (json['apiKeys'] as List<dynamic>? ?? const []).whereType<String>().toList(),
     apiKeyNotes: (json['apiKeyNotes'] as List<dynamic>? ?? const []).whereType<String>().toList(),
+    apiKeyEnabled: (json['apiKeyEnabled'] as List<dynamic>? ?? const []).map((v) => v == true).toList(),
     activeApiKeyIndex: ((json['activeApiKeyIndex'] as num?)?.toInt() ?? 0).clamp(0, (((json['apiKeys'] as List<dynamic>?)?.length ?? 1) - 1).clamp(0, 1000)).toInt(),
     provider: json['provider'] as String? ?? 'ai',
     region: json['region'] as String? ?? '',
