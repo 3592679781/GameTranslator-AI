@@ -121,6 +121,7 @@ class RenpyRpaExtractor {
     return null;
   }
   static Uint8List _bytes(Object? v) {
+    if (v == null) return Uint8List(0);
     if (v is _PBytes) return v.value;
     if (v is String) return Uint8List.fromList(latin1.encode(v));
     throw const FormatException('RPA 前缀不是字节串。');
