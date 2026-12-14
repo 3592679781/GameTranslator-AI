@@ -18,24 +18,24 @@ void main() {
         ..add(ArchiveFile.string('assets/x-game/game/data.rpa', 'archive'))
         ..add(ArchiveFile.string('assets/x-game/lib/arm64-v8a/librenpython.so', 'native'))
         ..add(ArchiveFile.string('classes.dex', 'dex'));
-      final apk = File('\${temp.path}/game.apk');
+      final apk = File('${temp.path}/game.apk');
       await apk.writeAsBytes(ZipEncoder().encodeBytes(archive));
-      final out = Directory('\${temp.path}/out');
+      final out = Directory('${temp.path}/out');
 
       final result = await RenpyApkExtractor().extractScripts(apk, out);
       expect(result.rpyCount, 1);
       expect(result.rpycCount, 1);
       expect(result.rpaCount, 1);
       expect(result.files.length, 3);
-      expect(await File('\${out.path}/game/tl/english.rpy').readAsString(),
+      expect(await File('${out.path}/game/tl/english.rpy').readAsString(),
           'translate test strings:');
-      expect(await File('\${out.path}/classes.dex').exists(), isFalse);
+      expect(await File('${out.path}/classes.dex').exists(), isFalse);
     });
 
     test('rejects corrupt ZIP and cleans partial output on failure', () async {
-      final apk = File('\${temp.path}/broken.apk');
+      final apk = File('${temp.path}/broken.apk');
       await apk.writeAsBytes([1, 2, 3, 4]);
-      final out = Directory('\${temp.path}/out');
+      final out = Directory('${temp.path}/out');
       await expectLater(
         RenpyApkExtractor().extractScripts(apk, out),
         throwsA(isA<FormatException>()),
@@ -48,13 +48,13 @@ void main() {
       final archive = Archive()
         ..add(ArchiveFile.string('assets/game/../../outside.rpy', 'unsafe'))
         ..add(ArchiveFile.string('assets/game/game/script.rpy', 'safe'));
-      final apk = File('\${temp.path}/paths.apk');
+      final apk = File('${temp.path}/paths.apk');
       await apk.writeAsBytes(ZipEncoder().encodeBytes(archive));
-      final out = Directory('\${temp.path}/out');
+      final out = Directory('${temp.path}/out');
       final result = await RenpyApkExtractor().extractScripts(apk, out);
       expect(result.rpyCount, 1);
-      expect(await File('\${temp.path}/outside.rpy').exists(), isFalse);
-      expect(await File('\${out.path}/game/script.rpy').readAsString(), 'safe');
+      expect(await File('${temp.path}/outside.rpy').exists(), isFalse);
+      expect(await File('${out.path}/game/script.rpy').readAsString(), 'safe');
     });
   });
 }
