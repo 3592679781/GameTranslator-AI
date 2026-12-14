@@ -120,7 +120,7 @@ class _GlossaryPageState extends ConsumerState<GlossaryPage> with SingleTickerPr
       await repo.save(id: term?.id, source: source.text, target: target.text, note: note.text,
         category: categoryController.text.trim().isEmpty ? '自定义' : categoryController.text.trim(),
         lang: term?.lang ?? 'all', protect: term?.protect ?? false, enabled: term?.enabled ?? true);
-      if (term != null && (term.target != target.text.trim() || term.source != source.text.trim() || term.lang != term.lang)) {
+      if (term != null && (term.target != target.text.trim() || term.source != source.text.trim())) {
         final affected = await ref.read(translationMemoryRepositoryProvider).markContainingSourceStale(term.source);
         if (affected > 0 && mounted) {
           _snack('已标记 $affected 条相关缓存为「与术语表不一致」，原译文已保留；可逐条选择按新术语重翻。');
@@ -318,7 +318,7 @@ class _GlossaryPageState extends ConsumerState<GlossaryPage> with SingleTickerPr
   Future<void> _clearCache() async {
     final scope = await showDialog<String>(context: context, builder: (ctx) => AlertDialog(
       title: const Text('选择清理范围'),
-      content: const Text('清理操作会立即删除所选范围内的缓存。锁定译文仅在选择「全部项目」时一并删除。'),
+      content: const Text('清理操作会立即删除所选范围内的缓存；「当前项目全部」和「全部项目」都会删除对应范围内的锁定译文。'),
       actions: [
         TextButton(onPressed: () => Navigator.pop(ctx, 'cancel'), child: const Text('取消')),
         TextButton(onPressed: () => Navigator.pop(ctx, 'project'), child: const Text('当前项目全部')),
