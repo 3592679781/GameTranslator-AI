@@ -433,6 +433,21 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     return 1;
   }
 
+  String _concurrencyExplanation() {
+    final host = Uri.tryParse(base.text.trim())?.host.toLowerCase() ?? '';
+    if (provider == 'google_translate') return 'Google Cloud Translation：一次请求可携带多条文本；并发按 HTTP 请求数计算。先从 2 路测试，仍需遵守项目配额与每分钟请求限制。';
+    if (provider == 'bing_translate') return 'Microsoft Translator：一次请求可携带多条文本；并发按请求数计算。先从 2 路测试，并确认 Azure 资源区域与订阅配额。';
+    if (host == 'generativelanguage.googleapis.com') return 'Gemini：不同模型、免费/付费层的 RPM、TPM 和每日额度不同。先从 1 路测试，不能用模型列表推断账号配额。';
+    if (host == 'openrouter.ai') return 'OpenRouter：限制可能同时受模型上游与账户层级影响；:free 模型通常更容易触发限流。先从 1 路测试。';
+    if (host == 'api.groq.com') return 'Groq：模型分别受 RPM、TPM 等限制；切换模型后应重新测试。先从 1 路测试。';
+    if (host == 'api.sambanova.ai') return 'SambaNova：可用模型和速率额度依账号及模型而定。先从 1 路测试。';
+    if (host == 'api.deepseek.com') return 'DeepSeek：并发与速率限制以账号当前服务政策为准。先从 2 路测试，出现 429 就降到 1 路。';
+    if (host == 'dashscope.aliyuncs.com') return '阿里云百炼：模型、地域、免费额度和业务空间可能有不同限流。先从 2 路测试。';
+    if (host == 'api.siliconflow.cn') return '硅基流动：不同模型的 RPM/TPM 和免费额度可能不同。先从 2 路测试，模型更换后重新实测。';
+    if (host == 'open.bigmodel.cn') return '智谱 BigModel：模型及账号套餐影响调用频率。先从 2 路测试，最终以控制台显示为准。';
+    return '自定义/中转接口：限制由上游服务商和中转商共同决定，无法仅凭 OpenAI 兼容协议判断。先从 1 路测试。';
+  }
+
   Future<void> _benchmarkConcurrency() async {
     final config = _current();
     if (config.apiKeys.isEmpty ||
@@ -482,7 +497,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
           break;
         }
       }
-      var lastGood = 1;
+      var lastGood = 0;
       for (final line in reports) {
         final match = RegExp(r'^(\d+) 路：成功 (\d+)/(\d+)').firstMatch(line);
         if (match != null && match.group(2) == match.group(3)) {
@@ -496,10 +511,10 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
             '模型：${config.model}',
             '服务商：${Uri.tryParse(config.baseUrl)?.host ?? config.provider}',
             ...reports,
-            '建议并发：先设为 $lastGood 路，再结合长时间翻译观察 429 和超时。',
+            '建议并发：${lastGood > 0 ? '$recommended 路' : '暂未测出可用并发，先检查接口/Key/模型错误，再用 1 路重试。'}',
             '注意：本测试只测当前 Key、当前模型、当前时段；不同账号、模型版本和额度等级结果可能不同。',
           ].join('\n');
-          maxConcurrentBatches = lastGood.clamp(1, 4);
+          if (lastGood > 0) maxConcurrentBatches = recommended.clamp(1, 4);
         });
       }
     } finally {
@@ -654,6 +669,12 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
           onChanged: loading || saving ? null : (value) => setState(() => maxConcurrentBatches = value.round()),
         ),
         Text('当前模型的保守起点：${_suggestedConcurrency()} 路。该值只是起步建议，不代表服务商承诺的并发上限。', style: const TextStyle(fontSize: 12)),
+        const SizedBox(height: 6),
+        Text(_concurrencyExplanation(), style: const TextStyle(fontSize: 12)),
+        Align(alignment: Alignment.centerRight, child: TextButton(
+          onPressed: loading || saving || benchmarkingConcurrency ? null : () => setState(() => maxConcurrentBatches = _suggestedConcurrency()),
+          child: const Text('应用保守建议值'),
+        )),
         const SizedBox(height: 8),
         SizedBox(width: double.infinity, child: OutlinedButton.icon(
           onPressed: loading || saving || testing || benchmarkingConcurrency ? null : _benchmarkConcurrency,
