@@ -32,9 +32,9 @@ class AppSettings {
     apiKeys: (json['apiKeys'] as List<dynamic>? ?? const []).whereType<String>().toList(),
     provider: json['provider'] as String? ?? 'ai',
     region: json['region'] as String? ?? '',
-    batchSize: (json['batchSize'] as num?)?.toInt().clamp(10, 50) ?? 30,
-    maxConcurrentBatches: (json['maxConcurrentBatches'] as num?)?.toInt().clamp(1, 10) ?? 4,
-    maxRetries: (json['maxRetries'] as num?)?.toInt().clamp(0, 3) ?? 1,
+    batchSize: ((json['batchSize'] as num?)?.toInt() ?? 30).clamp(10, 50).toInt(),
+    maxConcurrentBatches: ((json['maxConcurrentBatches'] as num?)?.toInt() ?? 4).clamp(1, 10).toInt(),
+    maxRetries: ((json['maxRetries'] as num?)?.toInt() ?? 1).clamp(0, 3).toInt(),
     filterGlossaryPerBatch: json['filterGlossaryPerBatch'] as bool? ?? true,
   );
 }
