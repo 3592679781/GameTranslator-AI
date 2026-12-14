@@ -474,28 +474,65 @@ class _GlossaryPageState extends ConsumerState<GlossaryPage> with SingleTickerPr
           Column(children: [
             Padding(padding: const EdgeInsets.fromLTRB(16, 8, 16, 4), child: TextField(controller:_cacheSearch,
               decoration: const InputDecoration(prefixIcon:Icon(Icons.search), hintText:'搜索缓存原文或译文', border:OutlineInputBorder(), isDense:true))),
-            Padding(padding: const EdgeInsets.symmetric(horizontal:16, vertical:8), child: Row(children: [
-              Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text('缓存共 $cacheTotal 条 · 文本占用 ${cacheUsage.formattedBytes}', maxLines: 1, overflow: TextOverflow.ellipsis),
-                Text('模式：${_cacheModeLabel(cachePolicy.mode)}', style: Theme.of(context).textTheme.bodySmall),
-              ])),
-              PopupMenuButton<CacheRetentionMode>(
-                tooltip: '切换缓存保存模式',
-                icon: const Icon(Icons.tune),
-                onSelected: _changeCacheMode,
-                itemBuilder: (_) => const [
-                  PopupMenuItem(value: CacheRetentionMode.none, child: Text('不保存')),
-                  PopupMenuItem(value: CacheRetentionMode.session, child: Text('仅本次运行（重启清理）')),
-                  PopupMenuItem(value: CacheRetentionMode.bounded, child: Text('按上限保存（默认）')),
-                  PopupMenuItem(value: CacheRetentionMode.days7, child: Text('保留 7 天')),
-                  PopupMenuItem(value: CacheRetentionMode.days30, child: Text('保留 30 天')),
-                  PopupMenuItem(value: CacheRetentionMode.days90, child: Text('保留 90 天')),
-                  PopupMenuItem(value: CacheRetentionMode.unlimited, child: Text('全部保存')),
-                ],
-              ),
-              IconButton(onPressed:_editCacheLimits, tooltip:'设置条数和空间上限', icon:const Icon(Icons.settings_outlined)),
-              IconButton(onPressed:_clearCache, tooltip:'清理缓存', icon:const Icon(Icons.delete_sweep_outlined)),
-            ])),
+            Padding(padding: const EdgeInsets.symmetric(horizontal:16, vertical:8), child: Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: [
+                Expanded(child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text('缓存共 $cacheTotal 条', style: Theme.of(context).textTheme.bodyLarge),
+                    const SizedBox(height: 3),
+                    Text(
+                      '文本占用 ${cacheUsage.formattedBytes} · 模式：${_cacheModeLabel(cachePolicy.mode)}',
+                      style: Theme.of(context).textTheme.bodySmall,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ],
+                )),
+                PopupMenuButton<String>(
+                  tooltip: '缓存操作',
+                  icon: const Icon(Icons.more_vert),
+                  onSelected: (value) {
+                    switch (value) {
+                      case 'mode_none': _changeCacheMode(CacheRetentionMode.none);
+                      case 'mode_session': _changeCacheMode(CacheRetentionMode.session);
+                      case 'mode_bounded': _changeCacheMode(CacheRetentionMode.bounded);
+                      case 'mode_7days': _changeCacheMode(CacheRetentionMode.days7);
+                      case 'mode_30days': _changeCacheMode(CacheRetentionMode.days30);
+                      case 'mode_90days': _changeCacheMode(CacheRetentionMode.days90);
+                      case 'mode_unlimited': _changeCacheMode(CacheRetentionMode.unlimited);
+                      case 'limits': _editCacheLimits();
+                      case 'clear': _clearCache();
+                    }
+                  },
+                  itemBuilder: (_) => const [
+                    PopupMenuItem<String>(enabled: false, child: Text('保存模式')),
+                    PopupMenuItem(value: 'mode_none', child: Text('不保存')),
+                    PopupMenuItem(value: 'mode_session', child: Text('仅本次运行（重启清理）')),
+                    PopupMenuItem(value: 'mode_bounded', child: Text('按上限保存（默认）')),
+                    PopupMenuItem(value: 'mode_7days', child: Text('保留 7 天')),
+                    PopupMenuItem(value: 'mode_30days', child: Text('保留 30 天')),
+                    PopupMenuItem(value: 'mode_90days', child: Text('保留 90 天')),
+                    PopupMenuItem(value: 'mode_unlimited', child: Text('全部保存')),
+                    PopupMenuDivider(),
+                    PopupMenuItem(value: 'limits', child: ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      dense: true,
+                      leading: Icon(Icons.settings_outlined),
+                      title: Text('设置条数和空间上限'),
+                    )),
+                    PopupMenuItem(value: 'clear', child: ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      dense: true,
+                      leading: Icon(Icons.delete_sweep_outlined),
+                      title: Text('清理缓存'),
+                    )),
+                  ],
+                ),
+              ],
+            )),
             Expanded(child: ListView.builder(
               padding: const EdgeInsets.fromLTRB(12, 0, 12, 24),
               itemCount: cacheEntries.length + (cacheLoading ? 1 : 0) + (cacheEntries.isEmpty && !cacheLoading ? 1 : 0) + (cacheEntries.isNotEmpty && cacheEntries.length < cacheTotal ? 1 : 0),
