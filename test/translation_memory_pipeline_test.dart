@@ -40,6 +40,18 @@ class _Memory implements TranslationCache {
   }
 }
 
+class _LockedMemory extends _Memory implements LockAwareTranslationCache {
+  final Map<String, String> lockedValues = {};
+  @override
+  Future<Map<String, String>> lookupLockedMany(List<String> sources, String sourceLanguage, String targetLanguage) async {
+    return {
+      for (final source in sources)
+        if (lockedValues.containsKey(_key(source, sourceLanguage, targetLanguage)))
+          source: lockedValues[_key(source, sourceLanguage, targetLanguage)]!,
+    };
+  }
+}
+
 TranslationEntry _entry(String id, String source) => TranslationEntry(id: id, file: 'script.txt', locator: id, source: source);
 
 void main() {
@@ -81,6 +93,23 @@ void main() {
       expect(stats?.glossaryHits, 1);
       expect(stats?.cacheHits, 0);
       expect(stats?.apiRequests, 1);
+    });
+    test('locked cache wins over changed exact glossary terms', () async {
+      final client = _FakeClient();
+      final cache = _LockedMemory()
+        ..lockedValues['English|简体中文|Dragon'] = '人工校对的旧译名';
+      TranslationStats? stats;
+      final result = await TranslationService(client, cache: cache).translate(
+        entries: [_entry('1', 'Dragon')],
+        sourceLanguage: 'English',
+        targetLanguage: '简体中文',
+        glossary: const {'Dragon': '术语表的新译名'},
+        onStats: (value) => stats = value,
+      );
+      expect(result.single.target, '人工校对的旧译名');
+      expect(client.calls, 0);
+      expect(stats?.cacheHits, 1);
+      expect(stats?.apiRequests, 0);
     });
     test('cache hit skips AI translation', () async {
       final client = _FakeClient();
