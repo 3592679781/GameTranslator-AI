@@ -238,6 +238,25 @@ class _ProjectsPageState extends ConsumerState<ProjectsPage> {
     }
   }
 
+  Future<void> _launchInstalledRenpyGame() async {
+    final signed = renpySignedApk;
+    if (busy || signed == null) return;
+    try {
+      const channel = MethodChannel('game_translator_ai/apk_signing');
+      final result = await channel.invokeMapMethod<String, dynamic>('launchInstalledGame', {
+        'apkPath': signed.path,
+      });
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text('已请求启动游戏：${result?['packageName'] ?? '未知包名'}。请检查游戏是否进入主界面。'),
+      ));
+    } catch (error) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('启动游戏失败：$error')),
+      );
+    }
+  }
+
   Future<void> _extractRenpyRpa() async {
     final workspace = renpyApkWorkspace;
     if (busy || workspace == null) return;
@@ -463,6 +482,12 @@ class _ProjectsPageState extends ConsumerState<ProjectsPage> {
               onPressed: busy ? null : _installSignedRenpyApk,
               icon: const Icon(Icons.install_mobile),
               label: const Text('安装已签名 APK'),
+            )),
+            const SizedBox(height: 8),
+            SizedBox(width: double.infinity, child: OutlinedButton.icon(
+              onPressed: busy ? null : _launchInstalledRenpyGame,
+              icon: const Icon(Icons.play_arrow),
+              label: const Text('启动已安装游戏'),
             )),
             const SizedBox(height: 6),
             const Text('如果原版游戏已安装，因签名证书不同通常不能覆盖安装。请先备份游戏存档，再卸载原版后安装。', style: TextStyle(fontSize: 12)),

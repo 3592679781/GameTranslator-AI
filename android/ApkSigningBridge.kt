@@ -164,6 +164,21 @@ class ApkSigningBridge(private val activity: Activity) {
         return mapOf("status" to "installer_opened")
     }
 
+    fun launchInstalledGame(apkPath: String?): Map<String, String> {
+        if (apkPath.isNullOrBlank()) throw IllegalArgumentException("APK 路径为空")
+        val apk = File(apkPath)
+        if (!apk.isFile) throw IllegalArgumentException("找不到已签名 APK")
+        @Suppress("DEPRECATION")
+        val archiveInfo = activity.packageManager.getPackageArchiveInfo(apk.absolutePath, 0)
+            ?: throw IllegalStateException("无法读取 APK 包信息")
+        val packageName = archiveInfo.packageName
+        val launchIntent = activity.packageManager.getLaunchIntentForPackage(packageName)
+            ?: throw IllegalStateException("游戏尚未安装，或 APK 没有可启动的桌面入口")
+        launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        activity.startActivity(launchIntent)
+        return mapOf("status" to "launched", "packageName" to packageName)
+    }
+
     fun close() {
         executor.shutdown()
     }
