@@ -23,6 +23,8 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
   bool saving = false;
   bool testing = false;
   bool fetchingModels = false;
+  bool benchmarkingConcurrency = false;
+  String? concurrencyReport;
   List<RemoteModel> remoteModels = [];
   String? status;
   bool? statusOk;
@@ -418,6 +420,93 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     } finally { if (mounted) setState(() => testing = false); }
   }
 
+  int _suggestedConcurrency() {
+    final host = Uri.tryParse(base.text.trim())?.host.toLowerCase() ?? '';
+    final modelId = model.text.trim().toLowerCase();
+    // Conservative starting points only; actual account limits must be measured.
+    if (provider == 'google_translate' || provider == 'bing_translate') return 2;
+    if (host == 'generativelanguage.googleapis.com') return 1;
+    if (host == 'openrouter.ai' && modelId.endsWith(':free')) return 1;
+    if (host == 'api.groq.com' || host == 'api.sambanova.ai') return 1;
+    if (host == 'api.deepseek.com' || host == 'dashscope.aliyuncs.com' ||
+        host == 'api.siliconflow.cn' || host == 'open.bigmodel.cn') return 2;
+    return 1;
+  }
+
+  Future<void> _benchmarkConcurrency() async {
+    final config = _current();
+    if (config.apiKeys.isEmpty ||
+        ((provider == 'ai' || provider == 'custom') &&
+            (config.baseUrl.isEmpty || config.model.isEmpty))) {
+      setState(() { concurrencyReport = '请先填写接口地址、模型 ID 和 API Key。'; });
+      return;
+    }
+    setState(() {
+      benchmarkingConcurrency = true;
+      concurrencyReport = '正在对当前配置的 ${config.model} 进行真实请求测试。每个并发档位都会消耗 API 额度…';
+    });
+    final client = LlmClient(config.toLlmConfig());
+    final reports = <String>[];
+    try {
+      for (final level in [1, 2, 4]) {
+        final watch = Stopwatch()..start();
+        var succeeded = 0;
+        var limited = 0;
+        final errors = <String>[];
+        await Future.wait([
+          for (var i = 0; i < level; i++)
+            () async {
+              try {
+                await client.translateBatch(
+                  [{'source': 'Concurrency probe ${i + 1}: Hello, how are you?'}],
+                  sourceLanguage: 'English',
+                  targetLanguage: '简体中文',
+                );
+                succeeded++;
+              } catch (error) {
+                if (error is DioException && error.response?.statusCode == 429) {
+                  limited++;
+                }
+                if (errors.length < 2) {
+                  errors.add(error is DioException
+                      ? ApiErrorFormatter.format(error, modelId: config.model)
+                      : error.toString());
+                }
+              }
+            }(),
+        ]);
+        watch.stop();
+        reports.add('${level} 路：成功 $succeeded/$level，限流 $limited，耗时 ${watch.elapsedMilliseconds} ms');
+        if (succeeded != level) {
+          if (errors.isNotEmpty) reports.add(errors.join('\n'));
+          break;
+        }
+      }
+      var lastGood = 1;
+      for (final line in reports) {
+        final match = RegExp(r'^(\d+) 路：成功 (\d+)/(\d+)').firstMatch(line);
+        if (match != null && match.group(2) == match.group(3)) {
+          final level = int.tryParse(match.group(1)!) ?? 1;
+          if (level > lastGood) lastGood = level;
+        }
+      }
+      if (mounted) {
+        setState(() {
+          concurrencyReport = [
+            '模型：${config.model}',
+            '服务商：${Uri.tryParse(config.baseUrl)?.host ?? config.provider}',
+            ...reports,
+            '建议并发：先设为 $lastGood 路，再结合长时间翻译观察 429 和超时。',
+            '注意：本测试只测当前 Key、当前模型、当前时段；不同账号、模型版本和额度等级结果可能不同。',
+          ].join('\n');
+          maxConcurrentBatches = lastGood.clamp(1, 4);
+        });
+      }
+    } finally {
+      if (mounted) setState(() => benchmarkingConcurrency = false);
+    }
+  }
+
   Future<void> _test() async {
     final config = _current();
     if (config.apiKeys.isEmpty) { setState(() { status = '请先填写 API Key'; statusOk = false; }); return; }
@@ -564,7 +653,26 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
           label: '$maxConcurrentBatches 路',
           onChanged: loading || saving ? null : (value) => setState(() => maxConcurrentBatches = value.round()),
         ),
-        const Text('建议免费接口先用 2–4 路；只有确认限速允许时再提高到 5–10 路。遇到 429 会自动退避重试。', style: TextStyle(fontSize: 12)),
+        Text('当前模型的保守起点：${_suggestedConcurrency()} 路。该值只是起步建议，不代表服务商承诺的并发上限。', style: const TextStyle(fontSize: 12)),
+        const SizedBox(height: 8),
+        SizedBox(width: double.infinity, child: OutlinedButton.icon(
+          onPressed: loading || saving || testing || benchmarkingConcurrency ? null : _benchmarkConcurrency,
+          icon: benchmarkingConcurrency ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.speed),
+          label: Text(benchmarkingConcurrency ? '真实并发测试中…' : '实测当前模型并发（消耗额度）'),
+        )),
+        if (concurrencyReport != null) ...[
+          const SizedBox(height: 8),
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(10),
+            decoration: BoxDecoration(
+              color: Theme.of(context).colorScheme.surfaceContainerHighest,
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: SelectableText(concurrencyReport!, style: const TextStyle(fontSize: 12)),
+          ),
+        ],
+
         const SizedBox(height: 12),
         Row(children: [const Expanded(child: Text('每批文本条数')), Text('$batchSize 条')]),
         Slider(
