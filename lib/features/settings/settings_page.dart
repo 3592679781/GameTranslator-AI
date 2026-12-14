@@ -166,21 +166,20 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     const freeTierModels = {
       'gemini-2.5-flash',
       'gemini-2.5-flash-lite',
-      'gemini-2.5-pro',
     };
     if (freeTierModels.contains(id)) return 'Google 免费层可用*';
     if (id.contains('image') || id.contains('audio') || id.contains('tts') ||
         id.contains('live') || id.contains('computer-use') ||
         id.contains('deep-research') || id.contains('preview') ||
         id.contains('antigravity')) {
-      return '付费/预览/用途受限，需确认';
+      return '预览/特殊用途，免费状态需确认';
     }
     return '免费状态未确认';
   }
 
   Color _modelCostColor(String hint, ColorScheme colors) {
     if (hint.startsWith('Google 免费层')) return Colors.green;
-    if (hint.startsWith('付费/')) return colors.error;
+    if (hint.startsWith('预览/')) return Colors.orange;
     return colors.onSurfaceVariant;
   }
 
