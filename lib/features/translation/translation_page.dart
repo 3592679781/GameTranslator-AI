@@ -299,9 +299,11 @@ class _TranslationPageState extends ConsumerState<TranslationPage> {
         session.entries.map((entry) => entry.source),
         sourceLanguage.trim().isEmpty ? 'auto' : sourceLanguage.trim(),
       );
+      final cacheRepository = ref.read(translationMemoryRepositoryProvider);
+      await cacheRepository.activateProject(projectId);
       final service = TranslationService(
         LlmClient(settings.toLlmConfig(), fallbackClients: alternateClients),
-        cache: ref.read(translationMemoryRepositoryProvider),
+        cache: cacheRepository,
       );
       final result = await service.translate(
         entries: session.entries,
@@ -456,7 +458,11 @@ class _TranslationPageState extends ConsumerState<TranslationPage> {
         final project = session.project;
         if (project != null) {
           final repository = ref.read(entryRepositoryProvider);
-          await repository.saveEntries(repository.projectIdFor(project.rootUri), updated);
+          final projectId = repository.projectIdFor(project.rootUri);
+          await repository.saveEntries(projectId, updated);
+          final cacheRepository = ref.read(translationMemoryRepositoryProvider);
+          await cacheRepository.activateProject(projectId);
+          await cacheRepository.saveLocked(entry.source, controller.text, sourceLanguage.trim().isEmpty ? 'auto' : sourceLanguage.trim(), targetLanguage.trim().isEmpty ? '简体中文' : targetLanguage.trim(), 'manual');
         }
       }
     }
