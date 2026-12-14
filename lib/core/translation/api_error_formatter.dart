@@ -10,10 +10,11 @@ class ApiErrorFormatter {
     final nested = root['error'];
     final detail = nested is Map ? nested : root;
     final message = detail['message']?.toString() ?? detail['detail']?.toString() ?? (body is String ? body : '');
-    return RegExp(r'models/[A-Za-z0-9._-]+')
+    final matches = RegExp(r'models/[A-Za-z0-9._-]+')
         .allMatches(message)
         .map((match) => match.group(0)!)
-        .lastOrNull;
+        .toList();
+    return matches.isEmpty ? null : matches.last;
   }
 
   static String format(Object error, {required String modelId}) {
