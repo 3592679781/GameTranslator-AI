@@ -11,7 +11,7 @@ class ApiErrorFormatter {
     final nested = root['error'];
     final detail = nested is Map ? nested : root;
     final message = detail['message']?.toString().trim() ??
-        detail['detail']?.toString().trim() ?? error.message ?? '网络请求失败';
+        detail['detail']?.toString().trim() ?? error.message ?? (body is String && body.trim().isNotEmpty ? body : '网络请求失败');
     final code = detail['status']?.toString().trim();
     final providerCode = detail['code']?.toString().trim();
     final status = [if (statusCode != null) 'HTTP $statusCode', if (code != null && code.isNotEmpty) code, if (providerCode != null && providerCode.isNotEmpty && providerCode != code) 'code=$providerCode'].join(' / ');
