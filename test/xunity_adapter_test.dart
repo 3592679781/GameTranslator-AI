@@ -46,7 +46,11 @@ void main() {
     test('reads a custom cache directory from AutoTranslatorConfig.ini', () async {
       final config = File('${root.path}/BepInEx/config/AutoTranslatorConfig.ini');
       await config.parent.create(recursive: true);
-      await config.writeAsString('[General]\\nLanguage=zh\\n[Files]\\nDirectory=CustomCache\\\\{Lang}\\\\Text\\n');
+      await config.writeAsString(r'''[General]
+Language=zh
+[Files]
+Directory=CustomCache\{Lang}\Text
+''');
       final cache = Directory('${root.path}/CustomCache/zh/Text');
       await cache.create(recursive: true);
       await File('${cache.path}/custom.txt').writeAsString('Custom=自定义缓存\\n');
