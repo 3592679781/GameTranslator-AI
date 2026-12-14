@@ -1,0 +1,170 @@
+package com.gametranslator.game_translator_ai
+
+import android.app.Activity
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import android.provider.Settings
+import androidx.core.content.FileProvider
+import com.android.apksig.ApkSigner
+import com.android.apksig.ApkVerifier
+import io.flutter.plugin.common.MethodChannel
+import java.io.File
+import java.math.BigInteger
+import java.security.KeyPairGenerator
+import java.security.KeyStore
+import java.security.MessageDigest
+import java.security.PrivateKey
+import java.security.spec.AlgorithmParameterSpec
+import java.security.cert.X509Certificate
+import java.util.Date
+import java.util.concurrent.Executors
+import javax.security.auth.x500.X500Principal
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
+
+class ApkSigningBridge(private val activity: Activity) {
+    private val executor = Executors.newSingleThreadExecutor()
+    private val keyAlias = "game_translator_ai_apk_signer_v1"
+
+    fun signAndVerify(inputPath: String?, outputPath: String?, result: MethodChannel.Result) {
+        if (inputPath.isNullOrBlank() || outputPath.isNullOrBlank()) {
+            result.error("INVALID_PATH", "APK 输入或输出路径为空", null)
+            return
+        }
+        executor.execute {
+            try {
+                val report = signAndVerifyInternal(File(inputPath), File(outputPath))
+                activity.runOnUiThread { result.success(report) }
+            } catch (error: Throwable) {
+                val message = error.message ?: error.javaClass.simpleName
+                activity.runOnUiThread {
+                    result.error("APK_SIGNING_FAILED", message, error.stackTraceToString())
+                }
+            }
+        }
+    }
+
+    private fun signingIdentity(): Pair<PrivateKey, X509Certificate> {
+        val keyStore = KeyStore.getInstance("AndroidKeyStore")
+        keyStore.load(null)
+        if (!keyStore.containsAlias(keyAlias)) {
+            val generator = KeyPairGenerator.getInstance(
+                KeyProperties.KEY_ALGORITHM_RSA,
+                "AndroidKeyStore"
+            )
+            val now = System.currentTimeMillis()
+            val spec: AlgorithmParameterSpec = KeyGenParameterSpec.Builder(
+                keyAlias,
+                KeyProperties.PURPOSE_SIGN or KeyProperties.PURPOSE_VERIFY
+            )
+                .setKeySize(2048)
+                .setDigests(KeyProperties.DIGEST_SHA256)
+                .setSignaturePaddings(KeyProperties.SIGNATURE_PADDING_RSA_PKCS1)
+                .setCertificateSubject(X500Principal("CN=GameTranslator AI"))
+                .setCertificateSerialNumber(BigInteger.ONE)
+                .setCertificateNotBefore(Date(now - 24L * 60L * 60L * 1000L))
+                .setCertificateNotAfter(Date(now + 3650L * 24L * 60L * 60L * 1000L))
+                .build()
+            generator.initialize(spec)
+            generator.generateKeyPair()
+        }
+        val privateKey = keyStore.getKey(keyAlias, null) as? PrivateKey
+            ?: throw IllegalStateException("Android Keystore 中没有可用的签名私钥")
+        val certificate = keyStore.getCertificate(keyAlias) as? X509Certificate
+            ?: throw IllegalStateException("Android Keystore 中没有有效的签名证书")
+        return Pair(privateKey, certificate)
+    }
+
+    private fun signAndVerifyInternal(input: File, output: File): Map<String, Any> {
+        if (!input.isFile || input.length() < 22L) {
+            throw IllegalArgumentException("待签名 APK 不存在或文件不完整")
+        }
+        if (input.canonicalFile == output.canonicalFile) {
+            throw IllegalArgumentException("签名输出不能覆盖输入 APK")
+        }
+        output.parentFile?.mkdirs()
+        if (output.exists()) output.delete()
+        val (privateKey, certificate) = signingIdentity()
+        try {
+            val signer = ApkSigner.SignerConfig.Builder(
+                "GameTranslatorAI",
+                privateKey,
+                listOf(certificate)
+            ).build()
+            ApkSigner.Builder(listOf(signer))
+                .setInputApk(input)
+                .setOutputApk(output)
+                .setV1SigningEnabled(true)
+                .setV2SigningEnabled(true)
+                .setV3SigningEnabled(true)
+                .setV4SigningEnabled(false)
+                .setOtherSignersSignaturesPreserved(false)
+                .setAlignmentPreserved(false)
+                .setLibraryPageAlignmentBytes(16384)
+                .build()
+                .sign()
+
+            val verification = ApkVerifier.Builder(output).build().verify()
+            if (!verification.isVerified) {
+                val details = verification.errors.joinToString("; ") { it.toString() }
+                throw IllegalStateException("APK 签名验证失败：$details")
+            }
+            val verifiedCertificate = verification.signerCertificates.firstOrNull()
+                ?: throw IllegalStateException("签名验证通过，但 APK 中没有签名证书")
+            if (!MessageDigest.isEqual(certificate.encoded, verifiedCertificate.encoded)) {
+                throw IllegalStateException("签名验证证书与本机签名身份不一致")
+            }
+            if (!output.isFile || output.length() < 22L) {
+                throw IllegalStateException("签名后的 APK 文件不存在或不完整")
+            }
+            val fingerprint = MessageDigest.getInstance("SHA-256")
+                .digest(verifiedCertificate.encoded)
+                .joinToString("") { "%02X".format(it) }
+            return mapOf(
+                "verified" to true,
+                "outputPath" to output.absolutePath,
+                "outputBytes" to output.length(),
+                "certificateSha256" to fingerprint,
+                "v1Verified" to verification.isVerifiedUsingV1Scheme,
+                "v2Verified" to verification.isVerifiedUsingV2Scheme,
+                "v3Verified" to verification.isVerifiedUsingV3Scheme
+            )
+        } catch (error: Throwable) {
+            if (output.exists()) output.delete()
+            throw error
+        }
+    }
+
+    fun installApk(apkPath: String?): Map<String, String> {
+        if (apkPath.isNullOrBlank()) throw IllegalArgumentException("APK 路径为空")
+        val apk = File(apkPath)
+        if (!apk.isFile) throw IllegalArgumentException("找不到已签名 APK")
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+            !activity.packageManager.canRequestPackageInstalls()
+        ) {
+            val settingsIntent = Intent(
+                Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                Uri.parse("package:${activity.packageName}")
+            )
+            activity.startActivity(settingsIntent)
+            return mapOf("status" to "permission_required")
+        }
+        val uri = FileProvider.getUriForFile(
+            activity,
+            "${activity.packageName}.fileprovider",
+            apk
+        )
+        val installIntent = Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(uri, "application/vnd.android.package-archive")
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        activity.startActivity(installIntent)
+        return mapOf("status" to "installer_opened")
+    }
+
+    fun close() {
+        executor.shutdown()
+    }
+}

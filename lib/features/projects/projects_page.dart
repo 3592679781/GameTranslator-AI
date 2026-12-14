@@ -24,6 +24,9 @@ class _ProjectsPageState extends ConsumerState<ProjectsPage> {
   String? renpyApkReport;
   Directory? renpyApkWorkspace;
   RenpyApkImportResult? renpyApkImport;
+  File? renpyUnsignedApk;
+  File? renpySignedApk;
+  Map<String, dynamic>? renpySignatureResult;
 
   @override
   void initState() {
@@ -120,6 +123,9 @@ class _ProjectsPageState extends ConsumerState<ProjectsPage> {
       setState(() {
         renpyApkWorkspace = result?.directory;
         renpyApkImport = result;
+        renpyUnsignedApk = null;
+        renpySignedApk = null;
+        renpySignatureResult = null;
         if (apkProject != null) {
           project = apkProject;
           entries = [];
@@ -154,37 +160,81 @@ class _ProjectsPageState extends ConsumerState<ProjectsPage> {
     if (busy || imported == null) return;
     setState(() {
       busy = true;
-      renpyApkReport = '正在重建未签名 APK…';
+      renpyApkReport = '正在重建 APK…';
+      renpySignedApk = null;
+      renpySignatureResult = null;
     });
     try {
-      final result = await ref.read(safGameProjectServiceProvider).rebuildRenpyApk(
+      final rebuilt = await ref.read(safGameProjectServiceProvider).rebuildRenpyApk(
         imported: imported,
         onProgress: (completed, total, path) {
-          if (mounted) {
-            setState(() => renpyApkReport = '正在写入翻译 $completed / $total：$path');
-          }
+          if (mounted) setState(() => renpyApkReport = '正在写入翻译 $completed / $total：$path');
         },
       );
       if (!mounted) return;
       setState(() {
+        renpyUnsignedApk = rebuilt.outputApk;
         renpyApkReport = [
-          'APK ZIP 重建完成，但尚不可安装。',
-          '新增/替换翻译脚本：${result.translationsAdded} 个',
-          '移除旧签名条目：${result.signaturesRemoved} 个',
-          '原 APK：${(result.originalBytes / (1024 * 1024)).toStringAsFixed(1)} MB',
-          '重建文件：${(result.rebuiltBytes / (1024 * 1024)).toStringAsFixed(1)} MB',
-          '输出：${result.outputApk.path}',
-          result.nativeLibraryCount == 0
-              ? '原生库检查：未发现 .so 文件，无需进行 ELF 对齐检查。'
-              : '原生库检查：${result.nativeLibraryCount} 个，${result.nativeLibrary16KbCompatible ? '全部通过' : '存在未通过项'} 16 KB ELF 对齐筛查。',
-          ...result.nativeLibraryReports,
-          result.note,
-        ].join('\\n');
+          'APK 重建完成，正在使用手机本地密钥签名…',
+          '翻译脚本：${rebuilt.translationsAdded} 个',
+          '原生库：${rebuilt.nativeLibraryCount} 个',
+          ...rebuilt.nativeLibraryReports,
+          rebuilt.note,
+        ].join('\n');
+      });
+      final signedPath = '${imported.directory.path}${Platform.pathSeparator}rebuilt${Platform.pathSeparator}game-translated-signed.apk';
+      const channel = MethodChannel('game_translator_ai/apk_signing');
+      final signing = await channel.invokeMapMethod<String, dynamic>('signAndVerifyApk', {
+        'inputPath': rebuilt.outputApk.path,
+        'outputPath': signedPath,
+      });
+      if (signing == null || signing['verified'] != true) {
+        throw StateError('签名完成但验证未通过：${signing?['message'] ?? '没有收到验证结果'}');
+      }
+      if (!mounted) return;
+      setState(() {
+        renpySignedApk = File(signedPath);
+        renpySignatureResult = signing;
+        renpyApkReport = [
+          'APK 已完成重建、签名和签名验证。',
+          '输出文件：$signedPath',
+          '签名验证：通过',
+          'V1：${signing['v1Verified'] == true ? '通过' : '未启用/未验证'}',
+          'V2：${signing['v2Verified'] == true ? '通过' : '未启用/未验证'}',
+          'V3：${signing['v3Verified'] == true ? '通过' : '未启用/未验证'}',
+          '证书 SHA-256：${signing['certificateSha256'] ?? '未知'}',
+          'ZIP 原生库对齐：16 KB',
+          '提示：重签名证书与原游戏证书不同，不能直接覆盖安装原版游戏。',
+          if (rebuilt.nativeLibraryCount > 0 && !rebuilt.nativeLibrary16KbCompatible)
+            '注意：至少一个原生库未通过 16 KB ELF 段对齐筛查；签名无法修复 ELF 本身。需在目标手机实测。',
+        ].join('\n');
       });
     } catch (error) {
-      if (mounted) setState(() => renpyApkReport = 'APK 重建失败：$error');
+      if (mounted) setState(() => renpyApkReport = 'APK 重建/签名失败：$error');
     } finally {
       if (mounted) setState(() => busy = false);
+    }
+  }
+
+  Future<void> _installSignedRenpyApk() async {
+    final signed = renpySignedApk;
+    if (busy || signed == null || !await signed.exists()) return;
+    try {
+      const channel = MethodChannel('game_translator_ai/apk_signing');
+      final result = await channel.invokeMapMethod<String, dynamic>('installApk', {
+        'apkPath': signed.path,
+      });
+      if (!mounted) return;
+      final status = result?['status'];
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(status == 'permission_required'
+            ? '请在系统设置中允许 GameTranslator AI 安装未知应用，然后返回再次点击安装。'
+            : '已打开 Android 安装程序。若提示签名冲突，请先备份存档并卸载原版游戏。'),
+      ));
+    } catch (error) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('无法启动安装程序：$error')),
+      );
     }
   }
 
@@ -405,8 +455,18 @@ class _ProjectsPageState extends ConsumerState<ProjectsPage> {
           SizedBox(width: double.infinity, child: FilledButton.tonalIcon(
             onPressed: busy || renpyApkImport == null ? null : _rebuildRenpyApk,
             icon: const Icon(Icons.build_outlined),
-            label: const Text('重建翻译 APK（暂未签名）'),
+            label: const Text('重建并签名 APK'),
           )),
+          if (renpySignedApk != null) ...[
+            const SizedBox(height: 8),
+            SizedBox(width: double.infinity, child: FilledButton.icon(
+              onPressed: busy ? null : _installSignedRenpyApk,
+              icon: const Icon(Icons.install_mobile),
+              label: const Text('安装已签名 APK'),
+            )),
+            const SizedBox(height: 6),
+            const Text('如果原版游戏已安装，因签名证书不同通常不能覆盖安装。请先备份游戏存档，再卸载原版后安装。', style: TextStyle(fontSize: 12)),
+          ],
           if (renpyApkReport != null) Padding(
             padding: const EdgeInsets.only(top: 12),
             child: SelectableText(renpyApkReport!, style: Theme.of(context).textTheme.bodySmall),
