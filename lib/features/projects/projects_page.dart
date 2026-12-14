@@ -443,7 +443,7 @@ class _ProjectsPageState extends ConsumerState<ProjectsPage> {
           const SizedBox(height: 12),
           SizedBox(width: double.infinity, child: FilledButton.tonalIcon(
             onPressed: busy ? null : _extractRenpyApk,
-            icon: const Icon(Icons.apk_outlined),
+            icon: const Icon(Icons.android_outlined),
             label: Text(busy ? '正在导入并提取…' : '选择 APK 并自动导入'),
           )),
           const SizedBox(height: 8),
