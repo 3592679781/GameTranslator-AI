@@ -52,6 +52,22 @@ class _LockedMemory extends _Memory implements LockAwareTranslationCache {
   }
 }
 
+class _GlossaryMemory extends _Memory implements GlossaryAwareTranslationCache, LockAwareTranslationCache {
+  final Map<String, String> lockedValues = {};
+  @override
+  Future<void> saveLocked(String source, String target, String sourceLanguage, String targetLanguage, String model) async {
+    lockedValues[_key(source, sourceLanguage, targetLanguage)] = target;
+  }
+  @override
+  Future<Map<String, String>> lookupLockedMany(List<String> sources, String sourceLanguage, String targetLanguage) async {
+    return {
+      for (final source in sources)
+        if (lockedValues.containsKey(_key(source, sourceLanguage, targetLanguage)))
+          source: lockedValues[_key(source, sourceLanguage, targetLanguage)]!,
+    };
+  }
+}
+
 TranslationEntry _entry(String id, String source) => TranslationEntry(id: id, file: 'script.txt', locator: id, source: source);
 
 void main() {
@@ -93,6 +109,26 @@ void main() {
       expect(stats?.glossaryHits, 1);
       expect(stats?.cacheHits, 0);
       expect(stats?.apiRequests, 1);
+    });
+    test('exact glossary translations are saved as locked cache entries', () async {
+      final client = _FakeClient();
+      final cache = _GlossaryMemory();
+      final first = await TranslationService(client, cache: cache).translate(
+        entries: [_entry('1', 'Dragon')],
+        sourceLanguage: 'English',
+        targetLanguage: '简体中文',
+        glossary: const {'Dragon': '巨龙'},
+      );
+      expect(first.single.target, '巨龙');
+      expect(cache.lockedValues['English|简体中文|Dragon'], '巨龙');
+
+      final second = await TranslationService(client, cache: cache).translate(
+        entries: [_entry('2', 'Dragon')],
+        sourceLanguage: 'English',
+        targetLanguage: '简体中文',
+      );
+      expect(second.single.target, '巨龙');
+      expect(client.calls, 0);
     });
     test('locked cache wins over changed exact glossary terms', () async {
       final client = _FakeClient();
