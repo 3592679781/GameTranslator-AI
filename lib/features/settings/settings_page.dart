@@ -338,7 +338,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
       ],
     ));
     if (pasted == null) return;
-    final incoming = pasted.split(RegExp(r'[,;\\s]+')).map((e) => e.trim()).where((e) => e.isNotEmpty).toList();
+    final incoming = pasted.split(RegExp(r'[,;\s]+')).map((e) => e.trim()).where((e) => e.isNotEmpty).toList();
     if (incoming.isEmpty) return;
     final existing = _parseKeys();
     final merged = [...existing, ...incoming.where((key) => !existing.contains(key))];
@@ -355,10 +355,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
       Row(children: [
         Expanded(child: Text('API Key（${items.length}）', style: const TextStyle(fontWeight: FontWeight.w700))),
         TextButton.icon(onPressed: loading || saving ? null : _pasteKeys, icon: const Icon(Icons.content_paste), label: const Text('批量粘贴')),
-        IconButton(tooltip: '添加 Key', onPressed: loading || saving ? null : () {
-          items.add(''); keys.text = items.join('\n'); keyNotes.text = [...notes, ''].join('\n');
-          setState(() { keyEnabled = [...keyEnabled, true]; });
-        }, icon: const Icon(Icons.add_circle_outline)),
+        IconButton(tooltip: '添加 Key / 批量导入', onPressed: loading || saving ? null : _pasteKeys, icon: const Icon(Icons.add_circle_outline)),
       ]),
       if (items.isEmpty) const Padding(padding: EdgeInsets.symmetric(vertical: 12), child: Text('尚未添加 Key。点击右侧加号或批量粘贴导入。')),
       ReorderableListView.builder(
@@ -388,7 +385,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                 }, icon: const Icon(Icons.delete_outline)),
               ]),
               TextFormField(key: ValueKey('key-$index-$raw'), initialValue: visible ? raw : masked,
-                enabled: !loading && !saving, onChanged: visible ? (v) => _setKeyAt(index, v) : null,
+                enabled: !loading && !saving, readOnly: !visible, onChanged: visible ? (v) => _setKeyAt(index, v) : null,
                 obscureText: false, decoration: InputDecoration(isDense: true, hintText: '粘贴 API Key', border: InputBorder.none)),
               Row(children: [
                 Expanded(child: RadioListTile<int>(dense: true, contentPadding: EdgeInsets.zero, title: const Text('设为起始', style: TextStyle(fontSize: 12)),
