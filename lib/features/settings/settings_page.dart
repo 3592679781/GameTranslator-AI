@@ -15,6 +15,8 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
   final base = TextEditingController(text: 'https://openrouter.ai/api/v1');
   final model = TextEditingController(text: 'openrouter/free');
   final keys = TextEditingController();
+  final keyNotes = TextEditingController();
+  int activeApiKeyIndex = 0;
   bool loading = true;
   bool saving = false;
   bool testing = false;
@@ -53,6 +55,8 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
         base.text = settings.baseUrl;
         model.text = settings.model;
         keys.text = settings.apiKeys.join('\n');
+        keyNotes.text = settings.apiKeyNotes.join('\n');
+        activeApiKeyIndex = settings.activeApiKeyIndex;
         selectedPreset = settings.provider == 'google_translate' ? 'google_translate' : settings.provider == 'bing_translate' ? 'bing_translate' : base.text.contains('generativelanguage.googleapis.com') ? 'gemini' : base.text.contains('openrouter.ai') ? 'openrouter' : base.text.contains('api.groq.com') ? 'groq' : base.text.contains('api.sambanova.ai') ? 'sambanova' : base.text.contains('api.deepseek.com') ? 'deepseek' : base.text.contains('dashscope.aliyuncs.com') ? 'qwen' : base.text.contains('api.siliconflow.cn') ? 'siliconflow' : base.text.contains('open.bigmodel.cn') ? 'zhipu' : 'custom';
         provider = settings.provider;
         region.text = settings.region;
@@ -104,7 +108,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
   }
 
   List<String> _parseKeys() => keys.text.split(RegExp(r'[,;\n]')).map((e) => e.trim()).where((e) => e.isNotEmpty).toList();
-  AppSettings _current() => AppSettings(baseUrl: base.text.trim(), model: model.text.trim(), apiKeys: _parseKeys(), provider: provider, region: region.text.trim(), batchSize: batchSize, maxConcurrentBatches: maxConcurrentBatches, maxRetries: maxRetries, filterGlossaryPerBatch: filterGlossaryPerBatch);
+  AppSettings _current() => AppSettings(baseUrl: base.text.trim(), model: model.text.trim(), apiKeys: _parseKeys(), apiKeyNotes: keyNotes.text.split('\n').map((e) => e.trim()).toList(), activeApiKeyIndex: activeApiKeyIndex, provider: provider, region: region.text.trim(), batchSize: batchSize, maxConcurrentBatches: maxConcurrentBatches, maxRetries: maxRetries, filterGlossaryPerBatch: filterGlossaryPerBatch);
 
 
 
@@ -120,6 +124,8 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
       base.text = settings.baseUrl;
       model.text = settings.model;
       keys.text = settings.apiKeys.join('\n');
+        keyNotes.text = settings.apiKeyNotes.join('\n');
+        activeApiKeyIndex = settings.activeApiKeyIndex;
       provider = settings.provider;
       region.text = settings.region;
       batchSize = settings.batchSize;
@@ -173,6 +179,8 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
         base.text = next.settings.baseUrl;
         model.text = next.settings.model;
         keys.text = next.settings.apiKeys.join('\n');
+        keyNotes.text = next.settings.apiKeyNotes.join('\n');
+        activeApiKeyIndex = next.settings.activeApiKeyIndex;
         provider = next.settings.provider;
         region.text = next.settings.region;
         batchSize = next.settings.batchSize;
@@ -395,6 +403,39 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
       const Text('模型列表只代表服务商返回了该模型 ID，不代表当前账号有调用权限或免费额度。OpenRouter :free 是免费路由标记；Gemini、Groq、SambaNova 的免费资格需按账号、地区、配额和服务商控制台确认。自建中转不继承上游免费资格。', style: TextStyle(fontSize: 12)),
     ],
     const SizedBox(height: 12), TextField(controller: keys, enabled: !loading && !saving, obscureText: true, maxLines: 1, decoration: const InputDecoration(labelText: 'API Key（多个 Key 用逗号分隔）', hintText: 'sk-…')),
+    const SizedBox(height: 8),
+    TextField(
+      controller: keyNotes,
+      enabled: !loading && !saving,
+      minLines: 1,
+      maxLines: 4,
+      decoration: const InputDecoration(
+        labelText: 'Key 备注（按 Key 顺序，每行一个）',
+        hintText: '例如：主账号 / 备用账号 / 免费额度',
+        helperText: '备注只用于识别，不会发送给服务商；第 1 行对应第 1 个 Key。',
+      ),
+    ),
+    const SizedBox(height: 8),
+    Builder(builder: (context) {
+      final keyList = _parseKeys();
+      if (keyList.isEmpty) return const SizedBox.shrink();
+      final selected = activeApiKeyIndex.clamp(0, keyList.length - 1);
+      final notes = keyNotes.text.split('\\n');
+      return DropdownButtonFormField<int>(
+        value: selected,
+        decoration: const InputDecoration(labelText: '优先使用的 API Key'),
+        items: List.generate(keyList.length, (index) {
+          final note = index < notes.length && notes[index].trim().isNotEmpty
+              ? notes[index].trim()
+              : 'Key $index';
+          return DropdownMenuItem(value: index, child: Text(note));
+        }),
+        onChanged: loading || saving ? null : (value) {
+          if (value != null) setState(() => activeApiKeyIndex = value);
+        },
+      );
+    }),
+    const SizedBox(height: 6), const Text('多个 Key 按顺序轮换使用；选择的 Key 会作为本套配置的起始 Key。每套配置独立保存 Key、备注和优先项。', style: TextStyle(fontSize: 12)),
     const SizedBox(height: 6), const Text('测试接口会实际发起一次翻译请求。免费额度和超额计费由服务商决定。', style: TextStyle(fontSize: 12)),
     const SizedBox(height: 12),
     Row(children: [Expanded(child: OutlinedButton(onPressed: loading || saving || testing || fetchingModels ? null : _test, child: Text(testing ? '测试中…' : '测试接口'))), const SizedBox(width: 10), Expanded(child: FilledButton(onPressed: loading || saving || fetchingModels ? null : _save, child: Text(saving ? '保存中…' : '安全保存')))]),
