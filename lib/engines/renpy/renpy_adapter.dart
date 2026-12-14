@@ -113,7 +113,7 @@ class RenpyAdapter implements EngineAdapter {
     final delimiter = rest[0];
     final close = _findClosing(rest.substring(1), delimiter);
     if (close < 0) return null;
-    return _QuotedText(value: _unescape(rest.substring(1, close)), startLine: lineIndex, endLine: lineIndex, prefix: prefix + delimiter, suffix: rest.substring(close + 2), delimiter: delimiter);
+    return _QuotedText(value: _unescape(rest.substring(1, close + 1)), startLine: lineIndex, endLine: lineIndex, prefix: prefix + delimiter, suffix: rest.substring(close + 2), delimiter: delimiter);
   }
   String? _keyword(String line) =>
       RegExp(r'^\s*(old|new)\s+').firstMatch(line)?.group(1);
