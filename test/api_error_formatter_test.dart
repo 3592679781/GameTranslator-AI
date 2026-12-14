@@ -24,6 +24,19 @@ void main() {
       expect(result, contains('NOT_FOUND'));
       expect(result, contains('models/gemini-3.5-flash-lite'));
       expect(result, contains('替代模型不等于免费模型'));
+      expect(ApiErrorFormatter.suggestedModel(error), 'models/gemini-3.5-flash-lite');
+    });
+
+    test('returns null when provider gives no replacement model', () {
+      final error = DioException(
+        requestOptions: RequestOptions(path: '/chat/completions'),
+        response: Response(
+          requestOptions: RequestOptions(path: '/chat/completions'),
+          statusCode: 401,
+          data: {'error': {'message': 'Invalid API key'}},
+        ),
+      );
+      expect(ApiErrorFormatter.suggestedModel(error), isNull);
     });
 
     test('explains rate limit and quota errors', () {
