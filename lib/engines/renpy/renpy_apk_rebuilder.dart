@@ -174,6 +174,9 @@ class RenpyApkRebuildResult {
     required this.signaturesRemoved,
     required this.installable,
     required this.note,
+    required this.nativeLibraryCount,
+    required this.nativeLibrary16KbCompatible,
+    required this.nativeLibraryReports,
   });
 
   final File outputApk;
