@@ -43,6 +43,20 @@ void main() {
       expect(entries.map((e) => e.context), everyElement('XUnity translation cache'));
     });
 
+    test('reads a custom cache directory from AutoTranslatorConfig.ini', () async {
+      final config = File('${root.path}/BepInEx/config/AutoTranslatorConfig.ini');
+      await config.parent.create(recursive: true);
+      await config.writeAsString('[General]\\nLanguage=zh\\n[Files]\\nDirectory=CustomCache\\\\{Lang}\\\\Text\\n');
+      final cache = Directory('${root.path}/CustomCache/zh/Text');
+      await cache.create(recursive: true);
+      await File('${cache.path}/custom.txt').writeAsString('Custom=自定义缓存\\n');
+
+      final adapter = XUnityAdapter();
+      expect(await adapter.detect(root.path), isTrue);
+      final entries = await adapter.extract(root.path);
+      expect(entries.map((entry) => entry.source), contains('Custom'));
+    });
+
     test('write-back preserves CRLF and creates backup', () async {
       final dir = Directory('${root.path}/BepInEx/Translation/zh/Text');
       await dir.create(recursive: true);
