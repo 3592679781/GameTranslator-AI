@@ -155,6 +155,35 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     }
   }
 
+  /// Gemini free-tier hints are intentionally conservative and only apply to
+  /// Google's official Generative Language API. A proxy may have its own billing.
+  String _modelCostHint(RemoteModel item) {
+    final host = Uri.tryParse(base.text.trim())?.host.toLowerCase() ?? '';
+    if (host != 'generativelanguage.googleapis.com') {
+      return '计费由当前服务商决定';
+    }
+    final id = item.id.toLowerCase().replaceFirst(RegExp(r'^models/'), '');
+    const freeTierModels = {
+      'gemini-2.5-flash',
+      'gemini-2.5-flash-lite',
+      'gemini-2.5-pro',
+    };
+    if (freeTierModels.contains(id)) return 'Google 免费层可用*';
+    if (id.contains('image') || id.contains('audio') || id.contains('tts') ||
+        id.contains('live') || id.contains('computer-use') ||
+        id.contains('deep-research') || id.contains('preview') ||
+        id.contains('antigravity')) {
+      return '付费/预览/用途受限，需确认';
+    }
+    return '免费状态未确认';
+  }
+
+  Color _modelCostColor(String hint, ColorScheme colors) {
+    if (hint.startsWith('Google 免费层')) return Colors.green;
+    if (hint.startsWith('付费/')) return colors.error;
+    return colors.onSurfaceVariant;
+  }
+
   Future<void> _fetchModels() async {
     final config = _current();
     if (config.provider != 'ai' && config.provider != 'custom') {
@@ -307,7 +336,11 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
           decoration: const InputDecoration(labelText: '已发现的远端模型'),
           items: remoteModels.map((item) => DropdownMenuItem<String>(
             value: item.id,
-            child: Text(item.displayName, overflow: TextOverflow.ellipsis),
+            child: Row(children: [
+            Expanded(child: Text(item.displayName, overflow: TextOverflow.ellipsis)),
+            const SizedBox(width: 8),
+            Text(_modelCostHint(item), style: TextStyle(fontSize: 11, color: _modelCostColor(_modelCostHint(item), Theme.of(context).colorScheme))),
+          ]),
           )).toList(),
           onChanged: loading || saving ? null : (value) {
             if (value == null) return;
@@ -316,7 +349,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
         ),
       ],
       const SizedBox(height: 6),
-      const Text('模型 ID 与模型展示名称可能不同。优先使用远端列表返回的 id；服务商未开放 GET /models 时可手动填写。', style: TextStyle(fontSize: 12)),
+      const Text('模型 ID 与模型展示名称可能不同。优先使用远端列表返回的 id。免费标记仅针对 Google 官方 Gemini API 的已知免费层模型；预览版、代理中转及其他服务商不保证免费。*免费额度受账号、地区、速率和每日配额限制，请以 Google AI Studio / 官方价格页为准。', style: TextStyle(fontSize: 12)),
     ],
     const SizedBox(height: 12), TextField(controller: keys, enabled: !loading && !saving, obscureText: true, maxLines: 1, decoration: const InputDecoration(labelText: 'API Key（多个 Key 用逗号分隔）', hintText: 'sk-…')),
     const SizedBox(height: 6), const Text('测试接口会实际发起一次翻译请求。免费额度和超额计费由服务商决定。', style: TextStyle(fontSize: 12)),
