@@ -10,20 +10,32 @@ class AppSettings {
     this.apiKeys = const [],
     this.provider = 'ai',
     this.region = '',
+    this.batchSize = 30,
+    this.maxConcurrentBatches = 4,
+    this.maxRetries = 1,
+    this.filterGlossaryPerBatch = true,
   });
   final String baseUrl;
   final String model;
   final List<String> apiKeys;
   final String provider;
   final String region;
+  final int batchSize;
+  final int maxConcurrentBatches;
+  final int maxRetries;
+  final bool filterGlossaryPerBatch;
   LlmConfig toLlmConfig() => LlmConfig(baseUrl: baseUrl, model: model, apiKeys: apiKeys, provider: provider, region: region);
-  Map<String, dynamic> toJson() => {'baseUrl': baseUrl, 'model': model, 'apiKeys': apiKeys, 'provider': provider, 'region': region};
+  Map<String, dynamic> toJson() => {'baseUrl': baseUrl, 'model': model, 'apiKeys': apiKeys, 'provider': provider, 'region': region, 'batchSize': batchSize, 'maxConcurrentBatches': maxConcurrentBatches, 'maxRetries': maxRetries, 'filterGlossaryPerBatch': filterGlossaryPerBatch};
   factory AppSettings.fromJson(Map<String, dynamic> json) => AppSettings(
     baseUrl: json['baseUrl'] as String? ?? 'https://openrouter.ai/api/v1',
     model: json['model'] as String? ?? 'openrouter/free',
     apiKeys: (json['apiKeys'] as List<dynamic>? ?? const []).whereType<String>().toList(),
     provider: json['provider'] as String? ?? 'ai',
     region: json['region'] as String? ?? '',
+    batchSize: (json['batchSize'] as num?)?.toInt().clamp(10, 50) ?? 30,
+    maxConcurrentBatches: (json['maxConcurrentBatches'] as num?)?.toInt().clamp(1, 10) ?? 4,
+    maxRetries: (json['maxRetries'] as num?)?.toInt().clamp(0, 3) ?? 1,
+    filterGlossaryPerBatch: json['filterGlossaryPerBatch'] as bool? ?? true,
   );
 }
 
