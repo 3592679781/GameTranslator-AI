@@ -154,5 +154,5 @@ class RenpyApkInspection {
     '.rpa：$rpaArchives',
     '资源解压后总大小：${(uncompressedBytes / (1024 * 1024)).toStringAsFixed(1)} MB',
     note,
-  ].join('\\n');
+  ].join('\n');
 }
