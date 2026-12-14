@@ -91,7 +91,7 @@ class Elf16KbAlignmentChecker {
       if (alignment < minimum) minimum = alignment;
       if (alignment < requiredAlignment ||
           (alignment & (alignment - 1)) != 0 ||
-          (virtualAddress % requiredAlignment) != (fileOffset % requiredAlignment)) {
+          (virtualAddress % alignment) != (fileOffset % alignment)) {
         return ElfLoadAlignmentReport(
           isElf: true,
           loadSegmentCount: loadCount,

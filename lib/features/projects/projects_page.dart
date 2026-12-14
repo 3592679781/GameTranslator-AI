@@ -174,6 +174,10 @@ class _ProjectsPageState extends ConsumerState<ProjectsPage> {
           '原 APK：${(result.originalBytes / (1024 * 1024)).toStringAsFixed(1)} MB',
           '重建文件：${(result.rebuiltBytes / (1024 * 1024)).toStringAsFixed(1)} MB',
           '输出：${result.outputApk.path}',
+          result.nativeLibraryCount == 0
+              ? '原生库检查：未发现 .so 文件，无需进行 ELF 对齐检查。'
+              : '原生库检查：${result.nativeLibraryCount} 个，${result.nativeLibrary16KbCompatible ? '全部通过' : '存在未通过项'} 16 KB ELF 对齐筛查。',
+          ...result.nativeLibraryReports,
           result.note,
         ].join('\\n');
       });
