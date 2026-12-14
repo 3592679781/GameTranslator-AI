@@ -315,14 +315,28 @@ class SafGameProjectService {
     ));
     await workspace.create(recursive: true);
     try {
+      final sourceApk = File(p.join(workspace.path, 'source.apk'));
       final result = await _saf.withFileDescriptor(picked.uri, 'r', (descriptor) async {
+        final selectedApk = File(descriptor.path);
+        final sourceLength = await selectedApk.length();
+        if (sourceLength < 22 || sourceLength > 2 * 1024 * 1024 * 1024) {
+          throw FormatException('APK 文件大小无效或超过 2 GB 安全上限。');
+        }
+        // Keep an app-private copy of the original package. Rebuilding must
+        // never depend on a temporary SAF descriptor after import completes.
+        await selectedApk.copy(sourceApk.path);
         return RenpyApkExtractor().extractScripts(
-          File(descriptor.path),
+          sourceApk,
           workspace,
           onProgress: onProgress,
         );
       });
-      return RenpyApkImportResult(directory: workspace, extraction: result);
+      return RenpyApkImportResult(
+        directory: workspace,
+        extraction: result,
+        sourceApk: sourceApk,
+        assetRoot: result.root!,
+      );
     } catch (_) {
       if (await workspace.exists()) await workspace.delete(recursive: true);
       rethrow;
@@ -417,9 +431,16 @@ class SafGameProjectService {
 
 
 class RenpyApkImportResult {
-  const RenpyApkImportResult({required this.directory, required this.extraction});
+  const RenpyApkImportResult({
+    required this.directory,
+    required this.extraction,
+    required this.sourceApk,
+    required this.assetRoot,
+  });
   final Directory directory;
   final RenpyApkExtractionResult extraction;
+  final File sourceApk;
+  final String assetRoot;
 }
 
 
