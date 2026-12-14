@@ -166,7 +166,7 @@ class GlossaryRepository {
     return rows.map((row) => row.map(_csvCell).join(',')).join('\r\n');
   }
 
-  Future<int> importJson(String content) async {
+  Future<int> importJson(String content, {bool overwriteConflicts = true}) async {
     final decoded = jsonDecode(content);
     if (decoded is! List) throw const FormatException('JSON 必须是术语数组');
     final terms = <({String source, String target, String? note, String category, String lang, bool protect, bool enabled})>[];
@@ -181,7 +181,7 @@ class GlossaryRepository {
       if (protect && source != target) throw FormatException('保护型术语必须保持原文不变：$source');
       terms.add((source: source, target: target, note: item['note']?.toString(), category: category, lang: lang, protect: protect, enabled: item['enabled'] != false));
     }
-    return _merge(terms);
+    return _merge(terms, updateExisting: overwriteConflicts);
   }
 
   Future<int> importCsv(String content) async {
