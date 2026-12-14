@@ -285,7 +285,7 @@ class LlmClient {
       if (inString) {
         if (escaped) {
           escaped = false;
-        } else if (char == r'\\') {
+        } else if (char == '\\\\') {
           escaped = true;
         } else if (char == '"') {
           inString = false;
@@ -305,7 +305,7 @@ class LlmClient {
   }
 
   String _shortResponse(String value) {
-    final compact = value.replaceAll(RegExp(r'\\s+'), ' ').trim();
+    final compact = value.replaceAll(RegExp(r'\s+'), ' ').trim();
     return compact.length <= 240 ? compact : '${compact.substring(0, 240)}…';
   }
 
