@@ -30,7 +30,7 @@ The following matrix summarizes the current implementation work, including the o
 
 ## Project status
 
-The project includes a Flutter Android app foundation, shared engine adapter contract, batch translation providers, placeholder protection, Drift persistence, Android SAF import/write-back, secure API settings, glossary support and GitHub Actions APK builds.
+The project includes a Flutter Android app foundation, shared engine adapter contract, batch translation providers, placeholder protection, Drift persistence, Android SAF import/write-back, secure API settings, glossary support and GitHub Actions APK builds. OpenAI-compatible providers can expose a remote model picker through `GET /models`; use the returned model `id` for requests (the display `name` is not necessarily a valid API model parameter). A DeepSeek preset uses `https://api.deepseek.com` with `deepseek-flash` by default.
 
 See [Milestone status](docs/MILESTONE_STATUS.md), [Roadmap](docs/ROADMAP.md) and [Android storage notes](docs/ANDROID_STORAGE.md). A successful cloud build is not a substitute for real-device and real-game QA.
 
