@@ -116,7 +116,9 @@ class GlossaryRepository {
     }
   }
 
-  Future<void> delete(int id) async => database.customStatement('DELETE FROM glossary WHERE id = ?', [id]);
+  Future<void> delete(int id) async {
+    await database.customStatement('DELETE FROM glossary WHERE id = ?', [id]);
+  }
 
   Future<String> exportJson() async {
     final terms = await load();

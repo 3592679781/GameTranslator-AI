@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:open_filex/open_filex.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/storage/storage_providers.dart';
+import '../../core/storage/glossary_repository.dart';
 import '../../core/storage/translation_export_service.dart';
 import '../../core/background/foreground_translation_service.dart';
 import '../../core/models/entry.dart';

@@ -28,6 +28,8 @@ jobs:
           rm -rf build_app/lib build_app/test
           cp -R lib build_app/lib
           cp -R test build_app/test
+          mkdir -p build_app/assets
+          cp -R assets/. build_app/assets/
       - name: Add Android network and foreground-service permissions
         run: |
           python3 - <<'PYCODE'

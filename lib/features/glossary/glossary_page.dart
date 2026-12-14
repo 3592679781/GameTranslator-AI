@@ -62,7 +62,7 @@ class _GlossaryPageState extends ConsumerState<GlossaryPage> {
         if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('原文和固定译法不能为空')));
       } else {
         await ref.read(glossaryRepositoryProvider).save(
-          id: term?.id, source: source.text, target: target.text, note: note.text, category: category.text.trim().isEmpty ? '自定义' : category.text.trim(),
+          id: term?.id, source: source.text, target: target.text, note: note.text, category: category.text.trim().isEmpty ? '自定义' : category.text.trim(), lang: term?.lang ?? 'all', protect: term?.protect ?? false,
         );
         await _load();
       }
@@ -117,8 +117,8 @@ class _GlossaryPageState extends ConsumerState<GlossaryPage> {
             maxLines: 14,
             decoration: InputDecoration(
               hintText: csv
-                  ? '粘贴 CSV 内容，首行为 source,target,note,category'
-                  : '粘贴 JSON 数组，字段为 source、target、note',
+                  ? '粘贴 CSV 内容，支持 lang,source,target,category,note,protect'
+                  : '粘贴 JSON 数组，支持 lang、source、target、category、note、protect',
               border: const OutlineInputBorder(),
             ),
           ),

@@ -10,6 +10,11 @@ void main() {
       expect(protected.text, isNot(contains(r'\\C[2]')));
       expect(guard.restore(protected.text, protected), input);
     });
+    test('protects HTML break tags including self-closing variants', () {
+      const input = 'first<br>second<br/>third<br />fourth';
+      final protected = guard.protect(input);
+      expect(guard.restore(protected.text, protected), input);
+    });
     test('rejects a missing token', () {
       final protected = guard.protect(r'Hello \\V[1]');
       expect(() => guard.restore('Hello', protected), throwsFormatException);
