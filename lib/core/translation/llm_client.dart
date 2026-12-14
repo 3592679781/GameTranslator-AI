@@ -39,8 +39,8 @@ class LlmClient {
     final raw = config.baseUrl.trim().replaceFirst(RegExp(r'/+$'), '');
     if (!_isGemini) return raw;
     if (raw.endsWith('/v1beta/openai')) return raw;
-    if (raw.endsWith('/v1beta')) return '$§raw/openai';
-    return '$§raw/v1beta/openai';
+    if (raw.endsWith('/v1beta')) return '$$raw/openai';
+    return '$$raw/v1beta/openai';
   }
 
   Future<List<RemoteModel>> fetchModels() async {
@@ -75,9 +75,9 @@ class LlmClient {
     }
     final baseUrl = config.baseUrl.replaceFirst(RegExp(r'/+$'), '');
     final response = await _dio.get<Map<String, dynamic>>(
-      '$§baseUrl/models',
+      '$$baseUrl/models',
       options: Options(headers: {
-        'Authorization': 'Bearer $${config.apiKeys.first}',
+        'Authorization': 'Bearer ${config.apiKeys.first}',
         'Accept': 'application/json',
       }),
     );
@@ -135,9 +135,9 @@ translations 数组必须恰好有 ${items.length} 项，顺序与输入完全�
     if (!_isGemini) request['temperature'] = 0.2;
 
     final response = await _dio.post<Map<String, dynamic>>(
-      '$§_openAiBaseUrl/chat/completions',
+      '$$_openAiBaseUrl/chat/completions',
       options: Options(headers: {
-        'Authorization': 'Bearer $§key',
+        'Authorization': 'Bearer $$key',
         'Content-Type': 'application/json',
         'Accept': 'application/json',
       }),
@@ -152,7 +152,7 @@ translations 数组必须恰好有 ${items.length} 项，顺序与输入完全�
       final finish = choices is List && choices.isNotEmpty && choices.first is Map
           ? (choices.first as Map)['finish_reason']
           : null;
-      throw FormatException('模型未返回文本内容。finish_reason=$§finish；响应摘要：$${_shortResponse(jsonEncode(response.data))}');
+      throw FormatException('模型未返回文本内容。finish_reason=$$finish；响应摘要：${_shortResponse(jsonEncode(response.data))}');
     }
     return _parseTranslationArray(resultText, items.length);
   }
@@ -181,7 +181,7 @@ translations 数组必须恰好有 ${items.length} 项，顺序与输入完全�
       decoded = decoded['translations'] ?? decoded['results'] ?? decoded['data'] ?? decoded['output'];
     }
     if (decoded is! List) {
-      throw FormatException('模型没有返回 translations JSON 数组（期望 $§expectedCount 条）。原始内容：$${_shortResponse(content)}');
+      throw FormatException('模型没有返回 translations JSON 数组（期望 $$expectedCount 条）。原始内容：${_shortResponse(content)}');
     }
     final translations = <String>[];
     for (final item in decoded) {
@@ -190,15 +190,15 @@ translations 数组必须恰好有 ${items.length} 项，顺序与输入完全�
       } else if (item is Map) {
         final value = item['translation'] ?? item['translated_text'] ?? item['text'] ?? item['output'];
         if (value is! String) {
-          throw FormatException('模型第 $${translations.length + 1} 项不是翻译字符串。原始内容：$${_shortResponse(content)}');
+          throw FormatException('模型第 ${translations.length + 1} 项不是翻译字符串。原始内容：${_shortResponse(content)}');
         }
         translations.add(value);
       } else {
-        throw FormatException('模型第 $${translations.length + 1} 项类型错误。原始内容：$${_shortResponse(content)}');
+        throw FormatException('模型第 ${translations.length + 1} 项类型错误。原始内容：${_shortResponse(content)}');
       }
     }
     if (translations.length != expectedCount) {
-      throw FormatException('模型返回 $${translations.length} 条，实际需要 $§expectedCount 条。原始内容：$${_shortResponse(content)}');
+      throw FormatException('模型返回 ${translations.length} 条，实际需要 $$expectedCount 条。原始内容：${_shortResponse(content)}');
     }
     return translations;
   }
@@ -233,7 +233,7 @@ translations 数组必须恰好有 ${items.length} 项，顺序与输入完全�
 
   String _shortResponse(String value) {
     final compact = value.replaceAll(RegExp(r'\s+'), ' ').trim();
-    return compact.length <= 300 ? compact : '$${compact.substring(0, 300)}…';
+    return compact.length <= 300 ? compact : '${compact.substring(0, 300)}…';
   }
 
   String _languageCode(String language) {
