@@ -84,24 +84,6 @@ class _ProjectsPageState extends ConsumerState<ProjectsPage> {
     }
   }
 
-  Future<void> _inspectRenpyApk() async {
-    if (busy) return;
-    setState(() { busy = true; message = null; renpyApkReport = null; });
-    try {
-      final result = await ref.read(safGameProjectServiceProvider).inspectRenpyApk();
-      if (!mounted) return;
-      setState(() {
-        renpyApkReport = result?.summary ?? '已取消 APK 选择。';
-      });
-    } catch (error) {
-      if (mounted) setState(() {
-        renpyApkReport = 'APK 检查失败：$error';
-      });
-    } finally {
-      if (mounted) setState(() => busy = false);
-    }
-  }
-
   Future<void> _extractRenpyApk() async {
     if (busy) return;
     setState(() { busy = true; message = null; renpyApkReport = '等待选择 APK…'; });
