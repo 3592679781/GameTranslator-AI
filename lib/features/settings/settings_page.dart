@@ -22,6 +22,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
   List<RemoteModel> remoteModels = [];
   String? status;
   bool? statusOk;
+  String? suggestedModelId;
   String selectedPreset = 'openrouter';
   String provider = 'ai';
   final region = TextEditingController();
@@ -260,14 +261,14 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
   Future<void> _test() async {
     final config = _current();
     if (config.apiKeys.isEmpty) { setState(() { status = '请先填写 API Key'; statusOk = false; }); return; }
-    setState(() { testing = true; status = '正在请求模型接口…'; statusOk = null; });
+    setState(() { testing = true; status = '正在请求模型接口…'; statusOk = null; suggestedModelId = null; });
     try {
       final result = await LlmClient(config.toLlmConfig()).translateBatch(
         const [{'source': 'Hello'}], sourceLanguage: 'English', targetLanguage: '简体中文');
       if (mounted) setState(() { status = '连接成功，测试译文：${result.first}'; statusOk = true; });
     } on DioException catch (error) {
       final detail = ApiErrorFormatter.format(error, modelId: config.model);
-      if (mounted) setState(() { status = '接口请求失败：$detail'; statusOk = false; });
+      if (mounted) setState(() { status = '接口请求失败：$detail'; statusOk = false; suggestedModelId = ApiErrorFormatter.suggestedModel(error); });
     } catch (error) { if (mounted) setState(() { status = '测试失败：$error'; statusOk = false; }); }
     finally { if (mounted) setState(() => testing = false); }
   }
@@ -368,6 +369,23 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     const SizedBox(height: 12),
     Row(children: [Expanded(child: OutlinedButton(onPressed: loading || saving || testing || fetchingModels ? null : _test, child: Text(testing ? '测试中…' : '测试接口'))), const SizedBox(width: 10), Expanded(child: FilledButton(onPressed: loading || saving || fetchingModels ? null : _save, child: Text(saving ? '保存中…' : '安全保存')))]),
     if (status != null) Padding(padding: const EdgeInsets.only(top: 12), child: Text(status!, style: Theme.of(context).textTheme.bodySmall?.copyWith(color: statusOk == false ? Theme.of(context).colorScheme.error : statusOk == true ? Colors.green : Theme.of(context).colorScheme.onSurfaceVariant))),
+    if (suggestedModelId != null) Padding(
+      padding: const EdgeInsets.only(top: 10),
+      child: OutlinedButton.icon(
+        onPressed: testing || saving ? null : () {
+          final replacement = suggestedModelId!;
+          setState(() {
+            model.text = replacement;
+            suggestedModelId = null;
+            status = '已将当前配置的模型 ID 暂时切换为 $replacement。请重新测试；确认可用后再点「安全保存」。';
+            statusOk = null;
+          });
+          _test();
+        },
+        icon: const Icon(Icons.swap_horiz),
+        label: Text('切换到建议模型：$suggestedModelId'),
+      ),
+    ),
     const SizedBox(height: 22),
     Card(child: Column(children: const [ListTile(leading: Icon(Icons.security_outlined), title: Text('密钥安全'), subtitle: Text('API Key 使用 flutter_secure_storage，通过 Android Keystore 保护。')), Divider(height: 1), ListTile(leading: Icon(Icons.palette_outlined), title: Text('外观'), subtitle: Text('跟随系统深色 / 浅色模式')), Divider(height: 1), ListTile(leading: Icon(Icons.info_outline), title: Text('版本'), subtitle: Text('GameTranslator AI · 0.1.0 · 开发中'))])),
   ]);
