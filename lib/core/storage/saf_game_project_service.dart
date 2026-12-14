@@ -282,20 +282,60 @@ class SafGameProjectService {
     return false;
   }
 
+  /// Copies a SAF-selected APK into app-private storage using the provider
+  /// stream. Never turn /proc/self/fd/... into a Dart File: that descriptor
+  /// path is not reliably accessible to Dart's file APIs on Android.
+  Future<int> _copySafApkToPrivateFile(
+    String sourceUri,
+    File destination, {
+    int maxBytes = 2 * 1024 * 1024 * 1024,
+  }) async {
+    await destination.parent.create(recursive: true);
+    var total = 0;
+    final sink = destination.openWrite();
+    try {
+      await for (final chunk in _saf.readFileStream(sourceUri)) {
+        total += chunk.length;
+        if (total > maxBytes) {
+          throw const FormatException('APK 文件超过 2 GB 安全上限。');
+        }
+        sink.add(chunk);
+      }
+      await sink.flush();
+      await sink.close();
+      if (total < 22) {
+        throw const FormatException('APK 文件太小或读取内容为空。');
+      }
+      return total;
+    } catch (_) {
+      await sink.close();
+      if (await destination.exists()) await destination.delete();
+      rethrow;
+    }
+  }
+
   /// Lets the user select a Ren'Py Android APK and inspects only its ZIP
-  /// central directory. No APK contents are extracted or modified.
+  /// central directory. The selected document is streamed into a temporary
+  /// app-private file so ZIP random access never depends on a SAF fd path.
   Future<RenpyApkInspection?> inspectRenpyApk() async {
     final picked = await _saf.pickFile(
       mimeTypes: const ['application/vnd.android.package-archive', 'application/zip'],
       persistablePermission: false,
     );
     if (picked == null) return null;
-    // Keep the APK in place: SAF exposes a temporary read-only file
-    // descriptor path, so the ZIP scanner can seek to the central directory
-    // without copying a potentially multi-gigabyte package into app storage.
-    return _saf.withFileDescriptor(picked.uri, 'r', (descriptor) async {
-      return RenpyApkInspector().inspect(File(descriptor.path));
-    });
+    final temp = await getTemporaryDirectory();
+    final scanDir = await Directory(p.join(
+      temp.path,
+      'game_translator',
+      'apk_scan_${DateTime.now().microsecondsSinceEpoch}',
+    )).create(recursive: true);
+    final scanFile = File(p.join(scanDir.path, 'scan.apk'));
+    try {
+      await _copySafApkToPrivateFile(picked.uri, scanFile);
+      return await RenpyApkInspector().inspect(scanFile);
+    } finally {
+      if (await scanDir.exists()) await scanDir.delete(recursive: true);
+    }
   }
 
   /// Extracts only .rpy/.rpyc/.rpa assets into app-private storage.
@@ -317,21 +357,14 @@ class SafGameProjectService {
     await workspace.create(recursive: true);
     try {
       final sourceApk = File(p.join(workspace.path, 'source.apk'));
-      final result = await _saf.withFileDescriptor(picked.uri, 'r', (descriptor) async {
-        final selectedApk = File(descriptor.path);
-        final sourceLength = await selectedApk.length();
-        if (sourceLength < 22 || sourceLength > 2 * 1024 * 1024 * 1024) {
-          throw FormatException('APK 文件大小无效或超过 2 GB 安全上限。');
-        }
-        // Keep an app-private copy of the original package. Rebuilding must
-        // never depend on a temporary SAF descriptor after import completes.
-        await selectedApk.copy(sourceApk.path);
-        return RenpyApkExtractor().extractScripts(
-          sourceApk,
-          workspace,
-          onProgress: onProgress,
-        );
-      });
+      // Stream the selected document into app-private storage. This avoids
+      // attempting to open the SAF plugin's /proc/self/fd path with dart:io.
+      await _copySafApkToPrivateFile(picked.uri, sourceApk);
+      final result = await RenpyApkExtractor().extractScripts(
+        sourceApk,
+        workspace,
+        onProgress: onProgress,
+      );
       return RenpyApkImportResult(
         directory: workspace,
         extraction: result,
