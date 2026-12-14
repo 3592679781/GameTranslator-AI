@@ -2,6 +2,7 @@
 """Validate the canonical game glossary CSV and generate its JSON/TXT companions."""
 from __future__ import annotations
 
+import argparse
 import csv
 import json
 import re
@@ -20,6 +21,9 @@ PLACEHOLDER = re.compile(
 
 
 def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--write', action='store_true', help='write synchronized JSON and TXT files')
+    parser.parse_args()
     with CSV_PATH.open("r", encoding="utf-8-sig", newline="") as stream:
         reader = csv.DictReader(stream)
         required = {"lang", "source", "target", "category", "note"}
