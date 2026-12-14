@@ -33,7 +33,7 @@ void main() {
       final dir = Directory('${root.path}/BepInEx/Translation/zh/Text');
       await dir.create(recursive: true);
       final file = File('${dir.path}/escape.txt');
-      await file.writeAsString(r'Literal\\n=Value\\n' + '\n' +
+      await file.writeAsString(r'Literal\n=Value\n' + '\n' +
           r'Escaped\=Key=Value\=Part' + '\n' +
           r'Unknown\q=Keep\q' + '\n');
       final entries = await XUnityAdapter().extract(root.path);
@@ -125,7 +125,7 @@ Directory=CustomCache\{Lang}\Text
       final first = File('${root.path}/BepInEx/Translation/zh/Text/a.txt');
       final second = File('${root.path}/BepInEx/Translation/zh/Text/b.txt');
       await first.writeAsString('First=First\n');
-      await second.writeAsString('Second=Changed\n');
+      await second.writeAsString('Changed=Second\n');
       final entries = [
         TranslationEntry(id: '1', file: 'BepInEx/Translation/zh/Text/a.txt', locator: 'line:1', source: 'First', target: '第一'),
         TranslationEntry(id: '2', file: 'BepInEx/Translation/zh/Text/b.txt', locator: 'line:1', source: 'Second', target: '第二'),

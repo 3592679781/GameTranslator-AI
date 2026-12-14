@@ -367,28 +367,27 @@ class XUnityAdapter implements EngineAdapter {
     final output = StringBuffer();
     for (var i = 0; i < value.length; i++) {
       final char = value[i];
-      if (char != r'\\' || i + 1 >= value.length) {
+      if (char != r'\' || i + 1 >= value.length) {
         output.write(char);
         continue;
       }
       final next = value[++i];
       switch (next) {
         case 'n':
-          output.write('\\n');
+          output.write('\n');
           break;
         case 'r':
-          output.write('\\r');
+          output.write('\r');
           break;
         case '=':
           output.write('=');
           break;
-        case r'\\':
-          output.write(r'\\');
+        case r'\':
+          output.write(r'\');
           break;
         default:
-          // Preserve unknown escapes instead of silently dropping data.
           output
-            ..write(r'\\')
+            ..write(r'\')
             ..write(next);
       }
     }
@@ -399,17 +398,17 @@ class XUnityAdapter implements EngineAdapter {
     final output = StringBuffer();
     for (final char in value.split('')) {
       switch (char) {
-        case r'\\':
-          output.write(r'\\\\');
+        case r'\':
+          output.write(r'\\');
           break;
         case '=':
-          output.write(r'\\=');
+          output.write(r'\=');
           break;
-        case '\\n':
-          output.write(r'\\n');
+        case '\n':
+          output.write(r'\n');
           break;
-        case '\\r':
-          output.write(r'\\r');
+        case '\r':
+          output.write(r'\r');
           break;
         default:
           output.write(char);

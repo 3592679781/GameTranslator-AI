@@ -8,12 +8,12 @@ The following matrix summarizes the current implementation work, including the o
 
 | Engine | Implemented file types / features | Current limitations |
 |---|---|---|
-| **RPG Maker MV / MZ** | JSON maps/events, database/system data, MapInfos, Tilesets, Animations; dialogue, scrolling text, choices and selected actor text; guarded JSON write-back | Plugin-specific schemas need real-game tests. Encrypted/packed projects are not covered. |
-| **Ren'Py** | `.rpy` generated `old` / `new` translation pairs; single/triple quotes, escaped and multiline strings; stale-source checks and safe write-back | Not a full Python/Ren'Py AST parser. `.rpa` archives and compiled `.rpyc` files are unsupported. |
-| **Unity + XUnity.AutoTranslator** | Imports and updates XUnity text cache files in common Translation folder layouts; recognizes Unity game markers | Unity marker detection is not asset parsing. XUnity text cache is required; Mono/IL2CPP assemblies, AssetBundles and serialized assets are not parsed. |
-| **Godot / Visionaire** | CSV and PO localization extraction/write-back; multiline PO strings and staged validation | Godot `.tscn` / `.tres` scenes and compiled `.translation` / `.mo` catalogs are unsupported. |
-| **TyranoScript / Kirikiri (KAG)** | Token-preserving script dialogue extraction and write-back | Custom tag/plugin dialects still need broader real-game validation. |
-| **SakiEngine** | `.sks` quoted-string extraction and guarded write-back, including multiple strings on one line | Engine-version variants and real-game fixtures still need validation. |
+| **RPG Maker（MV / MZ）** | JSON maps/events, database/system data, MapInfos, Tilesets, Animations; dialogue, scrolling text, choices and selected actor text; guarded JSON write-back | Plugin-specific schemas need real-game tests. Encrypted/packed projects are not covered. |
+| **Ren’Py（视觉小说引擎）** | `.rpy` generated `old` / `new` translation pairs; single/triple quotes, escaped and multiline strings; stale-source checks and safe write-back | Not a full Python/Ren'Py AST parser. `.rpa` archives and compiled `.rpyc` files are unsupported. |
+| **Unity（XUnity 翻译缓存）** | Imports and updates XUnity text cache files in common Translation folder layouts; recognizes Unity game markers | Unity marker detection is not asset parsing. XUnity text cache is required; Mono/IL2CPP assemblies, AssetBundles and serialized assets are not parsed. |
+| **Godot / Visionaire Studio** | CSV and PO localization extraction/write-back; multiline PO strings and staged validation | Godot `.tscn` / `.tres` scenes and compiled `.translation` / `.mo` catalogs are unsupported. |
+| **TyranoScript / Kirikiri（KAG）** | Token-preserving script dialogue extraction and write-back | Custom tag/plugin dialects still need broader real-game validation. |
+| **SakiEngine（SKS）** | `.sks` quoted-string extraction and guarded write-back, including multiple strings on one line | Engine-version variants and real-game fixtures still need validation. |
 | **WOLF RPG Editor** | Loose UTF-8 `.txt`; legacy uncompressed UTF-8 `CommonEvent.dat` command-101 extraction/write-back; WOLF 3.5+ LZ4 CommonEvent extraction-only; paired modern UTF-8 database `.project` + legacy uncompressed `.dat` text-field extraction (read-only) | Database write-back, compressed database files, CP932/Shift-JIS, `.mps` maps and `.wolf` archive editing are unsupported. The database parser is bounded and rejects unknown layouts; real-game fixtures and round-trip validation are still required. |
 
 ### Development pull requests
