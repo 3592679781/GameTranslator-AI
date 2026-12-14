@@ -24,6 +24,9 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
   String selectedPreset = 'openrouter';
   String provider = 'ai';
   final region = TextEditingController();
+  final profileName = TextEditingController(text: '默认配置');
+  List<TranslationProfile> profiles = [];
+  String? activeProfileId;
 
   @override void initState() {
     super.initState();
@@ -31,9 +34,24 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
   }
   Future<void> _load() async {
     try {
-      final settings = await ref.read(settingsRepositoryProvider).load();
+      final repository = ref.read(settingsRepositoryProvider);
+      final loadedProfiles = await repository.loadProfiles();
+      final selectedId = await repository.activeProfileId();
+      final selected = loadedProfiles.firstWhere((item) => item.id == selectedId, orElse: () => loadedProfiles.first);
+      final settings = selected.settings;
       if (!mounted) return;
-      setState(() { base.text = settings.baseUrl; model.text = settings.model; keys.text = settings.apiKeys.join('\n'); selectedPreset = settings.provider == 'google_translate' ? 'google_translate' : settings.provider == 'bing_translate' ? 'bing_translate' : base.text.contains('generativelanguage.googleapis.com') ? 'gemini' : base.text.contains('openrouter.ai') ? 'openrouter' : base.text.contains('api.deepseek.com') ? 'deepseek' : 'custom'; provider = settings.provider; region.text = settings.region; loading = false; });
+      setState(() {
+        profiles = loadedProfiles;
+        activeProfileId = selected.id;
+        profileName.text = selected.name;
+        base.text = settings.baseUrl;
+        model.text = settings.model;
+        keys.text = settings.apiKeys.join('\n');
+        selectedPreset = settings.provider == 'google_translate' ? 'google_translate' : settings.provider == 'bing_translate' ? 'bing_translate' : base.text.contains('generativelanguage.googleapis.com') ? 'gemini' : base.text.contains('openrouter.ai') ? 'openrouter' : base.text.contains('api.deepseek.com') ? 'deepseek' : 'custom';
+        provider = settings.provider;
+        region.text = settings.region;
+        loading = false;
+      });
     } catch (error) { if (mounted) setState(() { loading = false; status = '读取设置失败：$error'; statusOk = false; }); }
   }
   void _applyPreset(String? preset) {
@@ -63,6 +81,79 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
   List<String> _parseKeys() => keys.text.split(RegExp(r'[,;\n]')).map((e) => e.trim()).where((e) => e.isNotEmpty).toList();
   AppSettings _current() => AppSettings(baseUrl: base.text.trim(), model: model.text.trim(), apiKeys: _parseKeys(), provider: provider, region: region.text.trim());
 
+
+
+  Future<void> _selectProfile(String? id) async {
+    if (id == null || id == activeProfileId) return;
+    final repository = ref.read(settingsRepositoryProvider);
+    await repository.activateProfile(id);
+    final selected = profiles.firstWhere((profile) => profile.id == id);
+    final settings = selected.settings;
+    setState(() {
+      activeProfileId = id;
+      profileName.text = selected.name;
+      base.text = settings.baseUrl;
+      model.text = settings.model;
+      keys.text = settings.apiKeys.join('\n');
+      provider = settings.provider;
+      region.text = settings.region;
+      selectedPreset = settings.provider == 'google_translate' ? 'google_translate' : settings.provider == 'bing_translate' ? 'bing_translate' : settings.baseUrl.contains('generativelanguage.googleapis.com') ? 'gemini' : settings.baseUrl.contains('openrouter.ai') ? 'openrouter' : settings.baseUrl.contains('api.deepseek.com') ? 'deepseek' : 'custom';
+      remoteModels = [];
+      status = '已切换到「${selected.name}」';
+      statusOk = true;
+    });
+  }
+
+  Future<void> _saveAsProfile() async {
+    final name = profileName.text.trim();
+    if (name.isEmpty) {
+      setState(() { status = '请先填写配置名称'; statusOk = false; });
+      return;
+    }
+    setState(() { saving = true; status = null; });
+    try {
+      final repository = ref.read(settingsRepositoryProvider);
+      final id = await repository.saveProfile(name: name, settings: _current());
+      final loaded = await repository.loadProfiles();
+      if (!mounted) return;
+      setState(() {
+        profiles = loaded;
+        activeProfileId = id;
+        status = '已另存为「${name}」，API Key 独立保存在这套配置中';
+        statusOk = true;
+      });
+    } catch (error) {
+      if (mounted) setState(() { status = '另存配置失败：${error}'; statusOk = false; });
+    } finally {
+      if (mounted) setState(() => saving = false);
+    }
+  }
+
+  Future<void> _deleteProfile() async {
+    final id = activeProfileId;
+    if (id == null || profiles.length <= 1) return;
+    try {
+      await ref.read(settingsRepositoryProvider).deleteProfile(id);
+      final loaded = await ref.read(settingsRepositoryProvider).loadProfiles();
+      final next = loaded.first;
+      if (!mounted) return;
+      setState(() {
+        profiles = loaded;
+        activeProfileId = next.id;
+        profileName.text = next.name;
+        base.text = next.settings.baseUrl;
+        model.text = next.settings.model;
+        keys.text = next.settings.apiKeys.join('\n');
+        provider = next.settings.provider;
+        region.text = next.settings.region;
+        selectedPreset = next.settings.provider == 'google_translate' ? 'google_translate' : next.settings.provider == 'bing_translate' ? 'bing_translate' : next.settings.baseUrl.contains('generativelanguage.googleapis.com') ? 'gemini' : next.settings.baseUrl.contains('openrouter.ai') ? 'openrouter' : next.settings.baseUrl.contains('api.deepseek.com') ? 'deepseek' : 'custom';
+        status = '配置已删除，已切换到「${next.name}」';
+        statusOk = true;
+      });
+    } catch (error) {
+      if (mounted) setState(() { status = '删除配置失败：${error}'; statusOk = false; });
+    }
+  }
 
   Future<void> _fetchModels() async {
     final config = _current();
@@ -131,7 +222,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     finally { if (mounted) setState(() => testing = false); }
   }
 
-  @override void dispose() { base.dispose(); model.dispose(); keys.dispose(); region.dispose(); super.dispose(); }
+  @override void dispose() { base.dispose(); model.dispose(); keys.dispose(); region.dispose(); profileName.dispose(); super.dispose(); }
 
   @override Widget build(BuildContext context) => ListView(padding: const EdgeInsets.all(20), children: [
     Text('设置', style: Theme.of(context).textTheme.headlineMedium?.copyWith(fontWeight: FontWeight.w800)),
@@ -139,6 +230,32 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     const SizedBox(height: 22),
     Text('模型接口', style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
     const SizedBox(height: 12),
+    Card(child: Padding(padding: const EdgeInsets.all(14), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      const Text('已保存的配置', style: TextStyle(fontWeight: FontWeight.w700)),
+      const SizedBox(height: 10),
+      Row(children: [
+        Expanded(child: DropdownButtonFormField<String>(
+          value: profiles.any((item) => item.id == activeProfileId) ? activeProfileId : null,
+          isExpanded: true,
+          decoration: const InputDecoration(labelText: '切换接口配置'),
+          items: profiles.map((item) => DropdownMenuItem(value: item.id, child: Text(item.name, overflow: TextOverflow.ellipsis))).toList(),
+          onChanged: loading || saving ? null : _selectProfile,
+        )),
+        const SizedBox(width: 8),
+        IconButton(tooltip: '删除当前配置', onPressed: loading || saving || profiles.length <= 1 ? null : _deleteProfile, icon: const Icon(Icons.delete_outline)),
+      ]),
+      const SizedBox(height: 8),
+      TextField(controller: profileName, enabled: !loading && !saving, decoration: const InputDecoration(labelText: '配置名称', hintText: '例如：Gemini 免费 / 自建中转')),
+      const SizedBox(height: 6),
+      const Text('每套配置独立保存服务商、Base URL、模型、区域和 API Key。切换时会一并切换密钥，不会串用其他配置。', style: TextStyle(fontSize: 12)),
+      const SizedBox(height: 8),
+      SizedBox(width: double.infinity, child: OutlinedButton.icon(
+        onPressed: loading || saving || fetchingModels ? null : _saveAsProfile,
+        icon: const Icon(Icons.library_add_outlined),
+        label: const Text('另存为新配置'),
+      )),
+    ]))),
+    const SizedBox(height: 14),
     DropdownButtonFormField<String>(
       value: selectedPreset,
       decoration: const InputDecoration(labelText: '快速选择接口方案'),
