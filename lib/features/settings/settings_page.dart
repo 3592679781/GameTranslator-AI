@@ -25,6 +25,10 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
   String? suggestedModelId;
   String selectedPreset = 'openrouter';
   String provider = 'ai';
+  int batchSize = 30;
+  int maxConcurrentBatches = 4;
+  int maxRetries = 1;
+  bool filterGlossaryPerBatch = true;
   final region = TextEditingController();
   final profileName = TextEditingController(text: '默认配置');
   List<TranslationProfile> profiles = [];
@@ -49,9 +53,13 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
         base.text = settings.baseUrl;
         model.text = settings.model;
         keys.text = settings.apiKeys.join('\n');
-        selectedPreset = settings.provider == 'google_translate' ? 'google_translate' : settings.provider == 'bing_translate' ? 'bing_translate' : base.text.contains('generativelanguage.googleapis.com') ? 'gemini' : base.text.contains('openrouter.ai') ? 'openrouter' : base.text.contains('api.groq.com') ? 'groq' : base.text.contains('api.sambanova.ai') ? 'sambanova' : base.text.contains('api.deepseek.com') ? 'deepseek' : base.text.contains('dashscope.aliyuncs.com') ? 'qwen' : base.text.contains('api.siliconflow.cn') ? 'siliconflow' : 'custom';
+        selectedPreset = settings.provider == 'google_translate' ? 'google_translate' : settings.provider == 'bing_translate' ? 'bing_translate' : base.text.contains('generativelanguage.googleapis.com') ? 'gemini' : base.text.contains('openrouter.ai') ? 'openrouter' : base.text.contains('api.groq.com') ? 'groq' : base.text.contains('api.sambanova.ai') ? 'sambanova' : base.text.contains('api.deepseek.com') ? 'deepseek' : base.text.contains('dashscope.aliyuncs.com') ? 'qwen' : base.text.contains('api.siliconflow.cn') ? 'siliconflow' : base.text.contains('open.bigmodel.cn') ? 'zhipu' : 'custom';
         provider = settings.provider;
         region.text = settings.region;
+        batchSize = settings.batchSize;
+        maxConcurrentBatches = settings.maxConcurrentBatches;
+        maxRetries = settings.maxRetries;
+        filterGlossaryPerBatch = settings.filterGlossaryPerBatch;
         loading = false;
       });
     } catch (error) { if (mounted) setState(() { loading = false; status = '读取设置失败：$error'; statusOk = false; }); }
@@ -78,7 +86,10 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
         model.text = 'qwen3.8-flash';
       } else if (preset == 'siliconflow') {
         base.text = 'https://api.siliconflow.cn/v1';
-        model.text = 'THUDM/GLM-4-9B-0414';
+        model.text = 'Qwen/Qwen2.5-7B-Instruct';
+      } else if (preset == 'zhipu') {
+        base.text = 'https://open.bigmodel.cn/api/paas/v4';
+        model.text = 'glm-4-flash';
       } else if (preset == 'google_translate') {
         base.text = 'https://translation.googleapis.com/language/translate/v2';
         model.text = 'Cloud Translation NMT';
@@ -93,7 +104,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
   }
 
   List<String> _parseKeys() => keys.text.split(RegExp(r'[,;\n]')).map((e) => e.trim()).where((e) => e.isNotEmpty).toList();
-  AppSettings _current() => AppSettings(baseUrl: base.text.trim(), model: model.text.trim(), apiKeys: _parseKeys(), provider: provider, region: region.text.trim());
+  AppSettings _current() => AppSettings(baseUrl: base.text.trim(), model: model.text.trim(), apiKeys: _parseKeys(), provider: provider, region: region.text.trim(), batchSize: batchSize, maxConcurrentBatches: maxConcurrentBatches, maxRetries: maxRetries, filterGlossaryPerBatch: filterGlossaryPerBatch);
 
 
 
@@ -111,7 +122,11 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
       keys.text = settings.apiKeys.join('\n');
       provider = settings.provider;
       region.text = settings.region;
-      selectedPreset = settings.provider == 'google_translate' ? 'google_translate' : settings.provider == 'bing_translate' ? 'bing_translate' : settings.baseUrl.contains('generativelanguage.googleapis.com') ? 'gemini' : settings.baseUrl.contains('openrouter.ai') ? 'openrouter' : settings.baseUrl.contains('api.groq.com') ? 'groq' : settings.baseUrl.contains('api.sambanova.ai') ? 'sambanova' : settings.baseUrl.contains('api.deepseek.com') ? 'deepseek' : settings.baseUrl.contains('dashscope.aliyuncs.com') ? 'qwen' : settings.baseUrl.contains('api.siliconflow.cn') ? 'siliconflow' : 'custom';
+      batchSize = settings.batchSize;
+      maxConcurrentBatches = settings.maxConcurrentBatches;
+      maxRetries = settings.maxRetries;
+      filterGlossaryPerBatch = settings.filterGlossaryPerBatch;
+      selectedPreset = settings.provider == 'google_translate' ? 'google_translate' : settings.provider == 'bing_translate' ? 'bing_translate' : settings.baseUrl.contains('generativelanguage.googleapis.com') ? 'gemini' : settings.baseUrl.contains('openrouter.ai') ? 'openrouter' : settings.baseUrl.contains('api.groq.com') ? 'groq' : settings.baseUrl.contains('api.sambanova.ai') ? 'sambanova' : settings.baseUrl.contains('api.deepseek.com') ? 'deepseek' : settings.baseUrl.contains('dashscope.aliyuncs.com') ? 'qwen' : settings.baseUrl.contains('api.siliconflow.cn') ? 'siliconflow' : settings.baseUrl.contains('open.bigmodel.cn') ? 'zhipu' : 'custom';
       remoteModels = [];
       status = '已切换到「${selected.name}」';
       statusOk = true;
@@ -160,7 +175,11 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
         keys.text = next.settings.apiKeys.join('\n');
         provider = next.settings.provider;
         region.text = next.settings.region;
-        selectedPreset = next.settings.provider == 'google_translate' ? 'google_translate' : next.settings.provider == 'bing_translate' ? 'bing_translate' : next.settings.baseUrl.contains('generativelanguage.googleapis.com') ? 'gemini' : next.settings.baseUrl.contains('openrouter.ai') ? 'openrouter' : next.settings.baseUrl.contains('api.deepseek.com') ? 'deepseek' : next.settings.baseUrl.contains('dashscope.aliyuncs.com') ? 'qwen' : next.settings.baseUrl.contains('api.siliconflow.cn') ? 'siliconflow' : 'custom';
+        batchSize = next.settings.batchSize;
+        maxConcurrentBatches = next.settings.maxConcurrentBatches;
+        maxRetries = next.settings.maxRetries;
+        filterGlossaryPerBatch = next.settings.filterGlossaryPerBatch;
+        selectedPreset = next.settings.provider == 'google_translate' ? 'google_translate' : next.settings.provider == 'bing_translate' ? 'bing_translate' : next.settings.baseUrl.contains('generativelanguage.googleapis.com') ? 'gemini' : next.settings.baseUrl.contains('openrouter.ai') ? 'openrouter' : next.settings.baseUrl.contains('api.deepseek.com') ? 'deepseek' : next.settings.baseUrl.contains('dashscope.aliyuncs.com') ? 'qwen' : next.settings.baseUrl.contains('api.siliconflow.cn') ? 'siliconflow' : next.settings.baseUrl.contains('open.bigmodel.cn') ? 'zhipu' : 'custom';
         status = '配置已删除，已切换到「${next.name}」';
         statusOk = true;
       });
@@ -325,7 +344,8 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
         DropdownMenuItem(value: 'sambanova', child: Text('SambaNova Cloud · 额度需核实')),
         DropdownMenuItem(value: 'deepseek', child: Text('DeepSeek · 付费 API')),
         DropdownMenuItem(value: 'qwen', child: Text('阿里云百炼 / 千问 · 国内直连')),
-        DropdownMenuItem(value: 'siliconflow', child: Text('硅基流动 · 国内直连免费模型')),
+        DropdownMenuItem(value: 'siliconflow', child: Text('硅基流动 SiliconFlow · 国内直连')), 
+        DropdownMenuItem(value: 'zhipu', child: Text('智谱 GLM-4-Flash · 国内直连')),
         DropdownMenuItem(value: 'google_translate', child: Text('Google Cloud Translation · 每月前 50 万字符免费')),
         DropdownMenuItem(value: 'bing_translate', child: Text('Microsoft Translator · F0 每月 200 万字符免费')),
         DropdownMenuItem(value: 'custom', child: Text('自定义 OpenAI 兼容接口')),
@@ -333,7 +353,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
       onChanged: loading || saving ? null : _applyPreset,
     ),
     const SizedBox(height: 8),
-    Text(provider == 'google_translate' ? '需要 Google Cloud 项目和 API Key；每月前 50 万字符免费，超出部分按量计费。标准机器翻译不支持注入游戏术语表。' : provider == 'bing_translate' ? '需要 Azure Translator F0 Key；每月免费 200 万字符，需填写资源区域。标准机器翻译不支持注入游戏术语表。' : selectedPreset == 'qwen' ? '国内直连接入：北京地域使用 dashscope.aliyuncs.com。百炼新用户部分模型可能有免费额度，但受地域、模型、账号资格和有效期限制；免费额度用完后可能转为按量计费，请在控制台开启“免费额度用完即停”。' : selectedPreset == 'siliconflow' ? '国内直连接入：硅基流动官方 API。可选择标记为免费的模型（例如 THUDM/GLM-4-9B-0414）；需按平台要求完成实名认证，免费模型有速率限制，模型目录与免费状态以控制台为准。' : 'AI 免费方案仍需自行申请 API Key.当前内置 Gemini、OpenRouter、Groq、SambaNova 免费层模型提示；具体额度按账号和服务商实时政策为准。AI 模型可使用游戏术语表。', style: const TextStyle(fontSize: 12)),
+    Text(provider == 'google_translate' ? '需要 Google Cloud 项目和 API Key；每月前 50 万字符免费，超出部分按量计费。标准机器翻译不支持注入游戏术语表。' : provider == 'bing_translate' ? '需要 Azure Translator F0 Key；每月免费 200 万字符，需填写资源区域。标准机器翻译不支持注入游戏术语表。' : selectedPreset == 'qwen' ? '国内直连接入：北京地域使用 dashscope.aliyuncs.com。百炼新用户部分模型可能有免费额度，但受地域、模型、账号资格和有效期限制；免费额度用完后可能转为按量计费，请在控制台开启“免费额度用完即停”。' : selectedPreset == 'siliconflow' ? '国内直连接入：硅基流动官方 OpenAI 兼容 API。默认模型仅作初始示例；请拉取模型列表确认账号可用模型。免费模型资格、速率限制和计费状态以控制台为准。' : selectedPreset == 'zhipu' ? '国内直连接入：智谱 BigModel OpenAI 兼容 API，默认 glm-4-flash。模型可用性、免费权益和并发额度以当前账号控制台为准，不保证所有账号永久免费。' : 'AI 免费方案仍需自行申请 API Key.当前内置 Gemini、OpenRouter、Groq、SambaNova 免费层模型提示；具体额度按账号和服务商实时政策为准。AI 模型可使用游戏术语表。', style: const TextStyle(fontSize: 12)),
     const SizedBox(height: 12),
     if (provider == 'bing_translate') ...[
       TextField(controller: region, enabled: !loading && !saving, decoration: const InputDecoration(labelText: 'Azure 资源区域（Region）', hintText: '例如 eastasia')),
@@ -396,6 +416,45 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
         label: Text('切换到建议模型并重试：$suggestedModelId', maxLines: 2, overflow: TextOverflow.ellipsis),
       ),
     ),
+    const SizedBox(height: 18),
+    Text('翻译性能', style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
+    const SizedBox(height: 8),
+    Card(child: Padding(
+      padding: const EdgeInsets.all(14),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(children: [const Expanded(child: Text('并发批次数')), Text('$maxConcurrentBatches 路')]),
+        Slider(
+          value: maxConcurrentBatches.toDouble(), min: 1, max: 10, divisions: 9,
+          label: '$maxConcurrentBatches 路',
+          onChanged: loading || saving ? null : (value) => setState(() => maxConcurrentBatches = value.round()),
+        ),
+        const Text('建议免费接口先用 2–4 路；只有确认限速允许时再提高到 5–10 路。遇到 429 会自动退避重试。', style: TextStyle(fontSize: 12)),
+        const SizedBox(height: 12),
+        Row(children: [const Expanded(child: Text('每批文本条数')), Text('$batchSize 条')]),
+        Slider(
+          value: batchSize.toDouble(), min: 10, max: 50, divisions: 8,
+          label: '$batchSize 条',
+          onChanged: loading || saving ? null : (value) => setState(() => batchSize = value.round()),
+        ),
+        const Text('建议先从 20–30 条开始；若出现漏条、串行或截断，降低批次大小。', style: TextStyle(fontSize: 12)),
+        const SizedBox(height: 12),
+        Row(children: [const Expanded(child: Text('失败重试次数')), Text('$maxRetries 次')]),
+        Slider(
+          value: maxRetries.toDouble(), min: 0, max: 3, divisions: 3,
+          label: '$maxRetries 次',
+          onChanged: loading || saving ? null : (value) => setState(() => maxRetries = value.round()),
+        ),
+        SwitchListTile(
+          contentPadding: EdgeInsets.zero,
+          title: const Text('只发送当前批次命中的术语'),
+          subtitle: const Text('减少每次请求携带的术语表；关闭后发送完整术语表。'),
+          value: filterGlossaryPerBatch,
+          onChanged: loading || saving ? null : (value) => setState(() => filterGlossaryPerBatch = value),
+        ),
+        const Text('当前采用结构校验（返回条数、占位符恢复），不会额外调用 AI 对全部译文做第二轮逐条校验。失败批次才会按设置重试或自动拆小。', style: TextStyle(fontSize: 12)),
+      ]),
+    )),
+    const SizedBox(height: 18),
     const SizedBox(height: 22),
     Card(child: Column(children: const [ListTile(leading: Icon(Icons.security_outlined), title: Text('密钥安全'), subtitle: Text('API Key 使用 flutter_secure_storage，通过 Android Keystore 保护。')), Divider(height: 1), ListTile(leading: Icon(Icons.palette_outlined), title: Text('外观'), subtitle: Text('跟随系统深色 / 浅色模式')), Divider(height: 1), ListTile(leading: Icon(Icons.info_outline), title: Text('版本'), subtitle: Text('GameTranslator AI · 0.1.0 · 开发中'))])),
   ]);
