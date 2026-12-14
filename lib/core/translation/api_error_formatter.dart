@@ -2,6 +2,20 @@ import 'package:dio/dio.dart';
 
 /// Converts provider errors into actionable, user-facing diagnostics.
 class ApiErrorFormatter {
+  /// Extracts a replacement model ID explicitly suggested by the provider.
+  static String? suggestedModel(Object error) {
+    if (error is! DioException) return null;
+    final body = error.response?.data;
+    final root = body is Map ? body : const <Object?, Object?>{};
+    final nested = root['error'];
+    final detail = nested is Map ? nested : root;
+    final message = detail['message']?.toString() ?? detail['detail']?.toString() ?? (body is String ? body : '');
+    return RegExp(r'models/[A-Za-z0-9._-]+')
+        .allMatches(message)
+        .map((match) => match.group(0)!)
+        .lastOrNull;
+  }
+
   static String format(Object error, {required String modelId}) {
     if (error is! DioException) return error.toString();
     final response = error.response;
