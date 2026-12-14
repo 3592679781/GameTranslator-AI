@@ -57,7 +57,7 @@ void main() {
     }
 
     test('extracts an RPA 3.0 script with XOR-obfuscated offsets', () async {
-      const script = 'translate english strings:\\n    old "Hello"\\n    new "你好"\\n';
+      const script = 'translate english strings:\n    old "Hello"\n    new "你好"\n';
       const headerLength = 33;
       const key = 0x12345678;
       final payload = utf8.encode(script);
