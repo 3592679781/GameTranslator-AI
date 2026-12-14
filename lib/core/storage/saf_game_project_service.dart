@@ -265,11 +265,16 @@ class SafGameProjectService {
          path.contains('/locales/') || path.contains('/l10n/') ||
          (path.split('/').length <= 2 && path.toLowerCase().endsWith('.csv')) ||
          (path.split('/').length <= 2 && path.toLowerCase().endsWith('.po')))) return true;
-    if (const {'unitycrashhandler64.exe', 'unityplayer.dll', 'gameassembly.dll'}.contains(name.toLowerCase())) return true;
-    if (path.endsWith('.txt') &&
-        (path.contains('BepInEx/Translation/') || path.contains('BepInEx/config/Translation/') ||
-         path.contains('AutoTranslator/Translation/') || path.startsWith('Translation/')) &&
-        !const {'_Substitutions.txt', '_Preprocessors.txt'}.contains(name)) return true;
+    if (const {'unitycrashhandler64.exe', 'unitycrashhandler64', 'unityplayer.dll', 'gameassembly.dll', 'globalgamemanagers'}.contains(name.toLowerCase())) return true;
+    final lower = path.toLowerCase();
+    if (lower.endsWith('.txt') &&
+        (lower.contains('bepinex/translation/') ||
+         lower.contains('bepinex/config/translation/') ||
+         lower.contains('autotranslator/translation/') ||
+         lower.contains('plugins/translation/') ||
+         lower.contains('unityinjector/config/translation/') ||
+         lower.startsWith('translation/')) &&
+        !const {'_substitutions.txt', '_preprocessors.txt'}.contains(name.toLowerCase())) return true;
     return false;
   }
 
