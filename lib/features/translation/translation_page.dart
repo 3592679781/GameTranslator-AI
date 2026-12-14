@@ -304,9 +304,10 @@ class _TranslationPageState extends ConsumerState<TranslationPage> {
         sourceLanguage: sourceLanguage.trim().isEmpty ? 'auto' : sourceLanguage.trim(),
         targetLanguage: targetLanguage.trim().isEmpty ? '简体中文' : targetLanguage.trim(),
         glossary: glossary,
-        maxConcurrentBatches: alternateClients.isEmpty
-            ? 1
-            : (alternateClients.length + 1).clamp(2, 3).toInt(),
+        batchSize: settings.batchSize,
+        maxRetries: settings.maxRetries,
+        maxConcurrentBatches: settings.maxConcurrentBatches,
+        filterGlossaryPerBatch: settings.filterGlossaryPerBatch,
         onProgress: (done, count) {
           if (mounted) setState(() { completed = done; total = count; });
           unawaited(ForegroundTranslationService.updateProgress(done, count));
