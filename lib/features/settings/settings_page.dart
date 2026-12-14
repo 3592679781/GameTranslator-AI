@@ -18,6 +18,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
   final keyNotes = TextEditingController();
   int activeApiKeyIndex = 0;
   List<bool> keyEnabled = [];
+  List<int> keyConcurrencyLimits = [];
   final Set<int> revealedKeys = {};
   bool loading = true;
   bool saving = false;
@@ -62,6 +63,8 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
         keyNotes.text = settings.apiKeyNotes.join('\n');
         activeApiKeyIndex = settings.activeApiKeyIndex;
       keyEnabled = List.generate(settings.apiKeys.length, (i) => i < settings.apiKeyEnabled.length ? settings.apiKeyEnabled[i] : true);
+      keyConcurrencyLimits = List.generate(settings.apiKeys.length, (i) => i < settings.apiKeyConcurrencyLimits.length ? settings.apiKeyConcurrencyLimits[i] : 1);
+        keyConcurrencyLimits = List.generate(settings.apiKeys.length, (i) => i < settings.apiKeyConcurrencyLimits.length ? settings.apiKeyConcurrencyLimits[i] : 1);
         keyEnabled = List.generate(settings.apiKeys.length, (i) => i < settings.apiKeyEnabled.length ? settings.apiKeyEnabled[i] : true);
         selectedPreset = settings.provider == 'google_translate' ? 'google_translate' : settings.provider == 'bing_translate' ? 'bing_translate' : base.text.contains('generativelanguage.googleapis.com') ? 'gemini' : base.text.contains('openrouter.ai') ? 'openrouter' : base.text.contains('api.groq.com') ? 'groq' : base.text.contains('api.sambanova.ai') ? 'sambanova' : base.text.contains('api.deepseek.com') ? 'deepseek' : base.text.contains('dashscope.aliyuncs.com') ? 'qwen' : base.text.contains('api.siliconflow.cn') ? 'siliconflow' : base.text.contains('open.bigmodel.cn') ? 'zhipu' : 'custom';
         provider = settings.provider;
@@ -114,7 +117,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
   }
 
   List<String> _parseKeys() => keys.text.split(RegExp(r'[,;\n]')).map((e) => e.trim()).where((e) => e.isNotEmpty).toList();
-  AppSettings _current() => AppSettings(baseUrl: base.text.trim(), model: model.text.trim(), apiKeys: _parseKeys(), apiKeyNotes: keyNotes.text.split('\n').map((e) => e.trim()).toList(), activeApiKeyIndex: activeApiKeyIndex, provider: provider, region: region.text.trim(), batchSize: batchSize, maxConcurrentBatches: maxConcurrentBatches, maxRetries: maxRetries, filterGlossaryPerBatch: filterGlossaryPerBatch, apiKeyEnabled: List.generate(_parseKeys().length, (i) => i < keyEnabled.length ? keyEnabled[i] : true));
+  AppSettings _current() => AppSettings(baseUrl: base.text.trim(), model: model.text.trim(), apiKeys: _parseKeys(), apiKeyNotes: keyNotes.text.split('\n').map((e) => e.trim()).toList(), activeApiKeyIndex: activeApiKeyIndex, provider: provider, region: region.text.trim(), batchSize: batchSize, maxConcurrentBatches: maxConcurrentBatches, maxRetries: maxRetries, filterGlossaryPerBatch: filterGlossaryPerBatch, apiKeyEnabled: List.generate(_parseKeys().length, (i) => i < keyEnabled.length ? keyEnabled[i] : true), apiKeyConcurrencyLimits: List.generate(_parseKeys().length, (i) => i < keyConcurrencyLimits.length ? keyConcurrencyLimits[i] : 1));
 
 
 
@@ -189,6 +192,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
         keyNotes.text = next.settings.apiKeyNotes.join('\n');
         activeApiKeyIndex = next.settings.activeApiKeyIndex;
         keyEnabled = List.generate(next.settings.apiKeys.length, (i) => i < next.settings.apiKeyEnabled.length ? next.settings.apiKeyEnabled[i] : true);
+        keyConcurrencyLimits = List.generate(next.settings.apiKeys.length, (i) => i < next.settings.apiKeyConcurrencyLimits.length ? next.settings.apiKeyConcurrencyLimits[i] : 1);
         provider = next.settings.provider;
         region.text = next.settings.region;
         batchSize = next.settings.batchSize;
@@ -321,12 +325,14 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     final notes = keyNotes.text.split('\n');
     while (notes.length < items.length) { notes.add(''); }
     final enabled = List.generate(items.length, (i) => i < keyEnabled.length ? keyEnabled[i] : true);
+    final limits = List.generate(items.length, (i) => i < keyConcurrencyLimits.length ? keyConcurrencyLimits[i] : 1);
     if (newIndex > oldIndex) newIndex--;
     final key = items.removeAt(oldIndex); items.insert(newIndex, key);
     final note = notes.removeAt(oldIndex); notes.insert(newIndex, note);
     final flag = enabled.removeAt(oldIndex); enabled.insert(newIndex, flag);
+    final limit = limits.removeAt(oldIndex); limits.insert(newIndex, limit);
     keys.text = items.join('\n'); keyNotes.text = notes.join('\n');
-    setState(() { keyEnabled = enabled; activeApiKeyIndex = newIndex; });
+    setState(() { keyEnabled = enabled; keyConcurrencyLimits = limits; activeApiKeyIndex = newIndex; });
   }
 
   Future<void> _pasteKeys() async {
@@ -347,6 +353,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     final merged = [...existing, ...incoming.where((key) => !existing.contains(key))];
     keys.text = merged.join('\n');
     while (keyEnabled.length < merged.length) { keyEnabled.add(true); }
+    while (keyConcurrencyLimits.length < merged.length) { keyConcurrencyLimits.add(1); }
     setState(() { status = '已导入 ${merged.length - existing.length} 个新 Key'; statusOk = true; });
   }
 
@@ -354,6 +361,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     final items = _parseKeys();
     final notes = keyNotes.text.split('\n');
     while (keyEnabled.length < items.length) { keyEnabled.add(true); }
+    while (keyConcurrencyLimits.length < items.length) { keyConcurrencyLimits.add(1); }
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       Row(children: [
         Expanded(child: Text('API Key（${items.length}）', style: const TextStyle(fontWeight: FontWeight.w700))),
@@ -384,13 +392,22 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                   items.removeAt(index); final ns = keyNotes.text.split('\n'); if (index < ns.length) ns.removeAt(index);
                   keys.text = items.join('\n'); keyNotes.text = ns.join('\n');
                   final flags = [...keyEnabled]; if (index < flags.length) flags.removeAt(index);
-                  setState(() { keyEnabled = flags; revealedKeys.clear(); activeApiKeyIndex = items.isEmpty ? 0 : activeApiKeyIndex.clamp(0, items.length-1); });
+                  final limits = [...keyConcurrencyLimits]; if (index < limits.length) limits.removeAt(index);
+                  setState(() { keyEnabled = flags; keyConcurrencyLimits = limits; revealedKeys.clear(); activeApiKeyIndex = items.isEmpty ? 0 : activeApiKeyIndex.clamp(0, items.length-1); });
                 }, icon: const Icon(Icons.delete_outline)),
               ]),
               TextFormField(key: ValueKey('key-$index-$visible'), initialValue: visible ? raw : masked,
                 enabled: !loading && !saving, readOnly: !visible, onChanged: visible ? (v) => _setKeyAt(index, v) : null,
                 obscureText: false, decoration: InputDecoration(isDense: true, hintText: '粘贴 API Key', border: InputBorder.none)),
               Row(children: [
+                const Text('单 Key 并发上限', style: TextStyle(fontSize: 12)),
+                const SizedBox(width: 8),
+                DropdownButton<int>(
+                  value: keyConcurrencyLimits[index].clamp(1, 4),
+                  items: const [1, 2, 3, 4].map((v) => DropdownMenuItem(value: v, child: Text('$v 路'))).toList(),
+                  onChanged: loading || saving ? null : (v) => setState(() => keyConcurrencyLimits[index] = v ?? 1),
+                ),
+                const Spacer(),
                 Expanded(child: RadioListTile<int>(dense: true, contentPadding: EdgeInsets.zero, title: const Text('设为起始', style: TextStyle(fontSize: 12)),
                   value: index, groupValue: activeApiKeyIndex, onChanged: loading || saving ? null : (v) => setState(() => activeApiKeyIndex = v ?? 0))),
                 Switch(value: index < keyEnabled.length ? keyEnabled[index] : true, onChanged: loading || saving ? null : (v) => setState(() { keyEnabled[index] = v; })),
@@ -409,7 +426,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     setState(() { testing = true; status = '正在单独测试 Key ${index + 1}…'; statusOk = null; });
     try {
       final cfg = _current();
-      final single = AppSettings(baseUrl: cfg.baseUrl, model: cfg.model, apiKeys: [all[index]], provider: cfg.provider, region: cfg.region);
+      final single = AppSettings(baseUrl: cfg.baseUrl, model: cfg.model, apiKeys: [all[index]], apiKeyConcurrencyLimits: [index < keyConcurrencyLimits.length ? keyConcurrencyLimits[index] : 1], provider: cfg.provider, region: cfg.region);
       final result = await LlmClient(single.toLlmConfig()).translateBatch(const [{'source':'Hello'}], sourceLanguage: 'English', targetLanguage: '简体中文');
       if (mounted) setState(() { status = 'Key ${index + 1} 测试成功：${result.first}'; statusOk = true; });
     } on DioException catch (error) {
