@@ -40,9 +40,36 @@ class LlmClient {
 
   /// Fetch model IDs from an OpenAI-compatible GET /models endpoint.
   /// The API request must use [RemoteModel.id], not its display name.
+
   Future<List<RemoteModel>> fetchModels() async {
-    if (config.apiKeys.isEmpty) {
-      throw StateError('请先配置 API Key');
+    if (config.apiKeys.isEmpty) throw StateError('请先配置 API Key');
+    if (_isGemini) {
+      final response = await _dio.get<Map<String, dynamic>>(
+        'https://generativelanguage.googleapis.com/v1beta/models',
+        queryParameters: {'pageSize': 1000},
+        options: Options(headers: {
+          'x-goog-api-key': config.apiKeys.first,
+          'Accept': 'application/json',
+        }),
+      );
+      final data = response.data?['models'];
+      if (data is! List) throw const FormatException('Gemini 模型列表未返回 models 数组');
+      final models = <RemoteModel>[];
+      for (final item in data) {
+        if (item is! Map) continue;
+        final name = item['name'];
+        if (name is! String || name.trim().isEmpty) continue;
+        final methods = item['supportedGenerationMethods'];
+        if (methods is List && !methods.contains('generateContent')) continue;
+        models.add(RemoteModel(
+          id: name.replaceFirst(RegExp(r'^models/'), ''),
+          name: item['displayName'] is String ? item['displayName'] as String : '',
+          ownedBy: 'Google Gemini',
+        ));
+      }
+      if (models.isEmpty) throw const FormatException('Gemini 没有返回可用的文本生成模型');
+      models.sort((a, b) => a.id.compareTo(b.id));
+      return models;
     }
     final baseUrl = config.baseUrl.replaceFirst(RegExp(r'/+$'), '');
     final response = await _dio.get<Map<String, dynamic>>(
@@ -67,13 +94,10 @@ class LlmClient {
         ownedBy: item['owned_by'] is String ? item['owned_by'] as String : '',
       ));
     }
-    if (models.isEmpty) {
-      throw const FormatException('远端模型列表为空或缺少模型 id');
-    }
+    if (models.isEmpty) throw const FormatException('远端模型列表为空或缺少模型 id');
     models.sort((a, b) => a.id.compareTo(b.id));
     return models;
   }
-
 
   Future<List<String>> translateBatch(
     List<Map<String, String>> items, {
