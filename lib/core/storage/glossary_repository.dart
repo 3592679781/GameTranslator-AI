@@ -128,6 +128,12 @@ class GlossaryRepository {
     }).toList());
   }
 
+  Future<String> exportText() async {
+    final terms = await load();
+    return terms.where((term) => !term.protect && term.category != 'protect')
+        .map((term) => '${term.source}=${term.target}').join('\\n');
+  }
+
   Future<String> exportCsv() async {
     final terms = await load();
     final rows = <List<String>>[

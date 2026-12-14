@@ -103,6 +103,12 @@ class _GlossaryPageState extends ConsumerState<GlossaryPage> {
     );
   }
 
+  Future<void> _exportText() async {
+    final content = await ref.read(glossaryRepositoryProvider).exportText();
+    await Clipboard.setData(ClipboardData(text: content));
+    if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('TXT 术语表已复制（不含保护型占位符）')));
+  }
+
   Future<void> _import(bool csv) async {
     final controller = TextEditingController();
     final approved = await showDialog<bool>(
@@ -177,6 +183,7 @@ class _GlossaryPageState extends ConsumerState<GlossaryPage> {
             switch (value) {
               case 'export_json': _export(false);
               case 'export_csv': _export(true);
+              case 'export_txt': _exportText();
               case 'import_json': _import(false);
               case 'import_csv': _import(true);
             }
@@ -184,6 +191,7 @@ class _GlossaryPageState extends ConsumerState<GlossaryPage> {
           itemBuilder: (context) => const [
             PopupMenuItem(value: 'export_json', child: Text('复制 JSON')),
             PopupMenuItem(value: 'export_csv', child: Text('复制 CSV')),
+            PopupMenuItem(value: 'export_txt', child: Text('复制 TXT（原文=译文）')),
             PopupMenuDivider(),
             PopupMenuItem(value: 'import_json', child: Text('粘贴导入 JSON')),
             PopupMenuItem(value: 'import_csv', child: Text('粘贴导入 CSV')),

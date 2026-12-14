@@ -23,6 +23,7 @@ jobs:
         run: flutter create --platforms=android --org com.gametranslator --project-name game_translator_ai build_app
       - name: Copy application source
         run: |
+          python3 tool/glossary/build_glossary.py --write
           cp pubspec.yaml build_app/pubspec.yaml
           cp analysis_options.yaml build_app/analysis_options.yaml
           rm -rf build_app/lib build_app/test
