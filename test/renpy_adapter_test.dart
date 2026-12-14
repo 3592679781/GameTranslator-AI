@@ -10,6 +10,22 @@ void main() {
       if (await temp.exists()) await temp.delete(recursive: true);
     });
 
+    test('detects APK extraction layouts with tl at the workspace root', () async {
+      final script = File('${temp.path}/tl/english/script.rpy');
+      await script.parent.create(recursive: true);
+      await script.writeAsString('''
+translate english strings:
+    old "Continue"
+    new "继续"
+''');
+      final adapter = RenpyAdapter();
+      expect(await adapter.detect(temp.path), isTrue);
+      final entries = await adapter.extract(temp.path);
+      expect(entries, hasLength(1));
+      expect(entries.single.source, 'Continue');
+      expect(entries.single.file, 'tl/english/script.rpy');
+    });
+
     test('detects and extracts translation scripts nested under an unpacked RPA', () async {
       final script = File(temp.path + '/game/story_unpacked/tl/english/script.rpy');
       await script.parent.create(recursive: true);
