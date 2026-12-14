@@ -47,7 +47,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
         base.text = settings.baseUrl;
         model.text = settings.model;
         keys.text = settings.apiKeys.join('\n');
-        selectedPreset = settings.provider == 'google_translate' ? 'google_translate' : settings.provider == 'bing_translate' ? 'bing_translate' : base.text.contains('generativelanguage.googleapis.com') ? 'gemini' : base.text.contains('openrouter.ai') ? 'openrouter' : base.text.contains('api.deepseek.com') ? 'deepseek' : 'custom';
+        selectedPreset = settings.provider == 'google_translate' ? 'google_translate' : settings.provider == 'bing_translate' ? 'bing_translate' : base.text.contains('generativelanguage.googleapis.com') ? 'gemini' : base.text.contains('openrouter.ai') ? 'openrouter' : base.text.contains('api.groq.com') ? 'groq' : base.text.contains('api.sambanova.ai') ? 'sambanova' : base.text.contains('api.deepseek.com') ? 'deepseek' : 'custom';
         provider = settings.provider;
         region.text = settings.region;
         loading = false;
@@ -62,6 +62,12 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
       if (preset == 'openrouter') {
         base.text = 'https://openrouter.ai/api/v1';
         model.text = 'openrouter/free';
+      } else if (preset == 'groq') {
+        base.text = 'https://api.groq.com/openai/v1';
+        model.text = 'openai/gpt-oss-120b';
+      } else if (preset == 'sambanova') {
+        base.text = 'https://api.sambanova.ai/v1';
+        model.text = 'gpt-oss-120b';
       } else if (preset == 'deepseek') {
         base.text = 'https://api.deepseek.com';
         model.text = 'deepseek-flash';
@@ -97,7 +103,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
       keys.text = settings.apiKeys.join('\n');
       provider = settings.provider;
       region.text = settings.region;
-      selectedPreset = settings.provider == 'google_translate' ? 'google_translate' : settings.provider == 'bing_translate' ? 'bing_translate' : settings.baseUrl.contains('generativelanguage.googleapis.com') ? 'gemini' : settings.baseUrl.contains('openrouter.ai') ? 'openrouter' : settings.baseUrl.contains('api.deepseek.com') ? 'deepseek' : 'custom';
+      selectedPreset = settings.provider == 'google_translate' ? 'google_translate' : settings.provider == 'bing_translate' ? 'bing_translate' : settings.baseUrl.contains('generativelanguage.googleapis.com') ? 'gemini' : settings.baseUrl.contains('openrouter.ai') ? 'openrouter' : settings.baseUrl.contains('api.groq.com') ? 'groq' : settings.baseUrl.contains('api.sambanova.ai') ? 'sambanova' : settings.baseUrl.contains('api.deepseek.com') ? 'deepseek' : 'custom';
       remoteModels = [];
       status = '已切换到「${selected.name}」';
       statusOk = true;
@@ -155,34 +161,41 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     }
   }
 
-  /// Gemini free-tier hints are intentionally conservative and only apply to
-  /// Google's official Generative Language API. A proxy may have its own billing.
+  /// Conservative provider-aware hints. A model being listed does not mean
+  /// the account has free quota; the provider's current dashboard remains final.
   String _modelCostHint(RemoteModel item) {
     final host = Uri.tryParse(base.text.trim())?.host.toLowerCase() ?? '';
-    if (host != 'generativelanguage.googleapis.com') {
-      return '计费由当前服务商决定';
-    }
     final id = item.id.toLowerCase().replaceFirst(RegExp(r'^models/'), '');
-    const freeTierModels = {
-      'gemini-2.5-flash',
-      'gemini-2.5-flash-lite',
-    };
-    if (freeTierModels.contains(id)) return 'Google 免费层可用*';
-    if (id.contains('image') || id.contains('audio') || id.contains('tts') ||
-        id.contains('live') || id.contains('computer-use') ||
-        id.contains('deep-research') || id.contains('preview') ||
-        id.contains('antigravity')) {
-      return '预览/特殊用途，免费状态需确认';
+    if (host == 'generativelanguage.googleapis.com') {
+      const freeIds = {'gemini-2.5-flash', 'gemini-2.5-flash-lite'};
+      if (freeIds.contains(id)) return 'Google 免费层可用*';
+      if (id.contains('image') || id.contains('audio') || id.contains('tts') ||
+          id.contains('live') || id.contains('computer-use') ||
+          id.contains('deep-research') || id.contains('preview')) {
+        return '预览/特殊用途，免费状态需确认';
+      }
+      return '免费状态未确认';
     }
-    return '免费状态未确认';
+    if (host == 'openrouter.ai') {
+      return id.endsWith(':free') ? '免费模型路由可用*' : '该模型可能按量收费';
+    }
+    if (host == 'api.groq.com') {
+      const freeIds = {'openai/gpt-oss-120b', 'openai/gpt-oss-20b', 'qwen/qwen3.8-27b'};
+      return freeIds.contains(id) ? 'Groq 免费层可用*' : '免费状态未确认';
+    }
+    if (host == 'api.sambanova.ai') {
+      const freeIds = {'gpt-oss-120b', 'gemma-4-31b-it'};
+      return freeIds.contains(id) ? 'SambaNova 免费层可用*' : '免费状态未确认';
+    }
+    if (host == 'api.deepseek.com') return 'DeepSeek API 按量计费';
+    return '计费由当前服务商决定';
   }
 
   Color _modelCostColor(String hint, ColorScheme colors) {
-    if (hint.startsWith('Google 免费层')) return Colors.green;
-    if (hint.startsWith('预览/')) return Colors.orange;
+    if (hint.contains('免费层可用') || hint.startsWith('免费模型路由')) return Colors.green;
+    if (hint.startsWith('预览/') || hint.contains('按量收费')) return Colors.orange;
     return colors.onSurfaceVariant;
   }
-
   Future<void> _fetchModels() async {
     final config = _current();
     if (config.provider != 'ai' && config.provider != 'custom') {
@@ -299,9 +312,11 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
       value: selectedPreset,
       decoration: const InputDecoration(labelText: '快速选择接口方案'),
       items: const [
-        DropdownMenuItem(value: 'openrouter', child: Text('OpenRouter · 免费模型自动路由')),
+        DropdownMenuItem(value: 'openrouter', child: Text('OpenRouter · :free 免费模型')),
         DropdownMenuItem(value: 'gemini', child: Text('Google Gemini · 免费层')),
-        DropdownMenuItem(value: 'deepseek', child: Text('DeepSeek · V4.1 Flash / V4 Pro')),
+        DropdownMenuItem(value: 'groq', child: Text('Groq · 免费开发层')),
+        DropdownMenuItem(value: 'sambanova', child: Text('SambaNova Cloud · 免费层')),
+        DropdownMenuItem(value: 'deepseek', child: Text('DeepSeek · 付费 API')),
         DropdownMenuItem(value: 'google_translate', child: Text('Google Cloud Translation · 每月前 50 万字符免费')),
         DropdownMenuItem(value: 'bing_translate', child: Text('Microsoft Translator · F0 每月 200 万字符免费')),
         DropdownMenuItem(value: 'custom', child: Text('自定义 OpenAI 兼容接口')),
@@ -309,7 +324,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
       onChanged: loading || saving ? null : _applyPreset,
     ),
     const SizedBox(height: 8),
-    Text(provider == 'google_translate' ? '需要 Google Cloud 项目和 API Key；每月前 50 万字符免费，超出部分按量计费。标准机器翻译不支持注入游戏术语表。' : provider == 'bing_translate' ? '需要 Azure Translator F0 Key；每月免费 200 万字符，需填写资源区域。标准机器翻译不支持注入游戏术语表。' : 'AI 免费方案仍需自行申请 API Key；免费额度、可用模型和速率限制由服务商决定。AI 模型可使用游戏术语表。', style: const TextStyle(fontSize: 12)),
+    Text(provider == 'google_translate' ? '需要 Google Cloud 项目和 API Key；每月前 50 万字符免费，超出部分按量计费。标准机器翻译不支持注入游戏术语表。' : provider == 'bing_translate' ? '需要 Azure Translator F0 Key；每月免费 200 万字符，需填写资源区域。标准机器翻译不支持注入游戏术语表。' : 'AI 免费方案仍需自行申请 API Key。当前内置 Gemini、OpenRouter、Groq、SambaNova 免费层模型提示；具体额度按账号和服务商实时政策为准。AI 模型可使用游戏术语表。', style: const TextStyle(fontSize: 12)),
     const SizedBox(height: 12),
     if (provider == 'bing_translate') ...[
       TextField(controller: region, enabled: !loading && !saving, decoration: const InputDecoration(labelText: 'Azure 资源区域（Region）', hintText: '例如 eastasia')),
@@ -348,7 +363,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
         ),
       ],
       const SizedBox(height: 6),
-      const Text('模型 ID 与模型展示名称可能不同。优先使用远端列表返回的 id。免费标记仅针对 Google 官方 Gemini API 的已知免费层模型；预览版、代理中转及其他服务商不保证免费。*免费额度受账号、地区、速率和每日配额限制，请以 Google AI Studio / 官方价格页为准。', style: TextStyle(fontSize: 12)),
+      const Text('模型 ID 与展示名称可能不同，调用时使用远端返回的 id。免费提示按官方接口域名和已知免费模型 ID 判断：Gemini、OpenRouter :free、Groq、SambaNova；自建中转不继承上游免费资格。*额度、地区、账号等级和速率限制可能变化，请以服务商控制台为准。', style: TextStyle(fontSize: 12)),
     ],
     const SizedBox(height: 12), TextField(controller: keys, enabled: !loading && !saving, obscureText: true, maxLines: 1, decoration: const InputDecoration(labelText: 'API Key（多个 Key 用逗号分隔）', hintText: 'sk-…')),
     const SizedBox(height: 6), const Text('测试接口会实际发起一次翻译请求。免费额度和超额计费由服务商决定。', style: TextStyle(fontSize: 12)),
