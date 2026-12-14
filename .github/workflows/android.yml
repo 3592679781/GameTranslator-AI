@@ -135,6 +135,13 @@ jobs:
           import io.flutter.embedding.engine.FlutterEngine
           import io.flutter.plugin.common.MethodChannel
           import java.util.concurrent.Executors
+          import android.content.ContentValues
+          import android.content.Intent
+          import android.net.Uri
+          import android.os.Build
+          import android.provider.DocumentsContract
+          import android.provider.MediaStore
+          import android.util.Base64
 
           class MainActivity : FlutterActivity() {
               private val renpyExecutor = Executors.newSingleThreadExecutor()
@@ -179,6 +186,65 @@ jobs:
                               } catch (error: Throwable) {
                                   runOnUiThread { result.error("RPYC_EXTRACTION_FAILED", error.message, error.stackTraceToString()) }
                               }
+                          }
+                      }
+                  MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "game_translator_ai/files")
+                      .setMethodCallHandler { call, result ->
+                          try {
+                              when (call.method) {
+                                  "saveToDownloads" -> {
+                                      if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+                                          throw IllegalStateException("公开下载目录写入需要 Android 10 或更高版本")
+                                      }
+                                      val fileName = call.argument<String>("fileName") ?: throw IllegalArgumentException("fileName missing")
+                                      val mimeType = call.argument<String>("mimeType") ?: "application/octet-stream"
+                                      val relativePath = call.argument<String>("relativePath") ?: "Download/GameTranslator"
+                                      val encoded = call.argument<String>("contentBase64") ?: throw IllegalArgumentException("content missing")
+                                      val values = ContentValues().apply {
+                                          put(MediaStore.MediaColumns.DISPLAY_NAME, fileName)
+                                          put(MediaStore.MediaColumns.MIME_TYPE, mimeType)
+                                          put(MediaStore.MediaColumns.RELATIVE_PATH, relativePath.trimEnd('/') + "/")
+                                          put(MediaStore.MediaColumns.IS_PENDING, 1)
+                                      }
+                                      val uri = contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+                                          ?: throw IllegalStateException("无法在 Download 文件夹创建文件")
+                                      contentResolver.openOutputStream(uri)?.use { stream ->
+                                          stream.write(Base64.decode(encoded, Base64.DEFAULT))
+                                      } ?: throw IllegalStateException("无法写入下载文件")
+                                      val done = ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }
+                                      contentResolver.update(uri, done, null, null)
+                                      result.success(uri.toString())
+                                  }
+                                  "openDownloadFile" -> {
+                                      val uri = Uri.parse(call.argument<String>("uri") ?: "")
+                                      val mimeType = call.argument<String>("mimeType") ?: "application/octet-stream"
+                                      val intent = Intent(Intent.ACTION_VIEW).setDataAndType(uri, mimeType)
+                                          .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                      startActivity(intent)
+                                      result.success(true)
+                                  }
+                                  "openDownloadsFolder" -> {
+                                      val folder = DocumentsContract.buildDocumentUri(
+                                          "com.android.externalstorage.documents",
+                                          "primary:Download/GameTranslator"
+                                      )
+                                      val intent = Intent(Intent.ACTION_VIEW).setDataAndType(folder, "vnd.android.document/directory")
+                                          .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                      try {
+                                          startActivity(intent)
+                                      } catch (_: Throwable) {
+                                          val picker = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE)
+                                          if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                                              picker.putExtra(DocumentsContract.EXTRA_INITIAL_URI, folder)
+                                          }
+                                          startActivity(picker)
+                                      }
+                                      result.success(true)
+                                  }
+                                  else -> result.notImplemented()
+                              }
+                          } catch (error: Throwable) {
+                              result.error("DOWNLOADS_IO_FAILED", error.message, error.stackTraceToString())
                           }
                       }
               }
