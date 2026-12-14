@@ -101,14 +101,14 @@ class RenpyApkExtractor {
         if (!(lower.endsWith('.rpy') || lower.endsWith('.rpyc') ||
             lower.endsWith('.rpa'))) continue;
         if (uncompressed > maxSingleFileBytes) {
-          throw FormatException('资源文件超过单文件安全上限：\${normalized}');
+          throw FormatException('资源文件超过单文件安全上限：${normalized}');
         }
         if (uncompressed > 0 && compressed == 0 ||
             (compressed > 0 && uncompressed / compressed > 200)) {
           throw FormatException('资源压缩比例超过安全上限：${normalized}');
         }
         if (method != 0 && method != 8) {
-          throw FormatException('不支持的 ZIP 压缩方式 $method：\${normalized}');
+          throw FormatException('不支持的 ZIP 压缩方式 $method：${normalized}');
         }
         final outputPath = normalized.substring(root.length);
         if (!outputPaths.add(outputPath.toLowerCase())) {
@@ -136,13 +136,13 @@ class RenpyApkExtractor {
         final relative = p.normalize(entry.path);
         if (p.isAbsolute(relative) || relative == '.' || relative == '..' ||
             relative.startsWith('../') || relative.startsWith('..\\')) {
-          throw FormatException('拒绝不安全的 APK 资源路径：\${entry.path}');
+          throw FormatException('拒绝不安全的 APK 资源路径：${entry.path}');
         }
         final output = File(p.join(destination.path, relative));
         await output.parent.create(recursive: true);
         final bytes = await _readEntry(handle, entry, length);
         if (bytes.length != entry.uncompressedSize || _crc32(bytes) != entry.crc32) {
-          throw FormatException('APK 资源校验失败：\${entry.path}');
+          throw FormatException('APK 资源校验失败：${entry.path}');
         }
         await output.writeAsBytes(bytes, flush: true);
         written.add(output);
