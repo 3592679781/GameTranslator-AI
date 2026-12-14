@@ -171,9 +171,13 @@ class TranslationService {
           for (var i = 0; i < indexes.length; i++) {
             final representative = indexes[i];
             final normalized = TranslationTextNormalizer.normalize(output[representative].source);
-            await _cache?.save(
-              normalized, translated[i], sourceLanguage, targetLanguage, client.config.model,
-            );
+            try {
+              await _cache?.save(
+                normalized, translated[i], sourceLanguage, targetLanguage, client.config.model,
+              );
+            } catch (_) {
+              // Cache persistence is best-effort; it must not discard a valid translation.
+            }
             final group = duplicateGroups[duplicateKeys[representative]] ?? [representative];
             for (final index in group) {
               output[index] = output[index].copyWith(
