@@ -226,20 +226,20 @@ class TranslationService {
         final seconds = num.tryParse(raw);
         if (seconds != null) {
           return Duration(
-            milliseconds: (seconds * 1000).round().clamp(500, 60000),
+            milliseconds: (seconds * 1000).round().clamp(500, 60000).toInt(),
           );
         }
         final date = DateTime.tryParse(raw);
         if (date != null) {
           final remaining = date.difference(DateTime.now()).inMilliseconds;
           if (remaining > 0) {
-            return Duration(milliseconds: remaining.clamp(500, 60000));
+            return Duration(milliseconds: remaining.clamp(500, 60000).toInt());
           }
         }
       }
     }
     // Exponential backoff with a bounded delay to avoid hammering a throttled API.
-    return Duration(milliseconds: (700 * (1 << attempt)).clamp(700, 15000));
+    return Duration(milliseconds: (700 * (1 << attempt)).clamp(700, 15000).toInt());
   }
 
   bool _containsGlossaryTerm(String text, String term) {
