@@ -41,3 +41,8 @@ Push to `main` or run **Actions → Android APK → Run workflow**. The workflow
 ## Safety
 
 The app uses source checks, temporary files and backups for supported write-back paths. Android may restrict SAF access to `Android/data` and `Android/obb`.
+
+
+### 多套翻译接口配置
+
+设置页支持保存多套命名配置（例如“Gemini 免费”“自建中转”），可随时切换、更新或删除。每套配置独立保存服务商、Base URL、模型 ID、区域和 API Key；密钥与配置数据一并存放在 Android Keystore 保护的安全存储中。首次升级会把旧版单套接口设置自动迁移为“默认配置”，不会要求重新输入原有 API Key。
