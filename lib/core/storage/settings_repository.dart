@@ -1,43 +1,126 @@
+import 'dart:convert';
+
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import '../translation/llm_client.dart';
 
 class AppSettings {
-  const AppSettings({this.baseUrl = 'https://openrouter.ai/api/v1', this.model = 'openrouter/free', this.apiKeys = const [], this.provider = 'ai', this.region = ''});
+  const AppSettings({
+    this.baseUrl = 'https://openrouter.ai/api/v1',
+    this.model = 'openrouter/free',
+    this.apiKeys = const [],
+    this.provider = 'ai',
+    this.region = '',
+  });
   final String baseUrl;
   final String model;
   final List<String> apiKeys;
   final String provider;
   final String region;
   LlmConfig toLlmConfig() => LlmConfig(baseUrl: baseUrl, model: model, apiKeys: apiKeys, provider: provider, region: region);
+  Map<String, dynamic> toJson() => {'baseUrl': baseUrl, 'model': model, 'apiKeys': apiKeys, 'provider': provider, 'region': region};
+  factory AppSettings.fromJson(Map<String, dynamic> json) => AppSettings(
+    baseUrl: json['baseUrl'] as String? ?? 'https://openrouter.ai/api/v1',
+    model: json['model'] as String? ?? 'openrouter/free',
+    apiKeys: (json['apiKeys'] as List<dynamic>? ?? const []).whereType<String>().toList(),
+    provider: json['provider'] as String? ?? 'ai',
+    region: json['region'] as String? ?? '',
+  );
+}
+
+class TranslationProfile {
+  const TranslationProfile({required this.id, required this.name, required this.settings});
+  final String id;
+  final String name;
+  final AppSettings settings;
+  Map<String, dynamic> toJson() => {'id': id, 'name': name, 'settings': settings.toJson()};
+  factory TranslationProfile.fromJson(Map<String, dynamic> json) => TranslationProfile(
+    id: json['id'] as String,
+    name: json['name'] as String? ?? '未命名配置',
+    settings: AppSettings.fromJson(Map<String, dynamic>.from(json['settings'] as Map)),
+  );
 }
 
 class SettingsRepository {
   SettingsRepository({FlutterSecureStorage? storage}) : _storage = storage ?? const FlutterSecureStorage();
   final FlutterSecureStorage _storage;
+  static const _profilesKey = 'translation_profiles_v1';
+  static const _activeProfileKey = 'translation_active_profile_v1';
   static const _baseUrlKey = 'llm_base_url';
   static const _modelKey = 'llm_model';
   static const _apiKeysKey = 'llm_api_keys';
   static const _providerKey = 'translation_provider';
   static const _regionKey = 'translation_region';
 
-  Future<AppSettings> load() async {
-    final baseUrl = await _storage.read(key: _baseUrlKey);
-    final model = await _storage.read(key: _modelKey);
-    final rawKeys = await _storage.read(key: _apiKeysKey);
-    return AppSettings(
-      baseUrl: baseUrl ?? 'https://openrouter.ai/api/v1',
-      model: model ?? 'openrouter/free',
-      apiKeys: (rawKeys ?? '').split('\n').map((e) => e.trim()).where((e) => e.isNotEmpty).toList(),
+  Future<List<TranslationProfile>> loadProfiles() async {
+    final raw = await _storage.read(key: _profilesKey);
+    if (raw != null && raw.isNotEmpty) {
+      final decoded = jsonDecode(raw);
+      if (decoded is! List) throw const FormatException('保存的接口配置格式无效');
+      return decoded.whereType<Map>().map((item) => TranslationProfile.fromJson(Map<String, dynamic>.from(item))).toList();
+    }
+    final legacy = AppSettings(
+      baseUrl: await _storage.read(key: _baseUrlKey) ?? 'https://openrouter.ai/api/v1',
+      model: await _storage.read(key: _modelKey) ?? 'openrouter/free',
+      apiKeys: (await _storage.read(key: _apiKeysKey) ?? '').split('\n').map((e) => e.trim()).where((e) => e.isNotEmpty).toList(),
       provider: await _storage.read(key: _providerKey) ?? 'ai',
       region: await _storage.read(key: _regionKey) ?? '',
     );
+    const id = 'profile_default';
+    final profiles = [TranslationProfile(id: id, name: '默认配置', settings: legacy)];
+    await _writeProfiles(profiles);
+    await _storage.write(key: _activeProfileKey, value: id);
+    return profiles;
+  }
+
+  Future<String> activeProfileId() async {
+    final profiles = await loadProfiles();
+    final id = await _storage.read(key: _activeProfileKey);
+    return profiles.any((p) => p.id == id) ? id! : profiles.first.id;
+  }
+
+  Future<AppSettings> load() async {
+    final profiles = await loadProfiles();
+    if (profiles.isEmpty) return const AppSettings();
+    final id = await activeProfileId();
+    return profiles.firstWhere((p) => p.id == id, orElse: () => profiles.first).settings;
+  }
+
+  Future<void> activateProfile(String id) async {
+    final profiles = await loadProfiles();
+    if (!profiles.any((p) => p.id == id)) throw StateError('找不到指定的接口配置');
+    await _storage.write(key: _activeProfileKey, value: id);
+  }
+
+  Future<String> saveProfile({required String name, required AppSettings settings, String? id}) async {
+    if (name.trim().isEmpty) throw ArgumentError('配置名称不能为空');
+    final profiles = await loadProfiles();
+    final profileId = id ?? 'profile_${DateTime.now().microsecondsSinceEpoch}';
+    final index = profiles.indexWhere((p) => p.id == profileId);
+    final profile = TranslationProfile(id: profileId, name: name.trim(), settings: settings);
+    if (index >= 0) { profiles[index] = profile; } else { profiles.add(profile); }
+    await _writeProfiles(profiles);
+    await _storage.write(key: _activeProfileKey, value: profileId);
+    return profileId;
+  }
+
+  Future<void> deleteProfile(String id) async {
+    final profiles = await loadProfiles();
+    if (profiles.length <= 1) throw StateError('至少保留一套接口配置');
+    profiles.removeWhere((p) => p.id == id);
+    await _writeProfiles(profiles);
+    if (await _storage.read(key: _activeProfileKey) == id) {
+      await _storage.write(key: _activeProfileKey, value: profiles.first.id);
+    }
   }
 
   Future<void> save(AppSettings settings) async {
-    await _storage.write(key: _baseUrlKey, value: settings.baseUrl.trim());
-    await _storage.write(key: _modelKey, value: settings.model.trim());
-    await _storage.write(key: _apiKeysKey, value: settings.apiKeys.map((e) => e.trim()).where((e) => e.isNotEmpty).join('\n'));
-    await _storage.write(key: _providerKey, value: settings.provider);
-    await _storage.write(key: _regionKey, value: settings.region.trim());
+    final profiles = await loadProfiles();
+    final id = await activeProfileId();
+    final profile = profiles.firstWhere((p) => p.id == id, orElse: () => profiles.first);
+    await saveProfile(name: profile.name, settings: settings, id: profile.id);
+  }
+
+  Future<void> _writeProfiles(List<TranslationProfile> profiles) async {
+    await _storage.write(key: _profilesKey, value: jsonEncode(profiles.map((p) => p.toJson()).toList()));
   }
 }
