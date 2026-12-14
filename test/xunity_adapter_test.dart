@@ -33,13 +33,13 @@ void main() {
       final dir = Directory('${root.path}/BepInEx/Translation/zh/Text');
       await dir.create(recursive: true);
       final file = File('${dir.path}/escape.txt');
-      await file.writeAsString(r'Literal\n=Value\n' + '\n' +
+      await file.writeAsString(r'Literal\\n=Value\\n' + '\n' +
           r'Escaped\=Key=Value\=Part' + '\n' +
           r'Unknown\q=Keep\q' + '\n');
       final entries = await XUnityAdapter().extract(root.path);
       expect(entries.map((e) => e.source), containsAll([
         r'Literal\n',
-        r'Escaped\=Key',
+        'Escaped=Key',
         r'Unknown\q',
       ]));
       expect(entries.map((e) => e.context), everyElement('XUnity translation cache'));
