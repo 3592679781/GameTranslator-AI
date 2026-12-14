@@ -165,7 +165,7 @@ class _ProjectsPageState extends ConsumerState<ProjectsPage> {
                 for (final item in results)
                   '${item.archive.path.split(Platform.pathSeparator).last}：RPA ${item.extraction.version}，.rpy ${item.extraction.rpyCount} 个，.rpyc ${item.extraction.rpycCount} 个，${(item.extraction.totalBytes / (1024 * 1024)).toStringAsFixed(1)} MB',
                 '解包目录：${results.map((e) => e.directory.path).join('\n')}',
-                '说明：.rpyc 目前只提取原始编译文件，尚未反编译。',
+                '说明：.rpyc 的对白/选项需通过下方离线提取按钮生成翻译模板。',
               ].join('\n');
       });
     } catch (error) {
@@ -203,7 +203,7 @@ class _ProjectsPageState extends ConsumerState<ProjectsPage> {
           '翻译模板：${result['translationDirectory'] ?? ''}',
           if (warnings.isNotEmpty) '注意：${warnings.length} 个文件/项目出现警告。',
           '下一步：读取生成的中文翻译模板。',
-        ].join('\\n');
+        ].join('\n');
       });
     } catch (error) {
       if (mounted) setState(() => renpyApkReport = '编译脚本提取失败：$error');
