@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'package:flutter/services.dart';
 
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
@@ -23,6 +24,24 @@ class TranslationExport {
 /// Saves a portable copy of the translated strings and engine-specific
 /// replacement instructions. This never modifies the original game folder.
 class TranslationExportService {
+  static const _channel = MethodChannel('game_translator_ai/files');
+
+  Future<String> _saveToDownloads({
+    required String fileName,
+    required String mimeType,
+    required String relativePath,
+    required String content,
+  }) async {
+    final uri = await _channel.invokeMethod<String>('saveToDownloads', {
+      'fileName': fileName,
+      'mimeType': mimeType,
+      'relativePath': relativePath,
+      'contentBase64': base64Encode(utf8.encode(content)),
+    });
+    if (uri == null || uri.isEmpty) throw StateError('Android 未返回下载文件 URI');
+    return uri;
+  }
+
   Future<TranslationExport> save({
     required String projectName,
     required String engineId,
@@ -32,16 +51,9 @@ class TranslationExportService {
     required List<TranslationEntry> entries,
   }) async {
     final translated = entries.where((entry) => entry.target?.isNotEmpty == true).toList();
-    final documents = await getApplicationDocumentsDirectory();
     final safeName = projectName.replaceAll(RegExp(r'[^A-Za-z0-9_-]'), '_');
     final stamp = DateTime.now().toIso8601String().replaceAll(':', '-');
-    final output = Directory(p.join(
-      documents.path, 'game_translator', 'exports', safeName, stamp,
-    ));
-    await output.create(recursive: true);
-
-    final resultFile = File(p.join(output.path, 'translation_result.json'));
-    final payload = <String, Object?>{
+        final payload = <String, Object?>{
       'app': 'GameTranslator-AI',
       'project': projectName,
       'engineId': engineId,
@@ -60,25 +72,43 @@ class TranslationExportService {
         'context': entry.context,
       }).toList(),
     };
-    await resultFile.writeAsString(
-      const JsonEncoder.withIndent('  ').convert(payload),
-      encoding: utf8,
-      flush: true,
-    );
 
+    final jsonContent = const JsonEncoder.withIndent('  ').convert(payload);
+    final guideContent = _replacementGuide(engineId, engineName, projectName);
+    if (Platform.isAndroid) {
+      final relativePath = 'Download/GameTranslator/$safeName/$stamp';
+      final resultUri = await _saveToDownloads(
+        fileName: 'translation_result.json',
+        mimeType: 'application/json',
+        relativePath: relativePath,
+        content: jsonContent,
+      );
+      final guideUri = await _saveToDownloads(
+        fileName: '替换说明.txt',
+        mimeType: 'text/plain',
+        relativePath: relativePath,
+        content: guideContent,
+      );
+      return TranslationExport(
+        directoryPath: relativePath,
+        resultFilePath: resultUri,
+        guideFilePath: guideUri,
+        translatedCount: translated.length,
+      );
+    }
+    final documents = await getApplicationDocumentsDirectory();
+    final output = Directory(p.join(documents.path, 'game_translator', 'exports', safeName, stamp));
+    await output.create(recursive: true);
+    final resultFile = File(p.join(output.path, 'translation_result.json'));
+    await resultFile.writeAsString(jsonContent, encoding: utf8, flush: true);
     final guideFile = File(p.join(output.path, '替换说明.txt'));
-    await guideFile.writeAsString(
-      _replacementGuide(engineId, engineName, projectName),
-      encoding: utf8,
-      flush: true,
-    );
+    await guideFile.writeAsString(guideContent, encoding: utf8, flush: true);
     return TranslationExport(
       directoryPath: output.path,
       resultFilePath: resultFile.path,
       guideFilePath: guideFile.path,
       translatedCount: translated.length,
-    );
-  }
+    );  }
 
   String _replacementGuide(String id, String name, String project) {
     final specific = switch (id) {
