@@ -194,11 +194,19 @@ class SakiEngineAdapter implements EngineAdapter {
         if (lineIndex < 0 || lineIndex >= lines.length) throw FormatException('SKS 行号越界: ${entry.locator}');
         final rawLine = lines[lineIndex];
         final quoted = _quotedStrings(rawLine);
-        if (quoteIndex < 0 || quoteIndex >= quoted.length) throw FormatException('SKS 字符串位置已变化: ${entry.locator}');
+        final originalQuoted = _quotedStrings(original.split('\n')[lineIndex]);
+        if (quoteIndex < 0 || quoteIndex >= quoted.length ||
+            quoteIndex >= originalQuoted.length) {
+          throw FormatException('SKS 字符串位置已变化: ${entry.locator}');
+        }
         final matchQuote = quoted[quoteIndex];
+        final originalRaw = _decodeQuoted(originalQuoted[quoteIndex].group(0)!);
         final currentRaw = _decodeQuoted(matchQuote.group(0)!);
         final metadata = jsonDecode(entry.context ?? '{}') as Map<String, dynamic>;
-        if (currentRaw != metadata['raw'] || entry.source.isEmpty) {
+        // Several translatable strings can share one SKS line. Validate each
+        // against the untouched source snapshot, not the line already edited
+        // by an earlier (right-to-left) replacement in this same batch.
+        if (originalRaw != metadata['raw'] || currentRaw == null || entry.source.isEmpty) {
           throw FormatException('SKS 原文已变化，拒绝覆盖: ${entry.locator}');
         }
         final updatedRaw = _updateLanguage(
