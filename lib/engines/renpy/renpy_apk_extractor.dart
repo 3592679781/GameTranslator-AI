@@ -2,7 +2,6 @@ import 'dart:io';
 import 'dart:typed_data';
 import 'dart:convert';
 import 'dart:math';
-import 'dart:io' show ZLibDecoder;
 import 'package:path/path.dart' as p;
 
 /// Extracts only Ren'Py-related files from an APK ZIP without expanding
@@ -67,6 +66,9 @@ class RenpyApkExtractor {
         }
         final flags = _u16(data, offset + 8);
         final method = _u16(data, offset + 10);
+        if ((flags & 0x0001) != 0) {
+          throw FormatException('APK 中包含加密 ZIP 条目，无法提取：${path}');
+        }
         final crc = _u32(data, offset + 16);
         final compressed = _u32(data, offset + 20);
         final uncompressed = _u32(data, offset + 24);
@@ -99,6 +101,10 @@ class RenpyApkExtractor {
             lower.endsWith('.rpa'))) continue;
         if (uncompressed > maxSingleFileBytes) {
           throw FormatException('资源文件超过单文件安全上限：\${normalized}');
+        }
+        if (uncompressed > 0 && compressed == 0 ||
+            (compressed > 0 && uncompressed / compressed > 200)) {
+          throw FormatException('资源压缩比例超过安全上限：${normalized}');
         }
         if (method != 0 && method != 8) {
           throw FormatException('不支持的 ZIP 压缩方式 $method：\${normalized}');
@@ -167,7 +173,11 @@ class RenpyApkExtractor {
       throw const FormatException('APK ZIP 压缩数据不完整。');
     }
     if (entry.method == 0) return Uint8List.fromList(compressed);
-    return Uint8List.fromList(ZLibDecoder(raw: true).convert(compressed));
+    final sink = _BoundedBytesSink(maxSingleFileBytes);
+    final decoder = ZLibDecoder(raw: true).startChunkedConversion(sink);
+    decoder.add(compressed);
+    decoder.close();
+    return sink.takeBytes();
   }
 
   static int _u16(ByteData d, int o) => d.getUint16(o, Endian.little);
@@ -214,4 +224,25 @@ class RenpyApkExtractionResult {
   int get rpyCount => files.where((f) => f.path.toLowerCase().endsWith('.rpy')).length;
   int get rpycCount => files.where((f) => f.path.toLowerCase().endsWith('.rpyc')).length;
   int get rpaCount => files.where((f) => f.path.toLowerCase().endsWith('.rpa')).length;
+}
+
+class _BoundedBytesSink implements Sink<List<int>> {
+  _BoundedBytesSink(this.limit);
+  final int limit;
+  final BytesBuilder _builder = BytesBuilder(copy: false);
+  int _length = 0;
+
+  @override
+  void add(List<int> chunk) {
+    _length += chunk.length;
+    if (_length > limit) {
+      throw const FormatException('解压结果超过单文件安全上限。');
+    }
+    _builder.add(chunk);
+  }
+
+  @override
+  void close() {}
+
+  Uint8List takeBytes() => _builder.takeBytes();
 }
