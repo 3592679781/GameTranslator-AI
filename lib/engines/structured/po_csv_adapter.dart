@@ -33,6 +33,7 @@ abstract class _PoCsvAdapter implements EngineAdapter {
 
   bool _supported(String path) {
     final lower = path.toLowerCase();
+    if (id == 'godot' && (lower.endsWith('.tscn') || lower.endsWith('.tres'))) return true;
     if (!lower.endsWith('.csv') && !lower.endsWith('.po')) return false;
     if (id == 'godot') {
       return lower.endsWith('.po') ||
@@ -59,7 +60,9 @@ abstract class _PoCsvAdapter implements EngineAdapter {
       final relative = p.relative(entity.path, from: root.path);
       if (!_supported(relative)) continue;
       final text = await entity.readAsString(encoding: utf8);
-      if (entity.path.toLowerCase().endsWith('.po')) {
+      if (id == 'godot' && (entity.path.toLowerCase().endsWith('.tscn') || entity.path.toLowerCase().endsWith('.tres'))) {
+        result.addAll(_extractGodotText(relative, text));
+      } else if (entity.path.toLowerCase().endsWith('.po')) {
         result.addAll(_extractPo(relative, text));
       } else {
         result.addAll(_extractCsv(relative, text));
@@ -210,7 +213,9 @@ abstract class _PoCsvAdapter implements EngineAdapter {
       if (!await file.exists()) throw FileSystemException('待写回文件不存在', group.key);
       final original = await file.readAsString(encoding: utf8);
       String updated;
-      if (group.key.toLowerCase().endsWith('.po')) {
+      if (id == 'godot' && (group.key.toLowerCase().endsWith('.tscn') || group.key.toLowerCase().endsWith('.tres'))) {
+        updated = _applyGodotText(group.key, original, group.value);
+      } else if (group.key.toLowerCase().endsWith('.po')) {
         updated = _applyPo(group.key, original, group.value);
       } else {
         updated = _applyCsv(group.key, original, group.value, targetLanguage);
@@ -221,7 +226,9 @@ abstract class _PoCsvAdapter implements EngineAdapter {
       final temp = File('${file.path}.game-translator.tmp');
       await temp.writeAsString(updated, encoding: utf8, flush: true);
       // Parse the temporary result before replacing the source.
-      if (group.key.toLowerCase().endsWith('.csv')) {
+      if (id == 'godot' && (group.key.toLowerCase().endsWith('.tscn') || group.key.toLowerCase().endsWith('.tres'))) {
+        _extractGodotText(group.key, await temp.readAsString(encoding: utf8));
+      } else if (group.key.toLowerCase().endsWith('.csv')) {
         _parseCsv(await temp.readAsString(encoding: utf8), _detectDelimiter(updated));
       } else {
         _extractPo(group.key, await temp.readAsString(encoding: utf8));
@@ -309,6 +316,173 @@ abstract class _PoCsvAdapter implements EngineAdapter {
     if (semicolon > comma && semicolon >= tab) return ';';
     if (tab > comma && tab > semicolon) return '\t';
     return ',';
+  }
+
+  static final RegExp _godotTextLine = RegExp(
+    r'^(\s*(?:text|placeholder_text|tooltip_text|title|dialog_text|hint_text)\s*=\s*)("(?:\\.|[^"\\])*")([ \t]*(?:#.*)?)
+    final rows = <List<String>>[];
+    var row = <String>[];
+    final cell = StringBuffer();
+    var quoted = false;
+    for (var i = 0; i < text.length; i++) {
+      final char = text[i];
+      if (quoted) {
+        if (char == '"' && i + 1 < text.length && text[i + 1] == '"') {
+          cell.write('"');
+          i++;
+        } else if (char == '"') {
+          quoted = false;
+        } else {
+          cell.write(char);
+        }
+      } else if (char == '"' && cell.isEmpty) {
+        quoted = true;
+      } else if (char == delimiter) {
+        row.add(cell.toString());
+        cell.clear();
+      } else if (char == '\n' || char == '\r') {
+        if (char == '\r' && i + 1 < text.length && text[i + 1] == '\n') i++;
+        row.add(cell.toString());
+        cell.clear();
+        if (row.any((v) => v.isNotEmpty)) rows.add(row);
+        row = <String>[];
+      } else {
+        cell.write(char);
+      }
+    }
+    if (quoted) throw const FormatException('CSV 引号未闭合');
+    if (cell.isNotEmpty || row.isNotEmpty) {
+      row.add(cell.toString());
+      if (row.any((v) => v.isNotEmpty)) rows.add(row);
+    }
+    if (rows.isNotEmpty) {
+      final width = rows.first.length;
+      if (rows.any((r) => r.length != width)) {
+        throw const FormatException('CSV 各行列数不一致，拒绝写回');
+      }
+    }
+    return rows;
+  }
+
+  String _encodeCsvRow(List<String> row, String delimiter) => row.map((value) {
+    if (value.contains('"') || value.contains(delimiter) ||
+        value.contains('\n') || value.contains('\r')) {
+      return '"${value.replaceAll('"', '""')}"';
+    }
+    return value;
+  }).join(delimiter);
+}
+
+class GodotAdapter extends _PoCsvAdapter {
+  GodotAdapter() : super('godot', 'Godot（CSV / PO / 场景文本）', '');
+}
+
+class VisionaireAdapter extends _PoCsvAdapter {
+  VisionaireAdapter() : super('visionaire', 'Visionaire Studio（CSV / PO）', '.ved');
+}
+,
+  );
+
+  List<TranslationEntry> _extractGodotText(String file, String text) {
+    final lines = text.split('\n');
+    final result = <TranslationEntry>[];
+    for (var index = 0; index < lines.length; index++) {
+      final raw = lines[index].endsWith('\r')
+          ? lines[index].substring(0, lines[index].length - 1)
+          : lines[index];
+      final match = _godotTextLine.firstMatch(raw);
+      if (match == null) continue;
+      final source = jsonDecode(match.group(2)!) as String;
+      if (source.trim().isEmpty) continue;
+      final locator = 'godot:$1';
+      result.add(TranslationEntry(
+        id: sha1.convert(utf8.encode('godot|$file|$locator')).toString(),
+        file: file,
+        locator: locator,
+        source: source,
+        context: 'Godot scene/resource property ${match.group(1)!.trim()}',
+      ));
+    }
+    return result;
+  }
+
+  String _applyGodotText(String file, String text, List<TranslationEntry> entries) {
+    final lines = text.split('\n');
+    for (final entry in entries) {
+      final match = RegExp(r'^godot:(\d+)
+    final rows = <List<String>>[];
+    var row = <String>[];
+    final cell = StringBuffer();
+    var quoted = false;
+    for (var i = 0; i < text.length; i++) {
+      final char = text[i];
+      if (quoted) {
+        if (char == '"' && i + 1 < text.length && text[i + 1] == '"') {
+          cell.write('"');
+          i++;
+        } else if (char == '"') {
+          quoted = false;
+        } else {
+          cell.write(char);
+        }
+      } else if (char == '"' && cell.isEmpty) {
+        quoted = true;
+      } else if (char == delimiter) {
+        row.add(cell.toString());
+        cell.clear();
+      } else if (char == '\n' || char == '\r') {
+        if (char == '\r' && i + 1 < text.length && text[i + 1] == '\n') i++;
+        row.add(cell.toString());
+        cell.clear();
+        if (row.any((v) => v.isNotEmpty)) rows.add(row);
+        row = <String>[];
+      } else {
+        cell.write(char);
+      }
+    }
+    if (quoted) throw const FormatException('CSV 引号未闭合');
+    if (cell.isNotEmpty || row.isNotEmpty) {
+      row.add(cell.toString());
+      if (row.any((v) => v.isNotEmpty)) rows.add(row);
+    }
+    if (rows.isNotEmpty) {
+      final width = rows.first.length;
+      if (rows.any((r) => r.length != width)) {
+        throw const FormatException('CSV 各行列数不一致，拒绝写回');
+      }
+    }
+    return rows;
+  }
+
+  String _encodeCsvRow(List<String> row, String delimiter) => row.map((value) {
+    if (value.contains('"') || value.contains(delimiter) ||
+        value.contains('\n') || value.contains('\r')) {
+      return '"${value.replaceAll('"', '""')}"';
+    }
+    return value;
+  }).join(delimiter);
+}
+
+class GodotAdapter extends _PoCsvAdapter {
+  GodotAdapter() : super('godot', 'Godot（CSV / PO）', '');
+}
+
+class VisionaireAdapter extends _PoCsvAdapter {
+  VisionaireAdapter() : super('visionaire', 'Visionaire Studio（CSV / PO）', '.ved');
+}
+).firstMatch(entry.locator);
+      if (match == null) throw FormatException('Godot 场景定位信息无效: ${entry.locator}');
+      final index = int.parse(match.group(1)!) - 1;
+      if (index < 0 || index >= lines.length) throw FormatException('Godot 场景行号越界: ${entry.locator}');
+      final hadCr = lines[index].endsWith('\r');
+      final raw = hadCr ? lines[index].substring(0, lines[index].length - 1) : lines[index];
+      final matchLine = _godotTextLine.firstMatch(raw);
+      if (matchLine == null || jsonDecode(matchLine.group(2)!) != entry.source) {
+        throw FormatException('Godot 场景原文或属性已变化，拒绝覆盖: ${entry.locator}');
+      }
+      lines[index] = '${matchLine.group(1)}${jsonEncode(entry.target)}${matchLine.group(3)}${hadCr ? '\r' : ''}';
+    }
+    return lines.join('\n');
   }
 
   List<List<String>> _parseCsv(String text, String delimiter) {
