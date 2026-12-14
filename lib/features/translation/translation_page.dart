@@ -274,7 +274,11 @@ class _TranslationPageState extends ConsumerState<TranslationPage> {
       final glossaryRepository = ref.read(glossaryRepositoryProvider);
       await glossaryRepository.ensureBuiltInTerms();
       final glossaryTerms = await glossaryRepository.load();
-      final glossary = {for (final term in glossaryTerms) term.source: term.target};
+      final glossary = GlossaryRepository.selectPromptTerms(
+        glossaryTerms,
+        session.entries.map((entry) => entry.source),
+        sourceLanguage.trim().isEmpty ? 'auto' : sourceLanguage.trim(),
+      );
       final service = TranslationService(LlmClient(settings.toLlmConfig()));
       final result = await service.translate(
         entries: session.entries,
