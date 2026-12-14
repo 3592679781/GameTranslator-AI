@@ -315,7 +315,7 @@ class TranslationMemoryRepository implements TranslationCache, LockAwareTranslat
     }
     if (policy.mode != CacheRetentionMode.bounded) return;
     final totals = await database.customSelect(
-      'SELECT COUNT(*) AS total, COALESCE(SUM(length(CAST(source_text AS BLOB)) + length(CAST(target AS BLOB)), 0) AS bytes FROM cache WHERE project_id = ? AND is_locked = 0',
+      'SELECT COUNT(*) AS total, COALESCE(SUM(length(CAST(source_text AS BLOB)) + length(CAST(target AS BLOB))), 0) AS bytes FROM cache WHERE project_id = ? AND is_locked = 0',
       variables: [Variable.withString(_projectId)],
     ).getSingle();
     if (totals.read<int>('total') <= policy.maxEntries && totals.read<int>('bytes') <= policy.maxBytes) return;
