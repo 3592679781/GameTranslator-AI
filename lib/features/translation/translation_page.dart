@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:open_filex/open_filex.dart';
+import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/storage/storage_providers.dart';
 import '../../core/storage/glossary_repository.dart';
@@ -9,6 +10,7 @@ import '../../core/storage/translation_export_service.dart';
 import '../../core/background/foreground_translation_service.dart';
 import '../../core/models/entry.dart';
 import '../../core/translation/llm_client.dart';
+import '../../core/translation/api_error_formatter.dart';
 import '../../core/translation/translation_service.dart';
 import '../projects/project_session.dart';
 import '../projects/project_providers.dart';
@@ -356,6 +358,10 @@ class _TranslationPageState extends ConsumerState<TranslationPage> {
       }
     } catch (error) {
       final wasCancelled = error is TranslationCancelledException;
+      final cause = error is TranslationBatchException ? error.cause : error;
+      final diagnostic = cause is DioException
+          ? ApiErrorFormatter.format(cause, modelId: '当前翻译接口')
+          : error.toString();
       await _recordTaskEvent(
         taskId: taskId,
         projectId: projectId,
@@ -363,14 +369,14 @@ class _TranslationPageState extends ConsumerState<TranslationPage> {
         event: wasCancelled ? 'cancelled' : 'failed',
         message: wasCancelled
             ? '任务已停止，已完成批次已保存，可继续翻译剩余文本。'
-            : '翻译失败：$error。已完成批次已保存。',
+            : '翻译失败：$diagnostic。已完成批次已保存。',
         completed: completed,
         total: total,
       );
       if (mounted) setState(() {
         message = wasCancelled
             ? '任务已停止，已完成批次已保存，可再次开始续翻。'
-            : '翻译中断：$error。已完成批次已保存，可再次开始续翻。';
+            : '翻译中断：$diagnostic。已完成批次已保存，可再次开始续翻。';
         messageOk = !wasCancelled;
       });
     } finally {
