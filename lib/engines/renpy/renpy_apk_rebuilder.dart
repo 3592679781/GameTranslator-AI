@@ -2,7 +2,9 @@ import 'dart:io';
 
 import 'package:archive/archive.dart';
 import 'package:archive/archive_io.dart';
-import 'package:path/path.dart' as p;\n\nimport 'elf_16kb_alignment_checker.dart';
+import 'package:path/path.dart' as p;
+
+import 'elf_16kb_alignment_checker.dart';
 
 /// Rebuilds a Ren'Py APK ZIP with generated translation scripts.
 ///
@@ -70,11 +72,22 @@ class RenpyApkRebuilder {
     final output = OutputFileStream(outputApk.path);
     Archive? archive;
     var added = 0;
-    var removedSignatures = 0;\n    final nativeReports = <String>[];\n    var nativeLibCount = 0;\n    var nativeLibCompatible = 0;
+    var removedSignatures = 0;
+    final nativeReports = <String>[];
+    var nativeLibCount = 0;
+    var nativeLibCompatible = 0;
     try {
       archive = ZipDecoder().decodeStream(input);
       final originalFiles = archive.files.toList(growable: false);
+      final elfChecker = Elf16KbAlignmentChecker();
       for (final entry in originalFiles) {
+        final entryName = entry.name.replaceAll('\\\\', '/');
+        if (entryName.startsWith('lib/') && entryName.toLowerCase().endsWith('.so')) {
+          nativeLibCount++;
+          final report = elfChecker.inspect(entry.content as List<int>);
+          if (report.compatible16Kb) nativeLibCompatible++;
+          nativeReports.add('$entryName：${report.reason}');
+        }
         if ((entry.rawContent is ZipFile) &&
             ((entry.rawContent as ZipFile).flags & 0x1) != 0) {
           throw FormatException('APK 包含加密 ZIP 条目，无法安全重建：${entry.name}');
@@ -110,7 +123,10 @@ class RenpyApkRebuilder {
         translationsAdded: added,
         signaturesRemoved: removedSignatures,
         installable: false,
-        nativeLibraryCount: nativeLibCount,\n        nativeLibrary16KbCompatible: nativeLibCount == nativeLibCompatible,\n        nativeLibraryReports: nativeReports,\n        note: '已生成未签名 APK。还需执行 ZIP 对齐、APK 签名和签名验证，当前文件不能直接安装。\\nAPK 内原生库：$nativeLibCount 个；通过 16 KB ELF 对齐筛查：$nativeLibCompatible 个。该筛查不能替代 Android 官方工具和真机验证。',
+        nativeLibraryCount: nativeLibCount,
+        nativeLibrary16KbCompatible: nativeLibCount > 0 && nativeLibCount == nativeLibCompatible,
+        nativeLibraryReports: nativeReports,
+        note: '已生成未签名 APK。还需执行 ZIP 对齐、APK 签名和签名验证，当前文件不能直接安装。\\nAPK 内原生库：$nativeLibCount 个；通过 16 KB ELF 对齐筛查：$nativeLibCompatible 个。该筛查不能替代 Android 官方工具和真机验证。',
       );
     } catch (_) {
       try {
@@ -168,5 +184,8 @@ class RenpyApkRebuildResult {
 
   /// Always false until ZIP alignment, signing and verification are completed.
   final bool installable;
-  final String note;\n  final int nativeLibraryCount;\n  final bool nativeLibrary16KbCompatible;\n  final List<String> nativeLibraryReports;
+  final String note;
+  final int nativeLibraryCount;
+  final bool nativeLibrary16KbCompatible;
+  final List<String> nativeLibraryReports;
 }
