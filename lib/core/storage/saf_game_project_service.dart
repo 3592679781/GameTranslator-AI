@@ -287,17 +287,12 @@ class SafGameProjectService {
       persistablePermission: false,
     );
     if (picked == null) return null;
-    final tempDir = await getTemporaryDirectory();
-    final local = File(p.join(
-      tempDir.path,
-      'renpy_apk_inspect_${DateTime.now().microsecondsSinceEpoch}.apk',
-    ));
-    try {
-      await _saf.copyToLocalFile(picked.uri, local.path);
-      return await RenpyApkInspector().inspect(local);
-    } finally {
-      if (await local.exists()) await local.delete();
-    }
+    // Keep the APK in place: SAF exposes a temporary read-only file
+    // descriptor path, so the ZIP scanner can seek to the central directory
+    // without copying a potentially multi-gigabyte package into app storage.
+    return _saf.withFileDescriptor(picked.uri, 'r', (descriptor) async {
+      return RenpyApkInspector().inspect(File(descriptor.path));
+    });
   }
 
   EngineAdapter adapterFor(GameProjectWorkspace project) => _adapters.firstWhere((a) => a.id == project.engineId);
