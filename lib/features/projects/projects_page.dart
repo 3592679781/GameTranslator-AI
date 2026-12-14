@@ -125,7 +125,9 @@ class _ProjectsPageState extends ConsumerState<ProjectsPage> {
         renpyApkReport = result == null
             ? '已取消 APK 选择。'
             : [
-                'APK 资源提取完成（原 APK 未修改）。',
+                'APK 资源提取完成（原 APK 保留为工作副本，尚未重建）。',
+                '资源目录：${result.assetRoot}',
+                '原 APK 副本：${result.sourceApk.path}',
                 '.rpy：${result.extraction.rpyCount}',
                 '.rpyc：${result.extraction.rpycCount}',
                 '.rpa：${result.extraction.rpaCount}',
