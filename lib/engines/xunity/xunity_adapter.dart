@@ -11,14 +11,60 @@ class XUnityAdapter implements EngineAdapter {
   @override
   String get displayName => 'Unity（XUnity.AutoTranslator）';
 
-  List<Directory> _translationRoots(String root) => [
-    Directory(p.join(root, 'BepInEx', 'Translation')),
-    Directory(p.join(root, 'BepInEx', 'config', 'Translation')),
-    Directory(p.join(root, 'AutoTranslator', 'Translation')),
-    Directory(p.join(root, 'Plugins', 'Translation')),
-    Directory(p.join(root, 'UnityInjector', 'Config', 'Translation')),
-    Directory(p.join(root, 'Translation')),
-  ];
+  Future<List<Directory>> _translationRoots(String root) async {
+    final roots = <Directory>[
+      Directory(p.join(root, 'BepInEx', 'Translation')),
+      Directory(p.join(root, 'BepInEx', 'config', 'Translation')),
+      Directory(p.join(root, 'AutoTranslator', 'Translation')),
+      Directory(p.join(root, 'Plugins', 'Translation')),
+      Directory(p.join(root, 'UnityInjector', 'Config', 'Translation')),
+      Directory(p.join(root, 'Translation')),
+    ];
+
+    // XUnity allows the cache directory to be customized in its [Files]
+    // configuration section. Resolve the common {Lang} placeholder so games
+    // using a non-default cache folder can still be imported.
+    final configs = [
+      File(p.join(root, 'BepInEx', 'config', 'AutoTranslatorConfig.ini')),
+      File(p.join(root, 'AutoTranslatorConfig.ini')),
+    ];
+    for (final config in configs) {
+      if (!await config.exists()) continue;
+      final values = await config.readAsLines();
+      var section = '';
+      var language = 'en';
+      String? directory;
+      for (final raw in values) {
+        final line = raw.trim();
+        if (line.isEmpty || line.startsWith(';') || line.startsWith('#')) continue;
+        if (line.startsWith('[') && line.endsWith(']')) {
+          section = line.substring(1, line.length - 1).toLowerCase();
+          continue;
+        }
+        final separator = line.indexOf('=');
+        if (separator <= 0) continue;
+        final key = line.substring(0, separator).trim().toLowerCase();
+        final value = line.substring(separator + 1).split(';').first.trim();
+        if (section == 'general' && key == 'language' && value.isNotEmpty) {
+          language = value;
+        } else if (section == 'files' && key == 'directory' && value.isNotEmpty) {
+          directory = value;
+        }
+      }
+      if (directory == null) continue;
+      final expanded = directory!
+          .replaceAll(r'\\', p.separator)
+          .replaceAll('/', p.separator)
+          .replaceAll('{Lang}', language)
+          .replaceAll('{lang}', language);
+      final normalized = p.normalize(expanded);
+      if (p.isAbsolute(normalized) || normalized == '..' ||
+          normalized.startsWith('..' + p.separator)) continue;
+      roots.add(Directory(p.join(root, normalized)));
+    }
+    final unique = <String>{};
+    return roots.where((dir) => unique.add(p.normalize(dir.path))).toList();
+  }
 
   @override
   Future<bool> detect(String root) async {
@@ -28,7 +74,7 @@ class XUnityAdapter implements EngineAdapter {
     ]) {
       if (await File(p.join(root, marker)).exists()) return true;
     }
-    for (final directory in _translationRoots(root)) {
+    for (final directory in await _translationRoots(root)) {
       if (await directory.exists()) return true;
     }
     return false;
