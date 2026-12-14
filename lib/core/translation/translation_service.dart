@@ -122,7 +122,11 @@ class TranslationService {
       if (fixed != null) {
         glossaryHits++;
         if (_cache is GlossaryAwareTranslationCache) {
-          await (_cache as GlossaryAwareTranslationCache).saveLocked(normalized, fixed, sourceLanguage, targetLanguage, client.config.model);
+          try {
+            await (_cache as GlossaryAwareTranslationCache).saveLocked(normalized, fixed, sourceLanguage, targetLanguage, client.config.model);
+          } catch (_) {
+            // A cache write failure must not discard a valid glossary translation.
+          }
         }
         output[i] = entry.copyWith(target: fixed, status: EntryStatus.translated);
         continue;
