@@ -507,6 +507,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
       }
       if (mounted) {
         setState(() {
+          final recommended = lastGood > 0 ? lastGood : _suggestedConcurrency();
           concurrencyReport = [
             '模型：${config.model}',
             '服务商：${Uri.tryParse(config.baseUrl)?.host ?? config.provider}',
