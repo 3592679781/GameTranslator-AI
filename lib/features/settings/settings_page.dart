@@ -311,9 +311,9 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
       decoration: const InputDecoration(labelText: '快速选择接口方案'),
       items: const [
         DropdownMenuItem(value: 'openrouter', child: Text('OpenRouter · :free 免费模型')),
-        DropdownMenuItem(value: 'gemini', child: Text('Google Gemini · 免费层')),
-        DropdownMenuItem(value: 'groq', child: Text('Groq · 免费开发层')),
-        DropdownMenuItem(value: 'sambanova', child: Text('SambaNova Cloud · 免费层')),
+        DropdownMenuItem(value: 'gemini', child: Text('Google Gemini · 免费资格需核实')),
+        DropdownMenuItem(value: 'groq', child: Text('Groq · 开发者额度需核实')),
+        DropdownMenuItem(value: 'sambanova', child: Text('SambaNova Cloud · 额度需核实')),
         DropdownMenuItem(value: 'deepseek', child: Text('DeepSeek · 付费 API')),
         DropdownMenuItem(value: 'google_translate', child: Text('Google Cloud Translation · 每月前 50 万字符免费')),
         DropdownMenuItem(value: 'bing_translate', child: Text('Microsoft Translator · F0 每月 200 万字符免费')),
