@@ -86,7 +86,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
         model.text = 'qwen3.8-flash';
       } else if (preset == 'siliconflow') {
         base.text = 'https://api.siliconflow.cn/v1';
-        model.text = 'Qwen/Qwen2.5-7B-Instruct';
+        model.text = 'Qwen/Qwen3-8B';
       } else if (preset == 'zhipu') {
         base.text = 'https://open.bigmodel.cn/api/paas/v4';
         model.text = 'glm-4-flash';
@@ -213,7 +213,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     }
     if (host == 'api.deepseek.com') return 'DeepSeek API 按量计费';
     if (host == 'dashscope.aliyuncs.com') return '百炼 · 部分模型/地区有新用户免费额度';
-    if (host == 'api.siliconflow.cn') return '硅基流动 · 免费模型需实名认证并受速率限制';
+    if (host == 'api.siliconflow.cn') return '硅基流动中国站 · 价格页标注免费的模型需实名认证并受速率限制';
     return '计费由当前服务商决定';
   }
 
@@ -353,7 +353,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
       onChanged: loading || saving ? null : _applyPreset,
     ),
     const SizedBox(height: 8),
-    Text(provider == 'google_translate' ? '需要 Google Cloud 项目和 API Key；每月前 50 万字符免费，超出部分按量计费。标准机器翻译不支持注入游戏术语表。' : provider == 'bing_translate' ? '需要 Azure Translator F0 Key；每月免费 200 万字符，需填写资源区域。标准机器翻译不支持注入游戏术语表。' : selectedPreset == 'qwen' ? '国内直连接入：北京地域使用 dashscope.aliyuncs.com。百炼新用户部分模型可能有免费额度，但受地域、模型、账号资格和有效期限制；免费额度用完后可能转为按量计费，请在控制台开启“免费额度用完即停”。' : selectedPreset == 'siliconflow' ? '国内直连接入：硅基流动官方 OpenAI 兼容 API。默认模型仅作初始示例；请拉取模型列表确认账号可用模型。免费模型资格、速率限制和计费状态以控制台为准。' : selectedPreset == 'zhipu' ? '国内直连接入：智谱 BigModel OpenAI 兼容 API，默认 glm-4-flash。模型可用性、免费权益和并发额度以当前账号控制台为准，不保证所有账号永久免费。' : 'AI 免费方案仍需自行申请 API Key.当前内置 Gemini、OpenRouter、Groq、SambaNova 免费层模型提示；具体额度按账号和服务商实时政策为准。AI 模型可使用游戏术语表。', style: const TextStyle(fontSize: 12)),
+    Text(provider == 'google_translate' ? '需要 Google Cloud 项目和 API Key；每月前 50 万字符免费，超出部分按量计费。标准机器翻译不支持注入游戏术语表。' : provider == 'bing_translate' ? '需要 Azure Translator F0 Key；每月免费 200 万字符，需填写资源区域。标准机器翻译不支持注入游戏术语表。' : selectedPreset == 'qwen' ? '国内直连接入：北京地域使用 dashscope.aliyuncs.com。百炼新用户部分模型可能有免费额度，但受地域、模型、账号资格和有效期限制；免费额度用完后可能转为按量计费，请在控制台开启“免费额度用完即停”。' : selectedPreset == 'siliconflow' ? '国内直连接入：硅基流动中国站 OpenAI 兼容 API，默认 Qwen/Qwen3-8B。请在模型价格页确认“免费”标记及账号资格（通常需实名认证）；不同模型的速率限制不同。' : selectedPreset == 'zhipu' ? '国内直连接入：智谱 BigModel OpenAI 兼容 API，默认 glm-4-flash。模型可用性、免费权益和并发额度以当前账号控制台为准，不保证所有账号永久免费。' : 'AI 免费方案仍需自行申请 API Key.当前内置 Gemini、OpenRouter、Groq、SambaNova 免费层模型提示；具体额度按账号和服务商实时政策为准。AI 模型可使用游戏术语表。', style: const TextStyle(fontSize: 12)),
     const SizedBox(height: 12),
     if (provider == 'bing_translate') ...[
       TextField(controller: region, enabled: !loading && !saving, decoration: const InputDecoration(labelText: 'Azure 资源区域（Region）', hintText: '例如 eastasia')),
