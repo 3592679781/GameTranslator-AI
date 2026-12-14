@@ -21,6 +21,7 @@ class TranslationService {
     int contextWindow = 2,
     int maxRetries = 3,
     int maxConcurrentBatches = 1,
+    bool filterGlossaryPerBatch = true,
     TranslationProgress? onProgress,
     TranslationBatchCompleted? onBatchCompleted,
     TranslationTaskControl? control,
@@ -28,7 +29,7 @@ class TranslationService {
     if (batchSize < 1 || batchSize > 100) throw ArgumentError.value(batchSize, 'batchSize', '必须在 1–100 之间');
     if (contextWindow < 0) throw ArgumentError.value(contextWindow, 'contextWindow', '不能小于 0');
     if (maxRetries < 0 || maxRetries > 8) throw ArgumentError.value(maxRetries, 'maxRetries', '必须在 0–8 之间');
-    if (maxConcurrentBatches < 1 || maxConcurrentBatches > 4) throw ArgumentError.value(maxConcurrentBatches, 'maxConcurrentBatches', '必须在 1–4 之间');
+    if (maxConcurrentBatches < 1 || maxConcurrentBatches > 10) throw ArgumentError.value(maxConcurrentBatches, 'maxConcurrentBatches', '必须在 1–10 之间');
     final output = [...entries];
     var completed = output.where((e) => e.target?.isNotEmpty == true).length;
     onProgress?.call(completed, output.length);
@@ -77,7 +78,10 @@ class TranslationService {
             protected,
             sourceLanguage: sourceLanguage,
             targetLanguage: targetLanguage,
-            glossary: glossary,
+            glossary: filterGlossaryPerBatch
+                ? Map.fromEntries(glossary.entries.where((term) =>
+                    indexes.any((index) => output[index].source.toLowerCase().contains(term.key.toLowerCase()))))
+                : glossary,
             maxRetries: maxRetries,
           );
           for (var i = 0; i < indexes.length; i++) {
@@ -100,7 +104,7 @@ class TranslationService {
       }
     }
 
-    final workerCount = maxConcurrentBatches.clamp(1, 4).toInt();
+    final workerCount = maxConcurrentBatches.clamp(1, 10).toInt();
     await Future.wait([
       for (var i = 0; i < workerCount; i++) worker(),
     ]);
