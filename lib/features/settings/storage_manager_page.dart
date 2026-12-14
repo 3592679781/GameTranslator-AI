@@ -114,7 +114,7 @@ class _StorageManagerPageState extends ConsumerState<StorageManagerPage> {
                 TextButton.icon(
                   onPressed: _loading ? null : _cleanTempScans,
                   icon: const Icon(Icons.cleaning_services_outlined),
-                  label: const Text('清理残留扫描'),
+                  label: const Text('清理过期扫描'),
                 ),
               ],
             ),
@@ -290,7 +290,7 @@ class _StorageManagerPageState extends ConsumerState<StorageManagerPage> {
       context: context,
       builder: (context) => AlertDialog(
         title: const Text('清理 APK 检查残留？'),
-        content: const Text('只会删除应用临时目录中 apk_scan_ 开头的检查文件夹，不会删除已导入的 APK 工作目录。'),
+        content: const Text('只会删除超过 24 小时的 apk_scan_ 检查临时文件夹，不会删除正在使用的检查任务或已导入的 APK 工作目录。'),
         actions: [
           TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('取消')),
           FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('清理')),
