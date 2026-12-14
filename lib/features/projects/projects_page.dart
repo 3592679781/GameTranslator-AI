@@ -120,7 +120,7 @@ class _ProjectsPageState extends ConsumerState<ProjectsPage> {
       setState(() {
         entries = found;
         message = found.isEmpty && current.engineId == 'xunity'
-            ? '已识别 Unity 游戏，但没有找到 XUnity 翻译缓存。请先安装/运行 XUnity.AutoTranslator，或检查 BepInEx/Translation、AutoTranslator/Translation 目录。Unity 原生资源解析尚未启用。'
+            ? '已识别 Unity 游戏，但没有找到 XUnity 翻译缓存。请先安装/运行 XUnity.AutoTranslator，或检查 BepInEx/Translation、BepInEx/config/Translation、AutoTranslator/Translation、Plugins/Translation 或 UnityInjector/Config/Translation。Unity 原生资源解析尚未启用。'
             : '文本提取完成：${found.length} 条';
       });
       ref.read(projectSessionProvider.notifier).setEntries(found);
@@ -185,7 +185,7 @@ class _ProjectsPageState extends ConsumerState<ProjectsPage> {
     SliverPadding(padding: const EdgeInsets.fromLTRB(20, 0, 20, 24), sliver: SliverList(delegate: SliverChildListDelegate([
       const _EngineCard(icon: Icons.account_tree_outlined, name: 'RPG Maker MV / MZ', detail: 'JSON 地图事件、数据库与系统文本；支持对白、选项和滚动文本。', formats: 'data/*.json、MapInfos、Tilesets、Animations 等。', limitations: '加密/封包项目、XP / VX / VX Ace 的 Ruby Marshal 数据尚不支持；插件自定义结构需逐款验证。'),
       const _EngineCard(icon: Icons.article_outlined, name: 'Ren’Py', detail: '读取 game/tl 下生成的 old / new 翻译对照，并保护引号、转义和多行文本。', formats: 'game/tl/**/*.rpy。', limitations: '.rpa 归档和编译后的 .rpyc 不支持；不是完整 Python 语法解析器。'),
-      const _EngineCard(icon: Icons.videogame_asset_outlined, name: 'Unity + XUnity.AutoTranslator', detail: '识别 Unity 游戏，并导入/写回 XUnity 翻译缓存。', formats: 'BepInEx/Translation、AutoTranslator/Translation 等目录中的文本缓存。', limitations: '必须有 XUnity 文本缓存；不解析 Mono / IL2CPP 程序集、AssetBundle 或 Unity 原生序列化资源。'),
+      const _EngineCard(icon: Icons.videogame_asset_outlined, name: 'Unity + XUnity.AutoTranslator', detail: '识别 Unity 游戏，并导入/写回 XUnity 翻译缓存。', formats: 'BepInEx、AutoTranslator、IPA Plugins、UnityInjector 等目录中的文本缓存。', limitations: '必须先安装并运行 XUnity，且游戏目录中已有文本缓存；目前支持 BepInEx、IPA、UnityInjector 常见缓存目录。不解析 Mono / IL2CPP 程序集、AssetBundle 或 Unity 原生序列化资源。'),
       const _EngineCard(icon: Icons.grid_view_outlined, name: 'Godot', detail: '通过标准本地化表提取和写回文本。', formats: 'CSV、PO 本地化文件。', limitations: '.tscn / .tres 场景资源和编译后的 .translation / .mo 暂不支持。'),
       const _EngineCard(icon: Icons.dashboard_outlined, name: 'Visionaire Studio', detail: '通过结构化本地化表提取和写回文本。', formats: 'CSV、PO 本地化文件。', limitations: '专有二进制项目资源暂不支持。'),
       const _EngineCard(icon: Icons.menu_book_outlined, name: 'TyranoScript', detail: '解析 KAG 风格脚本对白，保护控制标签和参数。', formats: '.ks 脚本。', limitations: '自定义插件标签和特殊方言需要真实游戏验证。'),
