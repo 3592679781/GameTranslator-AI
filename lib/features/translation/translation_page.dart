@@ -279,7 +279,7 @@ class _TranslationPageState extends ConsumerState<TranslationPage> {
       final alternateClients = profiles
           .where((profile) =>
               profile.settings.apiKeys.isNotEmpty &&
-              profile.settings.provider == 'ai' &&
+              (profile.settings.provider == 'ai' || profile.settings.provider == 'custom') &&
               (profile.settings.baseUrl != settings.baseUrl ||
                   profile.settings.model != settings.model ||
                   profile.settings.apiKeys.join() != settings.apiKeys.join()))
