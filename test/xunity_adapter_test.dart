@@ -33,9 +33,9 @@ void main() {
       final dir = Directory('${root.path}/BepInEx/Translation/zh/Text');
       await dir.create(recursive: true);
       final file = File('${dir.path}/escape.txt');
-      await file.writeAsString(r'Literal\\n=Value\\n' + '\\n' +
-          r'Escaped\=Key=Value\=Part' + '\\n' +
-          r'Unknown\q=Keep\q' + '\\n');
+      await file.writeAsString(r'Literal\\n=Value\\n' + '\n' +
+          r'Escaped\=Key=Value\=Part' + '\n' +
+          r'Unknown\q=Keep\q' + '\n');
       final entries = await XUnityAdapter().extract(root.path);
       expect(entries.map((e) => e.source), containsAll([
         r'Literal\n',
@@ -67,8 +67,8 @@ Directory=CustomCache\{Lang}\Text
       final dir = Directory('${root.path}/BepInEx/Translation/zh/Text');
       await dir.create(recursive: true);
       final archive = Archive()
-        ..add(ArchiveFile.string('Text/zip-cache.txt', 'ZipHello=Hello\\r\\nZipSecond=Second\\r\\n'))
-        ..add(ArchiveFile.string('readme.txt', 'Keep=Original\\n'));
+        ..add(ArchiveFile.string('Text/zip-cache.txt', 'ZipHello=Hello\r\nZipSecond=Second\r\n'))
+        ..add(ArchiveFile.string('readme.txt', 'Keep=Original\n'));
       final zipFile = File('${dir.path}/package.zip');
       await zipFile.writeAsBytes(ZipEncoder().encodeBytes(archive));
 
@@ -91,9 +91,9 @@ Directory=CustomCache\{Lang}\Text
       expect(await backup.exists(), isTrue);
       final updated = ZipDecoder().decodeBytes(await zipFile.readAsBytes(), verify: true, throwOnError: true);
       final textFile = updated.files.singleWhere((entry) => entry.name == 'Text/zip-cache.txt');
-      expect(utf8.decode(textFile.content as List<int>), 'ZipHello=压缩包你好\\r\\nZipSecond=Second\\r\\n');
+      expect(utf8.decode(textFile.content as List<int>), 'ZipHello=压缩包你好\r\nZipSecond=Second\r\n');
       final readme = updated.files.singleWhere((entry) => entry.name == 'readme.txt');
-      expect(utf8.decode(readme.content as List<int>), 'Keep=Original\\n');
+      expect(utf8.decode(readme.content as List<int>), 'Keep=Original\n');
     });
 
     test('write-back preserves CRLF and creates backup', () async {
