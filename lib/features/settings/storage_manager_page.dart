@@ -175,6 +175,24 @@ class _StorageManagerPageState extends ConsumerState<StorageManagerPage> {
                 ),
               ),
           ],
+          if (item.kind == StorageItemKind.renpyApkWorkspace && !item.isActive) ...[
+            const SizedBox(height: 12),
+            const Divider(),
+            Align(alignment: Alignment.centerLeft, child: Text('可单独清理，保留其他提取资源')),
+            const SizedBox(height: 6),
+            if (item.sourceApkBytes > 0)
+              SizedBox(width: double.infinity, child: OutlinedButton.icon(
+                onPressed: () => _cleanupRenpyPart(item, sourceApk: true),
+                icon: const Icon(Icons.delete_outline),
+                label: Text('删除 APK 原件副本（${StorageManagerService.formatBytes(item.sourceApkBytes)}）'),
+              )),
+            if (item.rebuildBytes > 0)
+              SizedBox(width: double.infinity, child: OutlinedButton.icon(
+                onPressed: () => _cleanupRenpyPart(item, sourceApk: false),
+                icon: const Icon(Icons.delete_sweep_outlined),
+                label: Text('删除重建产物（${StorageManagerService.formatBytes(item.rebuildBytes)}）'),
+              )),
+          ],
           if (item.isActive) ...[
             const SizedBox(height: 8),
             const Align(alignment: Alignment.centerLeft, child: Text('这是当前打开的游戏项目。请先切换项目或关闭当前项目，再进行清理。')),
@@ -215,6 +233,35 @@ class _StorageManagerPageState extends ConsumerState<StorageManagerPage> {
       final freed = await _service.deleteItem(item);
       await _refresh();
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('已清理，释放约 ${StorageManagerService.formatBytes(freed)}')));
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('清理失败：$e')));
+    }
+  }
+
+  Future<void> _cleanupRenpyPart(StorageItem item, {required bool sourceApk}) async {
+    final bytes = sourceApk ? item.sourceApkBytes : item.rebuildBytes;
+    final title = sourceApk ? '删除 APK 原件副本？' : '删除重建产物？';
+    final message = sourceApk
+        ? '将删除应用内部保存的 source.apk（约 ${StorageManagerService.formatBytes(bytes)}），保留已提取的脚本和资源。删除后无法再次基于这份 APK 重建，除非重新导入原 APK。'
+        : '将删除 rebuilt 目录中的未签名和已签名 APK（约 ${StorageManagerService.formatBytes(bytes)}），保留 source.apk 和提取资源，之后仍可重新构建。';
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(title),
+        content: Text(message),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('取消')),
+          FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('确认删除')),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+    try {
+      final freed = sourceApk
+          ? await _service.deleteRenpySourceApk(item)
+          : await _service.deleteRenpyBuildOutputs(item);
+      await _refresh();
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('已释放 ${StorageManagerService.formatBytes(freed)}')));
     } catch (e) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('清理失败：$e')));
     }
