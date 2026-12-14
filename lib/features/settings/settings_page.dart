@@ -324,13 +324,21 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     while (notes.length < items.length) { notes.add(''); }
     final enabled = List.generate(items.length, (i) => i < keyEnabled.length ? keyEnabled[i] : true);
     final limits = List.generate(items.length, (i) => i < keyConcurrencyLimits.length ? keyConcurrencyLimits[i] : 1);
+    var nextActiveIndex = activeApiKeyIndex;
+    if (nextActiveIndex == oldIndex) {
+      nextActiveIndex = newIndex > oldIndex ? newIndex - 1 : newIndex;
+    } else if (oldIndex < nextActiveIndex && newIndex >= nextActiveIndex) {
+      nextActiveIndex--;
+    } else if (oldIndex > nextActiveIndex && newIndex <= nextActiveIndex) {
+      nextActiveIndex++;
+    }
     if (newIndex > oldIndex) newIndex--;
     final key = items.removeAt(oldIndex); items.insert(newIndex, key);
     final note = notes.removeAt(oldIndex); notes.insert(newIndex, note);
     final flag = enabled.removeAt(oldIndex); enabled.insert(newIndex, flag);
     final limit = limits.removeAt(oldIndex); limits.insert(newIndex, limit);
     keys.text = items.join('\n'); keyNotes.text = notes.join('\n');
-    setState(() { keyEnabled = enabled; keyConcurrencyLimits = limits; activeApiKeyIndex = newIndex; });
+    setState(() { keyEnabled = enabled; keyConcurrencyLimits = limits; activeApiKeyIndex = nextActiveIndex; });
   }
 
   Future<void> _pasteKeys() async {
