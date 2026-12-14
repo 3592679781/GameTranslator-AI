@@ -196,7 +196,7 @@ class _ProjectsPageState extends ConsumerState<ProjectsPage> {
       const Card(child: ListTile(leading: Icon(Icons.info_outline), title: Text('兼容性说明'), subtitle: Text('这里列出的是已接入的适配器及其文件级支持范围，不代表支持该引擎制作的所有游戏。导入后仍会按实际文件结构识别；未支持的二进制资源不会被当作文本强行修改。'))),
       const Card(child: ListTile(leading: Icon(Icons.shield_outlined), title: Text('安全写回'), subtitle: Text('支持的写回流程会校验原文、先准备备份，再替换文件。建议先备份整个游戏目录。'))),
     ]))),
-  ]);;
+  ]);
 }
 
 class _EngineCard extends StatelessWidget {
