@@ -15,11 +15,41 @@ class TranslationMemoryRepository implements TranslationCache {
 
   @override
   Future<String?> lookup(String source, String sourceLanguage, String targetLanguage) async {
-    final row = await database.customSelect(
-      'SELECT target FROM cache WHERE source_hash = ?',
-      variables: [Variable.withString(_hash(source, sourceLanguage, targetLanguage))],
-    ).getSingleOrNull();
-    return row?.read<String>('target');
+    final normalized = TranslationTextNormalizer.normalize(source);
+    return (await lookupMany([normalized], sourceLanguage, targetLanguage))[normalized];
+  }
+
+  @override
+  Future<Map<String, String>> lookupMany(
+    List<String> sources,
+    String sourceLanguage,
+    String targetLanguage,
+  ) async {
+    final normalizedSources = sources
+        .map(TranslationTextNormalizer.normalize)
+        .where((source) => source.isNotEmpty)
+        .toSet()
+        .toList();
+    final results = <String, String>{};
+    // SQLite builds commonly cap bound variables at 999; leave room for language args.
+    for (var offset = 0; offset < normalizedSources.length; offset += 500) {
+      final chunk = normalizedSources.skip(offset).take(500).toList();
+      final placeholders = List.filled(chunk.length, '?').join(',');
+      final variables = <Variable<Object>>[
+        Variable.withString(sourceLanguage),
+        Variable.withString(targetLanguage),
+        for (final source in chunk)
+          Variable.withString(_hash(source, sourceLanguage, targetLanguage)),
+      ];
+      final rows = await database.customSelect(
+        'SELECT source_text, target FROM cache WHERE source_language = ? AND target_language = ? AND source_hash IN ($placeholders)',
+        variables: variables,
+      ).get();
+      for (final row in rows) {
+        results[row.read<String>('source_text')] = row.read<String>('target');
+      }
+    }
+    return results;
   }
 
   @override

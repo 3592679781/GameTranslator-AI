@@ -29,6 +29,11 @@ class _Memory implements TranslationCache {
     return values[_key(source, sourceLanguage, targetLanguage)];
   }
   @override
+  Future<Map<String, String>> lookupMany(List<String> sources, String sourceLanguage, String targetLanguage) async {
+    lookups++;
+    return {for (final source in sources) if (values.containsKey(_key(source, sourceLanguage, targetLanguage))) source: values[_key(source, sourceLanguage, targetLanguage)]!};
+  }
+  @override
   Future<void> save(String source, String target, String sourceLanguage, String targetLanguage, String model) async {
     saves++;
     values[_key(source, sourceLanguage, targetLanguage)] = target;

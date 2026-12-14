@@ -9,6 +9,7 @@ import 'placeholder_guard.dart';
 
 abstract interface class TranslationCache {
   Future<String?> lookup(String source, String sourceLanguage, String targetLanguage);
+  Future<Map<String, String>> lookupMany(List<String> sources, String sourceLanguage, String targetLanguage);
   Future<void> save(String source, String target, String sourceLanguage, String targetLanguage, String model);
 }
 
@@ -79,6 +80,7 @@ class TranslationService {
     final uniqueIndexes = <int>[];
     final duplicateGroups = <String, List<int>>{};
     final duplicateKeys = <int, String>{};
+    final normalizedByKey = <String, String>{};
     for (var i = 0; i < output.length; i++) {
       final entry = output[i];
       if (entry.target?.isNotEmpty == true) continue;
@@ -89,15 +91,31 @@ class TranslationService {
         output[i] = entry.copyWith(target: fixed, status: EntryStatus.translated);
         continue;
       }
-      final cached = await _cache?.lookup(normalized, sourceLanguage, targetLanguage);
-      if (cached != null && cached.isNotEmpty) {
-        output[i] = entry.copyWith(target: cached, status: EntryStatus.translated);
-        continue;
-      }
       final key = '$sourceLanguage|$targetLanguage|$normalized';
       duplicateGroups.putIfAbsent(key, () => <int>[]).add(i);
-      duplicateKeys[i] = key;
-      if (duplicateGroups[key]!.length == 1) uniqueIndexes.add(i);
+      normalizedByKey[key] = normalized;
+    }
+
+    // Deduplicate first, then resolve all unique cache keys in one bounded set of DB queries.
+    final cachedTranslations = await _cache?.lookupMany(
+      normalizedByKey.values.toSet().toList(),
+      sourceLanguage,
+      targetLanguage,
+    ) ?? const <String, String>{};
+    for (final groupEntry in duplicateGroups.entries) {
+      final key = groupEntry.key;
+      final indexes = groupEntry.value;
+      final normalized = normalizedByKey[key]!;
+      final cached = cachedTranslations[normalized];
+      if (cached != null && cached.isNotEmpty) {
+        for (final index in indexes) {
+          output[index] = output[index].copyWith(target: cached, status: EntryStatus.translated);
+        }
+      } else {
+        final representative = indexes.first;
+        uniqueIndexes.add(representative);
+        duplicateKeys[representative] = key;
+      }
     }
     var completed = output.where((entry) => entry.target?.isNotEmpty == true).length;
     onProgress?.call(completed, output.length);
