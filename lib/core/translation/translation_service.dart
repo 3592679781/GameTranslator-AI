@@ -210,14 +210,36 @@ class TranslationService {
         }
 
         if (attempt < maxRetries) {
-          await Future<void>.delayed(
-            Duration(milliseconds: 700 * (1 << attempt)),
-          );
+          await Future<void>.delayed(_retryDelay(error, attempt));
         }
       }
     }
 
     throw lastError ?? const FormatException('翻译批次失败，未获得有效结果。');
+  }
+
+  Duration _retryDelay(Object error, int attempt) {
+    // Respect provider Retry-After when present (commonly returned with HTTP 429).
+    if (error is DioException) {
+      final raw = error.response?.headers.value('retry-after')?.trim();
+      if (raw != null && raw.isNotEmpty) {
+        final seconds = num.tryParse(raw);
+        if (seconds != null) {
+          return Duration(
+            milliseconds: (seconds * 1000).round().clamp(500, 60000),
+          );
+        }
+        final date = DateTime.tryParse(raw);
+        if (date != null) {
+          final remaining = date.difference(DateTime.now()).inMilliseconds;
+          if (remaining > 0) {
+            return Duration(milliseconds: remaining.clamp(500, 60000));
+          }
+        }
+      }
+    }
+    // Exponential backoff with a bounded delay to avoid hammering a throttled API.
+    return Duration(milliseconds: (700 * (1 << attempt)).clamp(700, 15000));
   }
 
   bool _containsGlossaryTerm(String text, String term) {
