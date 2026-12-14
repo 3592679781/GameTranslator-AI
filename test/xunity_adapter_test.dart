@@ -1,0 +1,69 @@
+import 'dart:io';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:game_translator_ai/core/models/entry.dart';
+import 'package:game_translator_ai/engines/xunity/xunity_adapter.dart';
+
+void main() {
+  group('XUnity adapter', () {
+    late Directory root;
+    setUp(() async { root = await Directory.systemTemp.createTemp('xunity_adapter_'); });
+    tearDown(() async { if (await root.exists()) await root.delete(recursive: true); });
+
+    test('detects Unity marker without claiming cache exists', () async {
+      await File('${root.path}/UnityCrashHandler64.exe').writeAsBytes([1, 2, 3]);
+      final adapter = XUnityAdapter();
+      expect(await adapter.detect(root.path), isTrue);
+      expect(await adapter.extract(root.path), isEmpty);
+    });
+
+    test('extracts BepInEx and IPA layouts with escaped equals', () async {
+      final a = Directory('${root.path}/BepInEx/Translation/zh/Text');
+      final b = Directory('${root.path}/Plugins/Translation/zh/Text');
+      await a.create(recursive: true);
+      await b.create(recursive: true);
+      await File('${root.path}/BepInEx/Translation/zh/Text/cache.txt').writeAsString('Hello=你好\r\nA\\=B=译文\r\n');
+      await File('${root.path}/Plugins/Translation/zh/Text/ipa.txt').writeAsString('Welcome=欢迎\n');
+      final entries = await XUnityAdapter().extract(root.path);
+      expect(entries.map((e) => e.source), containsAll(['Hello', 'A=B', 'Welcome']));
+    });
+
+    test('write-back preserves CRLF and creates backup', () async {
+      final dir = Directory('${root.path}/BepInEx/Translation/zh/Text');
+      await dir.create(recursive: true);
+      final file = File('${root.path}/BepInEx/Translation/zh/Text/cache.txt');
+      const original = 'Hello=Hello\r\nSecond=Second\r\n';
+      await file.writeAsString(original);
+      final entry = TranslationEntry(id: 'one', file: 'BepInEx/Translation/zh/Text/cache.txt', locator: 'line:1', source: 'Hello', target: '你好');
+      await XUnityAdapter().apply(root.path, [entry], createBackup: true);
+      expect(await file.readAsString(), 'Hello=你好\r\nSecond=Second\r\n');
+      expect(await File(file.path + '.game-translator.bak').readAsString(), original);
+    });
+
+    test('rejects stale source before backup or replacement', () async {
+      final dir = Directory('${root.path}/BepInEx/Translation/zh/Text');
+      await dir.create(recursive: true);
+      final file = File('${root.path}/BepInEx/Translation/zh/Text/cache.txt');
+      await file.writeAsString('Changed=Hello\n');
+      final entry = TranslationEntry(id: 'one', file: 'BepInEx/Translation/zh/Text/cache.txt', locator: 'line:1', source: 'Hello', target: '你好');
+      await expectLater(XUnityAdapter().apply(root.path, [entry], createBackup: true), throwsA(isA<FormatException>()));
+      expect(await file.readAsString(), 'Changed=Hello\n');
+      expect(await File(file.path + '.game-translator.bak').exists(), isFalse);
+    });
+
+    test('preflights every file before changing the first file', () async {
+      final dir = Directory('${root.path}/BepInEx/Translation/zh/Text');
+      await dir.create(recursive: true);
+      final first = File('${root.path}/BepInEx/Translation/zh/Text/a.txt');
+      final second = File('${root.path}/BepInEx/Translation/zh/Text/b.txt');
+      await first.writeAsString('First=First\n');
+      await second.writeAsString('Second=Changed\n');
+      final entries = [
+        TranslationEntry(id: '1', file: 'BepInEx/Translation/zh/Text/a.txt', locator: 'line:1', source: 'First', target: '第一'),
+        TranslationEntry(id: '2', file: 'BepInEx/Translation/zh/Text/b.txt', locator: 'line:1', source: 'Second', target: '第二'),
+      ];
+      await expectLater(XUnityAdapter().apply(root.path, entries, createBackup: true), throwsA(isA<FormatException>()));
+      expect(await first.readAsString(), 'First=First\n');
+      expect(await File(first.path + '.game-translator.bak').exists(), isFalse);
+    });
+  });
+}
