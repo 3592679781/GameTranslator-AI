@@ -20,16 +20,16 @@ void main() {
       final indexOffset = headerLength + payload.length;
       final pickle = _rpa2Pickle('game/tl/english.rpy', headerLength, payload.length);
       final index = ZLibEncoder().convert(pickle);
-      final header = ascii.encode('RPA-2.0 \${indexOffset.toRadixString(16).padLeft(16, '0')}');
-      final archive = File('\${temp.path}/scripts.rpa');
+      final header = ascii.encode('RPA-2.0 ${indexOffset.toRadixString(16).padLeft(16, '0')}');
+      final archive = File('${temp.path}/scripts.rpa');
       await archive.writeAsBytes([...header, ...payload, ...index]);
-      final output = Directory('\${temp.path}/out');
+      final output = Directory('${temp.path}/out');
 
       final result = await RenpyRpaExtractor().extractScripts(archive, output);
       expect(result.version, '2.0');
       expect(result.rpyCount, 1);
       expect(result.rpycCount, 0);
-      expect(await File('\${output.path}/game/tl/english.rpy').readAsString(), script);
+      expect(await File('${output.path}/game/tl/english.rpy').readAsString(), script);
     });
 
     test('rejects unsupported pickle opcodes without writing files', () async {
@@ -38,10 +38,10 @@ void main() {
       final indexOffset = headerLength + payload.length;
       final pickle = [0x80, 0x02, 0x63, 0x2e]; // PROTO 2, GLOBAL, STOP
       final index = ZLibEncoder().convert(pickle);
-      final header = ascii.encode('RPA-2.0 \${indexOffset.toRadixString(16).padLeft(16, '0')}');
-      final archive = File('\${temp.path}/unsafe.rpa');
+      final header = ascii.encode('RPA-2.0 ${indexOffset.toRadixString(16).padLeft(16, '0')}');
+      final archive = File('${temp.path}/unsafe.rpa');
       await archive.writeAsBytes([...header, ...payload, ...index]);
-      final output = Directory('\${temp.path}/out');
+      final output = Directory('${temp.path}/out');
 
       await expectLater(
         RenpyRpaExtractor().extractScripts(archive, output),
