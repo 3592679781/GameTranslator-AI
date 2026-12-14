@@ -8,9 +8,14 @@ class TranslationCacheEntry {
   const TranslationCacheEntry({
     required this.source, required this.sourceLanguage, required this.targetLanguage,
     required this.target, required this.model, required this.updatedAt,
+    this.projectId = 'global', this.isLocked = false, this.lastUsedAt = 0, this.glossaryStale = false,
   });
   final String source, sourceLanguage, targetLanguage, target, model;
   final int updatedAt;
+  final String projectId;
+  final bool isLocked;
+  final int lastUsedAt;
+  final bool glossaryStale;
 }
 
 class CacheImportPreview {
@@ -20,13 +25,71 @@ class CacheImportPreview {
   int get conflicts => updated;
 }
 
+enum CacheRetentionMode { none, session, bounded, days7, days30, days90, unlimited }
+
+class CachePolicy {
+  const CachePolicy({this.mode = CacheRetentionMode.bounded, this.maxEntries = 20000, this.maxBytes = 50 * 1024 * 1024});
+  final CacheRetentionMode mode;
+  final int maxEntries;
+  final int maxBytes;
+  Map<String, dynamic> toJson() => {'mode': mode.name, 'maxEntries': maxEntries, 'maxBytes': maxBytes};
+  factory CachePolicy.fromJson(Map<String, dynamic> json) => CachePolicy(
+    mode: CacheRetentionMode.values.firstWhere((v) => v.name == json['mode'], orElse: () => CacheRetentionMode.bounded),
+    maxEntries: ((json['maxEntries'] as num?)?.toInt() ?? 20000).clamp(100, 1000000),
+    maxBytes: ((json['maxBytes'] as num?)?.toInt() ?? 50 * 1024 * 1024).clamp(1024 * 1024, 2 * 1024 * 1024 * 1024),
+  );
+}
+
+class CacheUsage {
+  const CacheUsage({required this.entries, required this.bytes});
+  final int entries;
+  final int bytes;
+  String get formattedBytes => bytes < 1024 * 1024
+      ? '${(bytes / 1024).toStringAsFixed(1)} KB'
+      : '${(bytes / (1024 * 1024)).toStringAsFixed(1)} MB';
+}
+
 class TranslationMemoryRepository implements TranslationCache {
   TranslationMemoryRepository(this.database);
   final AppDatabase database;
+  String _projectId = 'global';
+  static bool _sessionInitialized = false;
+  static const _policyKey = 'translation_cache_policy_v1';
+  static const _activeProjectKey = 'translation_cache_active_project_v1';
 
-  String _hash(String source, String sourceLanguage, String targetLanguage) {
+  Future<void> activateProject(String projectId) async {
+    final policy = await loadPolicy();
+    if (policy.mode == CacheRetentionMode.session) {
+      if (!_sessionInitialized) {
+        await database.customStatement("DELETE FROM cache WHERE project_id <> 'global'");
+        _sessionInitialized = true;
+      }
+      final rows = await database.customSelect('SELECT value FROM settings WHERE key = ?', variables: [Variable.withString(_activeProjectKey)]).get();
+      final previous = rows.isEmpty ? null : rows.first.read<String>('value');
+      if (previous != null && previous != projectId) {
+        await database.customStatement('DELETE FROM cache WHERE project_id = ?', [previous]);
+      }
+      await database.customStatement('INSERT INTO settings(key, value) VALUES(?, ?) ON CONFLICT(key) DO UPDATE SET value=excluded.value', [_activeProjectKey, projectId]);
+    }
+    _projectId = projectId;
+    await _enforcePolicy(policy);
+  }
+
+  Future<CachePolicy> loadPolicy() async {
+    final rows = await database.customSelect('SELECT value FROM settings WHERE key = ?', variables: [Variable.withString(_policyKey)]).get();
+    if (rows.isEmpty) return const CachePolicy();
+    try { return CachePolicy.fromJson(Map<String, dynamic>.from(jsonDecode(rows.first.read<String>('value')) as Map)); }
+    catch (_) { return const CachePolicy(); }
+  }
+
+  Future<void> savePolicy(CachePolicy policy) async {
+    await database.customStatement('INSERT INTO settings(key, value) VALUES(?, ?) ON CONFLICT(key) DO UPDATE SET value=excluded.value', [_policyKey, jsonEncode(policy.toJson())]);
+    await _enforcePolicy(policy);
+  }
+
+  String _hash(String source, String sourceLanguage, String targetLanguage, [String? projectId]) {
     final normalized = TranslationTextNormalizer.normalize(source);
-    return sha256.convert(utf8.encode('$sourceLanguage|$targetLanguage|$normalized')).toString();
+    return sha256.convert(utf8.encode('${projectId ?? _projectId}|$sourceLanguage|$targetLanguage|$normalized')).toString();
   }
 
   @override
@@ -43,15 +106,19 @@ class TranslationMemoryRepository implements TranslationCache {
       final chunk = normalizedSources.skip(offset).take(500).toList();
       final placeholders = List.filled(chunk.length, '?').join(',');
       final variables = <Variable<Object>>[
-        Variable.withString(sourceLanguage), Variable.withString(targetLanguage),
+        Variable.withString(_projectId), Variable.withString(sourceLanguage), Variable.withString(targetLanguage),
         for (final source in chunk) Variable.withString(_hash(source, sourceLanguage, targetLanguage)),
       ];
       final rows = await database.customSelect(
-        'SELECT source_text, target FROM cache WHERE source_language = ? AND target_language = ? AND source_hash IN ($placeholders)',
+        'SELECT source_text, target FROM cache WHERE project_id = ? AND source_language = ? AND target_language = ? AND source_hash IN ($placeholders)',
         variables: variables,
       ).get();
       for (final row in rows) { results[row.read<String>('source_text')] = row.read<String>('target'); }
+      if (chunk.isNotEmpty) {
+        await database.customStatement('UPDATE cache SET last_used_at = ? WHERE project_id = ? AND source_hash IN ($placeholders)', [DateTime.now().millisecondsSinceEpoch, _projectId, ...chunk.map((s) => _hash(s, sourceLanguage, targetLanguage))]);
+      }
     }
+    await _enforcePolicy(await loadPolicy());
     return results;
   }
 
@@ -59,20 +126,27 @@ class TranslationMemoryRepository implements TranslationCache {
   Future<void> save(String source, String target, String sourceLanguage, String targetLanguage, String model) async {
     final normalized = TranslationTextNormalizer.normalize(source);
     if (normalized.isEmpty || target.trim().isEmpty) return;
+    final policy = await loadPolicy();
+    if (policy.mode == CacheRetentionMode.none) return;
+    final now = DateTime.now().millisecondsSinceEpoch;
     await database.customStatement('''
-      INSERT INTO cache(source_hash, source_text, source_language, target_language, target, model, updated_at)
-      VALUES(?, ?, ?, ?, ?, ?, ?)
+      INSERT INTO cache(source_hash, source_text, source_language, target_language, target, model, updated_at, project_id, is_locked, last_used_at, glossary_stale)
+      VALUES(?, ?, ?, ?, ?, ?, ?, ?, 0, ?, 0)
       ON CONFLICT(source_hash) DO UPDATE SET source_text=excluded.source_text,
-      target=excluded.target, model=excluded.model, updated_at=excluded.updated_at
+      target=excluded.target, model=excluded.model, updated_at=excluded.updated_at,
+      last_used_at=excluded.last_used_at
+      WHERE cache.is_locked = 0
     ''', [_hash(normalized, sourceLanguage, targetLanguage), normalized, sourceLanguage,
-      targetLanguage, target, model, DateTime.now().millisecondsSinceEpoch]);
+      targetLanguage, target, model, now, _projectId, now]);
+    await _enforcePolicy(policy);
   }
 
-  Future<int> count({String query = ''}) async {
+  Future<int> count({String query = '', bool allProjects = false}) async {
     final q = query.trim();
     final row = await database.customSelect(
-      'SELECT COUNT(*) AS total FROM cache ${q.isEmpty ? '' : 'WHERE source_text LIKE ? OR target LIKE ?'}',
+      'SELECT COUNT(*) AS total FROM cache WHERE ${allProjects ? '1=1' : 'project_id = ?'}${q.isEmpty ? '' : ' AND (source_text LIKE ? OR target LIKE ?)'}',
       variables: [
+        if (!allProjects) Variable.withString(_projectId),
         if (q.isNotEmpty) Variable.withString('%$q%'),
         if (q.isNotEmpty) Variable.withString('%$q%'),
       ],
@@ -82,24 +156,25 @@ class TranslationMemoryRepository implements TranslationCache {
 
   Future<int> countContainingSource(String term) async {
     final row = await database.customSelect(
-      'SELECT COUNT(*) AS total FROM cache WHERE source_text LIKE ?',
-      variables: [Variable.withString('%$term%')],
+      'SELECT COUNT(*) AS total FROM cache WHERE project_id = ? AND source_text LIKE ?',
+      variables: [Variable.withString(_projectId), Variable.withString('%$term%')],
     ).getSingle();
     return row.read<int>('total');
   }
 
   Future<int> deleteContainingSource(String term) async {
     final count = await countContainingSource(term);
-    await database.customStatement('DELETE FROM cache WHERE source_text LIKE ?', ['%$term%']);
+    await database.customStatement('DELETE FROM cache WHERE project_id = ? AND is_locked = 0 AND source_text LIKE ?', [_projectId, '%$term%']);
     return count;
   }
 
-  Future<List<TranslationCacheEntry>> list({int limit = 100, int offset = 0, String query = ''}) async {
+  Future<List<TranslationCacheEntry>> list({int limit = 100, int offset = 0, String query = '', bool allProjects = false}) async {
     final q = query.trim();
     final rows = await database.customSelect(
-      'SELECT source_text, source_language, target_language, target, model, updated_at FROM cache '
-      '${q.isEmpty ? '' : 'WHERE source_text LIKE ? OR target LIKE ?'} ORDER BY updated_at DESC LIMIT ? OFFSET ?',
+      'SELECT source_text, source_language, target_language, target, model, updated_at, project_id, is_locked, last_used_at, glossary_stale FROM cache '
+      'WHERE ${allProjects ? '1=1' : 'project_id = ?'}${q.isEmpty ? '' : ' AND (source_text LIKE ? OR target LIKE ?)'} ORDER BY updated_at DESC LIMIT ? OFFSET ?',
       variables: [
+        if (!allProjects) Variable.withString(_projectId),
         if (q.isNotEmpty) Variable.withString('%$q%'),
         if (q.isNotEmpty) Variable.withString('%$q%'),
         Variable.withInt(limit), Variable.withInt(offset),
@@ -109,30 +184,99 @@ class TranslationMemoryRepository implements TranslationCache {
       source: r.read<String>('source_text'), sourceLanguage: r.read<String>('source_language'),
       targetLanguage: r.read<String>('target_language'), target: r.read<String>('target'),
       model: r.read<String>('model'), updatedAt: r.read<int>('updated_at'),
+      projectId: r.read<String>('project_id'), isLocked: r.read<int>('is_locked') != 0,
+      lastUsedAt: r.read<int>('last_used_at'), glossaryStale: r.read<int>('glossary_stale') != 0,
     )).toList();
   }
 
   Future<void> updateEntry(TranslationCacheEntry entry, String target) async {
     await database.customStatement(
-      'UPDATE cache SET target = ?, updated_at = ? WHERE source_hash = ?',
-      [target, DateTime.now().millisecondsSinceEpoch, _hash(entry.source, entry.sourceLanguage, entry.targetLanguage)],
+      'UPDATE cache SET target = ?, updated_at = ?, last_used_at = ?, is_locked = 1, glossary_stale = 0 WHERE source_hash = ? AND project_id = ?',
+      [target, DateTime.now().millisecondsSinceEpoch, DateTime.now().millisecondsSinceEpoch, _hash(entry.source, entry.sourceLanguage, entry.targetLanguage, entry.projectId), entry.projectId],
     );
   }
 
   Future<void> deleteEntry(TranslationCacheEntry entry) async {
     await database.customStatement('DELETE FROM cache WHERE source_hash = ?',
-      [_hash(entry.source, entry.sourceLanguage, entry.targetLanguage)]);
+      [_hash(entry.source, entry.sourceLanguage, entry.targetLanguage, entry.projectId)]);
   }
 
-  Future<int> clear() async {
-    final before = await count();
-    await database.customStatement('DELETE FROM cache');
-    return before;
+  Future<CacheUsage> usage({bool allProjects = false}) async {
+    final rows = await database.customSelect(
+      'SELECT COUNT(*) AS total, COALESCE(SUM(length(source_text) + length(target)), 0) AS bytes FROM cache WHERE ${allProjects ? '1=1' : 'project_id = ?'}',
+      variables: [if (!allProjects) Variable.withString(_projectId)],
+    ).get();
+    return CacheUsage(entries: rows.first.read<int>('total'), bytes: rows.first.read<int>('bytes'));
+  }
+
+  Future<int> clear({bool allProjects = false, bool onlyUnlocked = false, bool onlyStale = false}) async {
+    final where = <String>[];
+    final vars = <Variable<Object>>[];
+    if (!allProjects) { where.add('project_id = ?'); vars.add(Variable.withString(_projectId)); }
+    if (onlyUnlocked) where.add('is_locked = 0');
+    if (onlyStale) where.add('glossary_stale = 1');
+    final clause = where.isEmpty ? '' : ' WHERE ${where.join(' AND ')}';
+    final before = await database.customSelect('SELECT COUNT(*) AS total FROM cache$clause', variables: vars).getSingle();
+    await database.customStatement('DELETE FROM cache$clause', vars.map((v) => v.value).toList());
+    return before.read<int>('total');
+  }
+
+  Future<void> markGlossaryStale(TranslationCacheEntry entry) async {
+    await database.customStatement('UPDATE cache SET glossary_stale = 1 WHERE source_hash = ? AND project_id = ?',
+      [_hash(entry.source, entry.sourceLanguage, entry.targetLanguage, entry.projectId), entry.projectId]);
+  }
+
+  Future<void> saveLocked(String source, String target, String sourceLanguage, String targetLanguage, String model) async {
+    final normalized = TranslationTextNormalizer.normalize(source);
+    if (normalized.isEmpty || target.trim().isEmpty) return;
+    final now = DateTime.now().millisecondsSinceEpoch;
+    await database.customStatement('''
+      INSERT INTO cache(source_hash, source_text, source_language, target_language, target, model, updated_at, project_id, is_locked, last_used_at, glossary_stale)
+      VALUES(?, ?, ?, ?, ?, ?, ?, ?, 1, ?, 0)
+      ON CONFLICT(source_hash) DO UPDATE SET target=excluded.target, model=excluded.model,
+      updated_at=excluded.updated_at, last_used_at=excluded.last_used_at, is_locked=1, glossary_stale=0
+    ''', [_hash(normalized, sourceLanguage, targetLanguage), normalized, sourceLanguage, targetLanguage, target, model, now, _projectId, now]);
+  }
+
+  Future<void> _enforcePolicy(CachePolicy policy) async {
+    if (policy.mode == CacheRetentionMode.none) {
+      await database.customStatement('DELETE FROM cache WHERE project_id = ? AND is_locked = 0', [_projectId]);
+      return;
+    }
+    if (policy.mode == CacheRetentionMode.days7 || policy.mode == CacheRetentionMode.days30 || policy.mode == CacheRetentionMode.days90) {
+      final days = policy.mode == CacheRetentionMode.days7 ? 7 : policy.mode == CacheRetentionMode.days30 ? 30 : 90;
+      final cutoff = DateTime.now().subtract(Duration(days: days)).millisecondsSinceEpoch;
+      await database.customStatement('DELETE FROM cache WHERE project_id = ? AND is_locked = 0 AND last_used_at < ?', [_projectId, cutoff]);
+      return;
+    }
+    if (policy.mode != CacheRetentionMode.bounded) return;
+    final rows = await database.customSelect(
+      'SELECT source_hash, length(source_text) + length(target) AS bytes FROM cache WHERE project_id = ? AND is_locked = 0 ORDER BY CASE WHEN length(source_text) <= 120 THEN 0 ELSE 1 END, last_used_at DESC',
+      variables: [Variable.withString(_projectId)],
+    ).get();
+    var kept = 0;
+    var bytes = 0;
+    final remove = <String>[];
+    for (final row in rows) {
+      final size = row.read<int>('bytes');
+      if (kept >= policy.maxEntries || bytes + size > policy.maxBytes) {
+        remove.add(row.read<String>('source_hash'));
+      } else {
+        kept++;
+        bytes += size;
+      }
+    }
+    for (var i = 0; i < remove.length; i += 400) {
+      final chunk = remove.skip(i).take(400).toList();
+      if (chunk.isEmpty) continue;
+      final placeholders = List.filled(chunk.length, '?').join(',');
+      await database.customStatement('DELETE FROM cache WHERE project_id = ? AND source_hash IN ($placeholders)', [_projectId, ...chunk]);
+    }
   }
 
   Future<String> exportJson() async {
     final rows = await database.customSelect(
-      'SELECT source_text, source_language, target_language, target, model, updated_at FROM cache ORDER BY updated_at DESC',
+      'SELECT source_text, source_language, target_language, target, model, updated_at, project_id, is_locked FROM cache ORDER BY updated_at DESC',
     ).get();
     return const JsonEncoder.withIndent('  ').convert({
       'format': 'game-translator-memory-v1',
@@ -140,6 +284,7 @@ class TranslationMemoryRepository implements TranslationCache {
         'source': r.read<String>('source_text'), 'sourceLanguage': r.read<String>('source_language'),
         'targetLanguage': r.read<String>('target_language'), 'target': r.read<String>('target'),
         'model': r.read<String>('model'), 'updatedAt': r.read<int>('updated_at'),
+        'projectId': r.read<String>('project_id'), 'isLocked': r.read<int>('is_locked') != 0,
       }).toList(),
     });
   }
@@ -160,6 +305,7 @@ class TranslationMemoryRepository implements TranslationCache {
         'source': source, 'sourceLanguage': sl, 'targetLanguage': tl, 'target': target,
         'model': item['model']?.toString() ?? 'imported',
         'updatedAt': (item['updatedAt'] as num?)?.toInt() ?? DateTime.now().millisecondsSinceEpoch,
+        'isLocked': item['isLocked'] == true,
       };
     }
     final existingTargets = <String, String>{};
@@ -168,8 +314,8 @@ class TranslationMemoryRepository implements TranslationCache {
       final chunk = hashes.skip(offset).take(500).toList();
       final placeholders = List.filled(chunk.length, '?').join(',');
       final rows = await database.customSelect(
-        'SELECT source_hash, target FROM cache WHERE source_hash IN ($placeholders)',
-        variables: [for (final hash in chunk) Variable.withString(hash)],
+        'SELECT source_hash, target FROM cache WHERE project_id = ? AND source_hash IN ($placeholders)',
+        variables: [Variable.withString(_projectId), for (final hash in chunk) Variable.withString(hash)],
       ).get();
       for (final row in rows) {
         existingTargets[row.read<String>('source_hash')] = row.read<String>('target');
@@ -194,20 +340,22 @@ class TranslationMemoryRepository implements TranslationCache {
         final hash = _hash(source, sl, tl);
         final statement = overwrite
             ? '''
-              INSERT INTO cache(source_hash, source_text, source_language, target_language, target, model, updated_at)
-              VALUES(?, ?, ?, ?, ?, ?, ?)
+              INSERT INTO cache(source_hash, source_text, source_language, target_language, target, model, updated_at, project_id, is_locked, last_used_at, glossary_stale)
+              VALUES(?, ?, ?, ?, ?, ?, ?, ?, 0, ?, 0)
               ON CONFLICT(source_hash) DO UPDATE SET source_text=excluded.source_text,
-              target=excluded.target, model=excluded.model, updated_at=excluded.updated_at
+              target=excluded.target, model=excluded.model, updated_at=excluded.updated_at,
+              last_used_at=excluded.last_used_at WHERE cache.is_locked = 0
             '''
             : '''
-              INSERT OR IGNORE INTO cache(source_hash, source_text, source_language, target_language, target, model, updated_at)
-              VALUES(?, ?, ?, ?, ?, ?, ?)
+              INSERT OR IGNORE INTO cache(source_hash, source_text, source_language, target_language, target, model, updated_at, project_id, is_locked, last_used_at, glossary_stale)
+              VALUES(?, ?, ?, ?, ?, ?, ?, ?, 0, ?, 0)
             ''';
         await database.customStatement(statement, [
-          hash, source, sl, tl, item['target'], item['model'], item['updatedAt'],
+          hash, source, sl, tl, item['target'], item['model'], item['updatedAt'], _projectId, item['updatedAt'],
         ]);
       }
     });
+    await _enforcePolicy(await loadPolicy());
     return preview.added + (overwrite ? preview.updated : 0);
   }
 
