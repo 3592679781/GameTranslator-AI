@@ -189,10 +189,9 @@ class _GlossaryPageState extends ConsumerState<GlossaryPage> with SingleTickerPr
   }
 
   bool _cacheMismatch(TranslationCacheEntry entry) {
-    for (final term in terms) {
-      if (!term.enabled || term.protect || term.lang == 'protect') continue;
-      if (entry.source.toLowerCase().contains(term.source.toLowerCase()) &&
-          !entry.target.toLowerCase().contains(term.target.toLowerCase())) return true;
+    final applicable = GlossaryRepository.selectPromptTerms(terms, [entry.source], entry.sourceLanguage);
+    for (final term in applicable.entries) {
+      if (!entry.target.toLowerCase().contains(term.value.toLowerCase())) return true;
     }
     return false;
   }
@@ -251,8 +250,10 @@ class _GlossaryPageState extends ConsumerState<GlossaryPage> with SingleTickerPr
         ));
         if (mode == 'merge' || mode == 'replace') {
           final count = await ref.read(glossaryRepositoryProvider).importJson(controller.text, overwriteConflicts: mode == 'replace');
+          await ref.read(translationMemoryRepositoryProvider).markAllStale();
           await _loadTerms();
-          _snack('术语导入完成：写入 $count 条');
+          await _loadCache(reset: true);
+          _snack('术语导入完成：写入 $count 条；相关缓存已标记待检查');
         }
       } catch (e) { _snack('术语导入失败：$e'); }
     }
@@ -337,6 +338,35 @@ class _GlossaryPageState extends ConsumerState<GlossaryPage> with SingleTickerPr
     };
     await _loadCache(reset: true);
     _snack('已清理 $removed 条缓存');
+  }
+
+  Future<void> _editCacheLimits() async {
+    final entries = TextEditingController(text: cachePolicy.maxEntries.toString());
+    final megabytes = TextEditingController(text: (cachePolicy.maxBytes / (1024 * 1024)).round().toString());
+    final approved = await showDialog<bool>(context: context, builder: (ctx) => AlertDialog(
+      title: const Text('设置缓存上限'),
+      content: Column(mainAxisSize: MainAxisSize.min, children: [
+        TextField(controller: entries, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: '最大条数', helperText: '建议 20,000 条')),
+        TextField(controller: megabytes, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: '最大占用（MB）', helperText: '建议 50 MB')),
+      ]),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('取消')),
+        FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('保存')),
+      ],
+    ));
+    if (approved == true) {
+      final maxEntries = int.tryParse(entries.text)?.clamp(100, 1000000).toInt();
+      final maxBytes = int.tryParse(megabytes.text)?.clamp(1, 2048).toInt();
+      if (maxEntries == null || maxBytes == null) {
+        _snack('请输入有效的条数和 MB 数值');
+      } else {
+        final next = CachePolicy(mode: CacheRetentionMode.bounded, maxEntries: maxEntries, maxBytes: maxBytes * 1024 * 1024);
+        await ref.read(translationMemoryRepositoryProvider).savePolicy(next);
+        await _loadCache(reset: true);
+      }
+    }
+    entries.dispose();
+    megabytes.dispose();
   }
 
   Future<void> _changeCacheMode(CacheRetentionMode mode) async {
@@ -424,7 +454,7 @@ class _GlossaryPageState extends ConsumerState<GlossaryPage> with SingleTickerPr
                       }),
                       PopupMenuButton<String>(onSelected:(v) async {
                         if (v == 'edit') await _edit(term:t);
-                        if (v == 'delete') { await ref.read(glossaryRepositoryProvider).delete(t.id); await _loadTerms(); }
+                        if (v == 'delete') { await ref.read(glossaryRepositoryProvider).delete(t.id); await ref.read(translationMemoryRepositoryProvider).markAllStale(); await _loadTerms(); await _loadCache(reset:true); }
                       }, itemBuilder:(_) => const [
                         PopupMenuItem(value:'edit', child:Text('编辑')),
                         PopupMenuItem(value:'delete', child:Text('删除')),
@@ -457,6 +487,7 @@ class _GlossaryPageState extends ConsumerState<GlossaryPage> with SingleTickerPr
                   PopupMenuItem(value: CacheRetentionMode.unlimited, child: Text('全部保存')),
                 ],
               ),
+              IconButton(onPressed:_editCacheLimits, tooltip:'设置条数和空间上限', icon:const Icon(Icons.settings_outlined)),
               IconButton(onPressed:_clearCache, tooltip:'清理缓存', icon:const Icon(Icons.delete_sweep_outlined)),
             ])),
             Expanded(child: ListView.builder(
