@@ -57,6 +57,80 @@ jobs:
               gradle_text = gradle.read_text().replace('minSdk = flutter.minSdkVersion', 'minSdk = 24')
               gradle.write_text(gradle_text)
           PYCODE
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.10'
+      - name: Prepare offline Ren'Py decompiler
+        run: |
+          git clone --filter=blob:none https://github.com/cnfatal/rpycdec.git /tmp/rpycdec
+          git -C /tmp/rpycdec checkout 0551ab068e015d9f8e5bb12139d7f4416cec8064
+          mkdir -p build_app/android/app/src/main/python build_app/android/app/src/main/assets/licenses
+          cp -R /tmp/rpycdec/src/. build_app/android/app/src/main/python/
+          cp /tmp/rpycdec/LICENSE build_app/android/app/src/main/assets/licenses/rpycdec-MIT.txt
+          cp tool/renpy/renpy_bridge.py build_app/android/app/src/main/python/renpy_bridge.py
+          python -m compileall -q build_app/android/app/src/main/python
+      - name: Configure embedded Python runtime
+        run: |
+          python3 - <<'PYCODE'
+          from pathlib import Path
+          settings = Path('build_app/android/settings.gradle.kts')
+          if not settings.exists():
+              raise SystemExit('Expected Flutter settings.gradle.kts')
+          text = settings.read_text()
+          if 'id("com.chaquo.python") version' not in text:
+              text = text.replace('pluginManagement {', 'pluginManagement {\n    plugins { id("com.chaquo.python") version "17.2.0" }', 1)
+          if 'https://chaquo.com/maven' not in text:
+              text = text.replace('repositories {', 'repositories {\n        maven { url = uri("https://chaquo.com/maven") }', 1)
+          settings.write_text(text)
+          app = Path('build_app/android/app/build.gradle.kts')
+          text = app.read_text()
+          if 'id("com.chaquo.python")' not in text:
+              text = text.replace('plugins {', 'plugins {\n    id("com.chaquo.python")', 1)
+          if 'abiFilters' not in text:
+              text = text.replace('minSdk = 24', 'minSdk = 24\n        ndk { abiFilters += listOf("arm64-v8a", "x86_64") }', 1)
+          if 'chaquopy {' not in text:
+              text = text.replace('dependencies {', 'chaquopy { defaultConfig { version = "3.10" } }\n\ndependencies {', 1)
+          app.write_text(text)
+          PYCODE
+      - name: Add Ren'Py Python bridge to Android host
+        run: |
+          mkdir -p build_app/android/app/src/main/kotlin/com/gametranslator/game_translator_ai
+          cat > build_app/android/app/src/main/kotlin/com/gametranslator/game_translator_ai/MainActivity.kt <<'KOTLIN'
+          package com.gametranslator.game_translator_ai
+
+          import com.chaquo.python.Python
+          import com.chaquo.python.android.AndroidPlatform
+          import io.flutter.embedding.android.FlutterActivity
+          import io.flutter.embedding.engine.FlutterEngine
+          import io.flutter.plugin.common.MethodChannel
+          import java.util.concurrent.Executors
+
+          class MainActivity : FlutterActivity() {
+              private val renpyExecutor = Executors.newSingleThreadExecutor()
+              override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
+                  super.configureFlutterEngine(flutterEngine)
+                  MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "game_translator_ai/renpy")
+                      .setMethodCallHandler { call, result ->
+                          if (call.method != "extractRpycTranslations") { result.notImplemented(); return@setMethodCallHandler }
+                          val workspace = call.argument<String>("workspace")
+                          val language = call.argument<String>("language") ?: "chinese"
+                          if (workspace.isNullOrBlank()) { result.error("INVALID_WORKSPACE", "Ren'Py workspace is empty", null); return@setMethodCallHandler }
+                          renpyExecutor.execute {
+                              try {
+                                  if (!Python.isStarted()) Python.start(AndroidPlatform(this))
+                                  val output = Python.getInstance().getModule("renpy_bridge")
+                                      .callAttr("extract_rpyc_translations", workspace, language)
+                                      .toJava(String::class.java)
+                                  runOnUiThread { result.success(output) }
+                              } catch (error: Throwable) {
+                                  runOnUiThread { result.error("RPYC_EXTRACTION_FAILED", error.message, error.stackTraceToString()) }
+                              }
+                          }
+                      }
+              }
+              override fun onDestroy() { renpyExecutor.shutdown(); super.onDestroy() }
+          }
+          KOTLIN
       - name: Resolve dependencies
         working-directory: build_app
         run: flutter pub get
