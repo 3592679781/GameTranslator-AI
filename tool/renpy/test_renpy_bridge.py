@@ -1,0 +1,68 @@
+"""Unit tests for the Android Ren'Py Python bridge without game files."""
+import json
+import logging
+import sys
+import tempfile
+import types
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+from renpy_bridge import extract_rpyc_translations
+
+
+class RenpyBridgeTests(unittest.TestCase):
+    def test_uses_game_directory_and_reports_extraction_statistics(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            game = root / "game"
+            game.mkdir()
+            fake = types.ModuleType("rpycdec.translate")
+            calls = {}
+
+            def extract(game_dir, output_dir, language, **kwargs):
+                calls.update(game_dir=game_dir, output_dir=output_dir, language=language, **kwargs)
+                return {
+                    "files_processed": 2, "dialogues_found": 7,
+                    "strings_found": 3, "dialogues_written": 7,
+                    "strings_written": 3, "tl_dir": str(game / "tl" / "chinese"),
+                }
+
+            fake.extract_translations = extract
+            package = types.ModuleType("rpycdec")
+            package.__path__ = []
+            with patch.dict(sys.modules, {"rpycdec": package, "rpycdec.translate": fake}):
+                result = json.loads(extract_rpyc_translations(str(root)))
+
+            self.assertEqual(calls["game_dir"], str(game))
+            self.assertEqual(calls["output_dir"], str(game))
+            self.assertEqual(calls["language"], "chinese")
+            self.assertTrue(calls["include_dialogues"])
+            self.assertTrue(calls["include_strings"])
+            self.assertEqual(result["dialoguesFound"], 7)
+            self.assertEqual(result["stringsFound"], 3)
+            self.assertEqual(result["filesProcessed"], 2)
+
+    def test_accepts_workspace_without_nested_game_directory(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            fake = types.ModuleType("rpycdec.translate")
+            calls = {}
+            def extract(game_dir, output_dir, language, **kwargs):
+                calls["game_dir"] = game_dir
+                return {"files_processed": 0, "dialogues_found": 0, "strings_found": 0}
+            fake.extract_translations = extract
+            package = types.ModuleType("rpycdec")
+            package.__path__ = []
+            with patch.dict(sys.modules, {"rpycdec": package, "rpycdec.translate": fake}):
+                result = json.loads(extract_rpyc_translations(str(root)))
+            self.assertEqual(calls["game_dir"], str(root))
+            self.assertEqual(result["dialoguesFound"], 0)
+
+    def test_rejects_missing_workspace(self):
+        with self.assertRaisesRegex(ValueError, "workspace does not exist"):
+            extract_rpyc_translations("/path/that/does/not/exist")
+
+
+if __name__ == "__main__":
+    unittest.main()
