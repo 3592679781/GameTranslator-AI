@@ -1,0 +1,90 @@
+import 'dart:convert';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:game_translator_ai/core/models/entry.dart';
+import 'package:game_translator_ai/core/translation/llm_client.dart';
+import 'package:game_translator_ai/core/translation/translation_service.dart';
+
+class _FakeClient extends LlmClient {
+  _FakeClient() : super(const LlmConfig(baseUrl: 'https://example.invalid/v1', model: 'test-model', apiKeys: ['test-key']));
+  int calls = 0;
+  List<Map<String, String>> lastItems = const [];
+  @override
+  Future<List<String>> translateBatch(List<Map<String, String>> items, {
+    required String sourceLanguage, required String targetLanguage, Map<String, String> glossary = const {},
+  }) async {
+    calls++;
+    lastItems = items;
+    return items.map((item) => '译:${item['source']}').toList();
+  }
+}
+
+class _Memory implements TranslationCache {
+  final Map<String, String> values = {};
+  int lookups = 0;
+  int saves = 0;
+  String _key(String source, String from, String to) => '$from|$to|${TranslationTextNormalizer.normalize(source)}';
+  @override
+  Future<String?> lookup(String source, String sourceLanguage, String targetLanguage) async {
+    lookups++;
+    return values[_key(source, sourceLanguage, targetLanguage)];
+  }
+  @override
+  Future<void> save(String source, String target, String sourceLanguage, String targetLanguage, String model) async {
+    saves++;
+    values[_key(source, sourceLanguage, targetLanguage)] = target;
+  }
+}
+
+TranslationEntry _entry(String id, String source) => TranslationEntry(id: id, file: 'script.txt', locator: id, source: source);
+
+void main() {
+  group('Translation memory pipeline', () {
+    test('normalizes line endings, non-breaking spaces and repeated whitespace', () {
+      expect(TranslationTextNormalizer.normalize('  Hello\u00A0  world\r\n  next\t line  '), 'Hello world\nnext line');
+    });
+    test('exact glossary translation overrides a conflicting cached translation', () async {
+      final client = _FakeClient();
+      final cache = _Memory()..values['English|简体中文|Dragon'] = '缓存里的龙译法';
+      final result = await TranslationService(client, cache: cache).translate(
+        entries: [_entry('1', 'Dragon')], sourceLanguage: 'English', targetLanguage: '简体中文',
+        glossary: const {'Dragon': '术语表固定译法'},
+      );
+      expect(result.single.target, '术语表固定译法');
+      expect(client.calls, 0);
+      expect(cache.lookups, 0);
+      expect(cache.saves, 0);
+    });
+    test('cache hit skips AI translation', () async {
+      final client = _FakeClient();
+      final cache = _Memory()..values['English|简体中文|Hello'] = '你好（缓存）';
+      final result = await TranslationService(client, cache: cache).translate(
+        entries: [_entry('1', 'Hello')], sourceLanguage: 'English', targetLanguage: '简体中文',
+      );
+      expect(result.single.target, '你好（缓存）');
+      expect(client.calls, 0);
+      expect(cache.saves, 0);
+    });
+    test('normalized duplicate lines call AI once and share the validated result', () async {
+      final client = _FakeClient();
+      final cache = _Memory();
+      final result = await TranslationService(client, cache: cache).translate(
+        entries: [_entry('1', 'Hello  world'), _entry('2', 'Hello world')],
+        sourceLanguage: 'English', targetLanguage: '简体中文', contextWindow: 0,
+      );
+      expect(client.calls, 1);
+      expect(result.map((entry) => entry.target).toList(), ['译:Hello  world', '译:Hello  world']);
+      expect(cache.saves, 1);
+    });
+    test('each AI input carries only glossary terms found in that sentence', () async {
+      final client = _FakeClient();
+      await TranslationService(client).translate(
+        entries: [_entry('1', 'Alice met Bob'), _entry('2', 'Carol waved')],
+        sourceLanguage: 'English', targetLanguage: '简体中文',
+        glossary: const {'Alice': '爱丽丝', 'Bob': '鲍勃', 'Carol': '卡萝', 'Unseen': '不应出现'},
+        contextWindow: 0,
+      );
+      expect(jsonDecode(client.lastItems.first['terms']!), {'Alice': '爱丽丝', 'Bob': '鲍勃'});
+      expect(jsonDecode(client.lastItems.last['terms']!), {'Carol': '卡萝'});
+    });
+  });
+}
