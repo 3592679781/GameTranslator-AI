@@ -53,7 +53,7 @@ class XUnityAdapter implements EngineAdapter {
       }
       if (directory == null) continue;
       final expanded = directory!
-          .replaceAll(r'\\', p.separator)
+          .replaceAll('\\\\', p.separator)
           .replaceAll('/', p.separator)
           .replaceAll('{Lang}', language)
           .replaceAll('{lang}', language);
@@ -84,7 +84,7 @@ class XUnityAdapter implements EngineAdapter {
   Future<List<TranslationEntry>> extract(String root) async {
     final result = <TranslationEntry>[];
     final seen = <String>{};
-    for (final directory in _translationRoots(root)) {
+    for (final directory in await _translationRoots(root)) {
       if (!await directory.exists()) continue;
       await for (final entity in directory.list(recursive: true, followLinks: false)) {
         if (entity is! File || !entity.path.toLowerCase().endsWith('.txt')) continue;
