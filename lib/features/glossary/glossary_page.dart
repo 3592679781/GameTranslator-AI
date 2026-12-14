@@ -7,6 +7,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/storage/glossary_repository.dart';
 import '../../core/storage/storage_providers.dart';
 import '../../core/storage/translation_memory_repository.dart';
+import '../../core/models/entry.dart';
+import '../../core/translation/llm_client.dart';
+import '../../core/translation/translation_service.dart';
 import '../projects/project_session.dart';
 
 class GlossaryPage extends ConsumerStatefulWidget {
@@ -117,7 +120,7 @@ class _GlossaryPageState extends ConsumerState<GlossaryPage> with SingleTickerPr
       await repo.save(id: term?.id, source: source.text, target: target.text, note: note.text,
         category: categoryController.text.trim().isEmpty ? '自定义' : categoryController.text.trim(),
         lang: term?.lang ?? 'all', protect: term?.protect ?? false, enabled: term?.enabled ?? true);
-      if (term != null && term.target != target.text.trim()) {
+      if (term != null && (term.target != target.text.trim() || term.source != source.text.trim() || term.lang != term.lang)) {
         final affected = await ref.read(translationMemoryRepositoryProvider).markContainingSourceStale(term.source);
         if (affected > 0 && mounted) {
           _snack('已标记 $affected 条相关缓存为「与术语表不一致」，原译文已保留；可逐条选择按新术语重翻。');
@@ -146,6 +149,43 @@ class _GlossaryPageState extends ConsumerState<GlossaryPage> with SingleTickerPr
       await _loadCache(reset: true);
     }
     controller.dispose();
+  }
+
+  Future<void> _retranslateCacheEntry(TranslationCacheEntry entry) async {
+    if (entry.isLocked) {
+      final approved = await showDialog<bool>(context: context, builder: (ctx) => AlertDialog(
+        title: const Text('覆盖锁定译文？'),
+        content: const Text('这条缓存已被手动校对并锁定。明确重翻后会用新译文替换它，并解除锁定。'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('取消')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('确认重翻')),
+        ],
+      ));
+      if (approved != true) return;
+    }
+    try {
+      final settings = await ref.read(settingsRepositoryProvider).load();
+      if (settings.apiKeys.isEmpty) throw StateError('请先在设置中配置 API Key');
+      final glossaryRepository = ref.read(glossaryRepositoryProvider);
+      final terms = await glossaryRepository.load();
+      final glossary = GlossaryRepository.selectPromptTerms(terms, [entry.source], entry.sourceLanguage);
+      final translated = await TranslationService(LlmClient(settings.toLlmConfig())).translate(
+        entries: [TranslationEntry(id: 'cache-retranslate', file: 'cache', locator: 'cache', source: entry.source)],
+        sourceLanguage: entry.sourceLanguage,
+        targetLanguage: entry.targetLanguage,
+        glossary: glossary,
+        batchSize: 1,
+        maxConcurrentBatches: 1,
+        maxRetries: settings.maxRetries,
+      );
+      final target = translated.single.target;
+      if (target == null || target.trim().isEmpty) throw StateError('模型没有返回有效译文');
+      await ref.read(translationMemoryRepositoryProvider).replaceAfterRetranslation(entry, target, settings.model);
+      await _loadCache(reset: true);
+      _snack('已按当前术语表重新翻译并更新缓存');
+    } catch (e) {
+      _snack('重翻失败，原缓存已保留：$e');
+    }
   }
 
   bool _cacheMismatch(TranslationCacheEntry entry) {
@@ -442,10 +482,10 @@ class _GlossaryPageState extends ConsumerState<GlossaryPage> with SingleTickerPr
                   trailing:PopupMenuButton<String>(onSelected:(v) async {
                     if(v=='edit') await _editCache(e);
                     if(v=='delete') {await ref.read(translationMemoryRepositoryProvider).deleteEntry(e); await _loadCache(reset:true);}
-                    if(v=='repair') {await ref.read(translationMemoryRepositoryProvider).markGlossaryStale(e); await _loadCache(reset:true); _snack('已标记待重翻，原译文已保留');}
+                    if(v=='repair') {await _retranslateCacheEntry(e);}
                   }, itemBuilder:(_)=>[
                     const PopupMenuItem(value:'edit',child:Text('编辑译文')),
-                    if(mismatch) const PopupMenuItem(value:'repair',child:Text('标记为待重翻')),
+                    if(mismatch) const PopupMenuItem(value:'repair',child:Text('一键用新术语重翻')),
                     const PopupMenuItem(value:'delete',child:Text('删除')),
                   ]),
                 ));
