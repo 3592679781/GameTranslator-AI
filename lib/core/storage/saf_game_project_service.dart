@@ -10,6 +10,7 @@ import '../../engines/renpy/renpy_adapter.dart';
 import '../../engines/renpy/renpy_apk_inspector.dart';
 import '../../engines/renpy/renpy_apk_extractor.dart';
 import '../../engines/renpy/renpy_rpa_extractor.dart';
+import '../../engines/renpy/renpy_apk_rebuilder.dart';
 import '../../engines/xunity/xunity_adapter.dart';
 import '../../engines/structured/po_csv_adapter.dart';
 import '../../engines/kag/kag_adapter.dart';
@@ -341,6 +342,24 @@ class SafGameProjectService {
       if (await workspace.exists()) await workspace.delete(recursive: true);
       rethrow;
     }
+  }
+
+  Future<RenpyApkRebuildResult> rebuildRenpyApk({
+    required RenpyApkImportResult imported,
+    void Function(int completed, int total, String path)? onProgress,
+  }) {
+    final output = File(p.join(
+      imported.directory.path,
+      'rebuilt',
+      'game-translated-unsigned.apk',
+    ));
+    return RenpyApkRebuilder().rebuild(
+      sourceApk: imported.sourceApk,
+      workspace: imported.directory,
+      assetRoot: imported.assetRoot,
+      outputApk: output,
+      onProgress: onProgress,
+    );
   }
 
   Future<List<RenpyRpaBatchItem>> extractRenpyRpaArchives(
