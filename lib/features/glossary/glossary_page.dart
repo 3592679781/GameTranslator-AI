@@ -23,6 +23,7 @@ class _GlossaryPageState extends ConsumerState<GlossaryPage> with SingleTickerPr
   final Set<int> selected = {};
   bool loading = true;
   bool cacheLoading = true;
+  bool _builtInsEnsured = false;
   String category = '全部';
   int cacheTotal = 0;
   int cacheOffset = 0;
@@ -49,7 +50,10 @@ class _GlossaryPageState extends ConsumerState<GlossaryPage> with SingleTickerPr
   Future<void> _loadTerms() async {
     try {
       final repo = ref.read(glossaryRepositoryProvider);
-      await repo.ensureBuiltInTerms();
+      if (!_builtInsEnsured) {
+        await repo.ensureBuiltInTerms();
+        _builtInsEnsured = true;
+      }
       final result = await repo.load();
       if (mounted) setState(() { terms = result; loading = false; });
     } catch (e) {
