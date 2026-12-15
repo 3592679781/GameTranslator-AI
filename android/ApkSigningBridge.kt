@@ -148,6 +148,7 @@ class ApkSigningBridge(private val activity: Activity) {
             android.content.pm.PackageManager.GET_META_DATA
         ) ?: throw IllegalStateException("Android 无法解析该 APK，文件可能损坏或不是有效安装包")
         val appInfo = info.applicationInfo
+            ?: throw IllegalStateException("APK 缺少有效的 ApplicationInfo")
         appInfo.sourceDir = apk.absolutePath
         appInfo.publicSourceDir = apk.absolutePath
         val label = activity.packageManager.getApplicationLabel(appInfo).toString()
