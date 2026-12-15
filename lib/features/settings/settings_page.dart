@@ -582,7 +582,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     finally { if (mounted) setState(() => testing = false); }
   }
 
-  @override void dispose() { base.dispose(); model.dispose(); keys.dispose(); keyNotes.dispose(); region.dispose(); profileName.dispose(); super.dispose(); }
+  @override void dispose() { base.dispose(); model.dispose(); keys.dispose(); keyNotes.dispose(); region.dispose(); profileName.dispose(); modelSearchController.dispose(); super.dispose(); }
 
   @override Widget build(BuildContext context) => ListView(padding: const EdgeInsets.all(20), children: [
     Text('设置', style: Theme.of(context).textTheme.headlineMedium?.copyWith(fontWeight: FontWeight.w800)),
@@ -809,15 +809,4 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     Card(child: Column(children: const [ListTile(leading: Icon(Icons.security_outlined), title: Text('密钥安全'), subtitle: Text('API Key 使用 flutter_secure_storage，通过 Android Keystore 保护。')), Divider(height: 1), ListTile(leading: Icon(Icons.palette_outlined), title: Text('外观'), subtitle: Text('跟随系统深色 / 浅色模式')), Divider(height: 1), ListTile(leading: Icon(Icons.info_outline), title: Text('版本'), subtitle: Text('GameTranslator AI · 0.1.0 · 开发中'))])),
   ]);
 
-  @override
-  void dispose() {
-    base.dispose();
-    model.dispose();
-    keys.dispose();
-    keyNotes.dispose();
-    region.dispose();
-    profileName.dispose();
-    modelSearchController.dispose();
-    super.dispose();
-  }
 }
