@@ -57,7 +57,21 @@ class AppShell extends StatefulWidget {
 
 class _AppShellState extends State<AppShell> {
   int index = 0;
-  static const pages = [ProjectsPage(), TranslationPage(), AgentPage(), TranslatedFilesPage(), GlossaryPage(), SettingsPage()];
+  final _translationPageKey = GlobalKey<TranslationPageState>();
+  late final pages = <Widget>[
+    const ProjectsPage(),
+    TranslationPage(key: _translationPageKey),
+    AgentPage(onStartTranslation: _startTranslationFromAgent),
+    const TranslatedFilesPage(),
+    const GlossaryPage(),
+    const SettingsPage(),
+  ];
+
+  Future<void> _startTranslationFromAgent() async {
+    setState(() => index = 1);
+    await WidgetsBinding.instance.endOfFrame;
+    await _translationPageKey.currentState?.startFromAgent();
+  }
   static const labels = ['项目', '翻译', 'Agent', '已翻译文件', '术语表', '设置'];
   static const icons = [Icons.folder_outlined, Icons.translate, Icons.smart_toy_outlined, Icons.snippet_folder_outlined, Icons.menu_book_outlined, Icons.tune];
 
