@@ -142,6 +142,7 @@ typedef AgentToolExecutor = Future<Map<String, dynamic>> Function(
 );
 
 typedef AgentToolProgress = void Function(String toolName, int step);
+typedef AgentToolCheckpoint = Future<void> Function(int step, List<Map<String, dynamic>> transcript);
 
 class AgentToolLoop {
   AgentToolLoop(this.client, {
@@ -159,6 +160,7 @@ class AgentToolLoop {
     required AgentToolExecutor executeTool,
     required AgentRunControl control,
     AgentToolProgress? onProgress,
+    AgentToolCheckpoint? onCheckpoint,
   }) async {
     final transcript = messages.map((item) => Map<String,dynamic>.from(item)).toList();
     var totalCalls = 0;
@@ -171,6 +173,7 @@ class AgentToolLoop {
       );
       transcript.add({'role':'assistant', ...response.rawMessage});
       if (!response.hasToolCalls) {
+        await onCheckpoint?.call(step, transcript);
         return AgentToolLoopResult(text:response.content ?? '',steps:step,toolCalls:totalCalls);
       }
       for (final call in response.toolCalls) {
@@ -200,6 +203,7 @@ class AgentToolLoop {
           transcript.add({'role':'tool','tool_call_id':call.id,'content':jsonEncode({'ok':false,'error':error.toString()})});
         }
       }
+      await onCheckpoint?.call(step, transcript);
     }
     return AgentToolLoopResult(text:'Agent 已达到最大循环步数 $maxSteps，为避免无限调用已停止。',steps:maxSteps,toolCalls:totalCalls);
   }
