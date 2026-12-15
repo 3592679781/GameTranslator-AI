@@ -309,13 +309,42 @@ class TranslationPageState extends ConsumerState<TranslationPage> {
           ]
         : retryOnly.where((index) => index >= 0 && index < session.entries.length).toList()..sort();
     final entriesToTranslate = entryIndexes.map((index) => session.entries[index]).toList();
+    final repository = ref.read(entryRepositoryProvider);
+    final projectId = repository.projectIdFor(project.rootUri);
     if (entriesToTranslate.isEmpty) {
-      setState(() {
-        message = retryOnly == null
-            ? '当前项目没有待翻译条目，已完成的译文不会重复发送 API。'
-            : '没有可重新翻译的失败条目。';
-        messageOk = true;
-      });
+      if (retryOnly == null) {
+        // Backfill existing project translations even when no API work remains.
+        try {
+          final settings = await ref.read(settingsRepositoryProvider).load();
+          final cacheRepository = ref.read(translationMemoryRepositoryProvider);
+          await cacheRepository.activateProject(projectId);
+          final completedEntries = session.entries.where((entry) =>
+            entry.source.trim().isNotEmpty && entry.target?.trim().isNotEmpty == true
+          ).toList();
+          final policyAllowsWrites = await cacheRepository.canWrite();
+          if (policyAllowsWrites && completedEntries.isNotEmpty) {
+            await cacheRepository.saveMany(
+              completedEntries.map((entry) => translation.TranslationCacheWrite(
+                source: entry.source, target: entry.target!,
+                locked: entry.status == EntryStatus.edited,
+              )).toList(),
+              sourceLanguage: sourceLanguage.trim().isEmpty ? 'auto' : sourceLanguage.trim(),
+              targetLanguage: targetLanguage.trim().isEmpty ? '简体中文' : targetLanguage.trim(),
+              model: settings.model.isEmpty ? 'imported-project' : settings.model,
+            );
+          }
+          if (mounted) setState(() {
+            message = policyAllowsWrites
+              ? '当前没有待翻译条目。已将 ${completedEntries.length} 条现有译文补入缓存；不会重复调用 API。'
+              : '当前缓存策略为“不保存”，现有译文未写入缓存；已有缓存不会被清理。';
+            messageOk = true;
+          });
+        } catch (error) {
+          if (mounted) setState(() { message = '没有待翻译条目，但补写缓存失败：$error'; messageOk = false; });
+        }
+      } else {
+        setState(() { message = '没有可重新翻译的失败条目。'; messageOk = true; });
+      }
       return;
     }
     final control = translation.TranslationTaskControl();
