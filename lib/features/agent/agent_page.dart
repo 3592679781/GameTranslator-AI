@@ -495,7 +495,20 @@ class _AgentPageState extends ConsumerState<AgentPage> {
           if(mounted) setState(()=>_activeToolLabel='第 $step 步 · 正在调用：$tool');
           unawaited(_recordAgentEvent('agent_tool_call','第 $step 步调用工具：$tool'));
         },
+        onCheckpoint:(step,checkpointMessages) async {
+          final activeProject=ref.read(projectSessionProvider).project;
+          final activeProjectId=activeProject==null ? null : ref.read(entryRepositoryProvider).projectIdFor(activeProject.rootUri);
+          await settingsRepository.saveAgentTaskCheckpoint(_conversationId, {
+            'conversationId':_conversationId,
+            'projectId':activeProjectId,
+            'step':step,
+            'messages':checkpointMessages,
+            'updatedAt':DateTime.now().millisecondsSinceEpoch,
+            'status':'checkpointed',
+          });
+        },
       );
+      await settingsRepository.clearAgentTaskCheckpoint(_conversationId);
       await _recordDailyUsage();
       final route=llmClient.lastSuccessfulRoute ?? '${settings.provider} · ${settings.model}';
       if(mounted) setState(()=>_modelLabel='实际使用：$route');
