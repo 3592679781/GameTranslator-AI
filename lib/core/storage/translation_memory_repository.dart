@@ -387,8 +387,11 @@ class TranslationMemoryRepository implements TranslationCache, LockAwareTranslat
   }
 
   Future<CacheImportPreview> previewImport(String content) async {
-    // Decode, normalize, deduplicate and hash large JSON files away from the UI isolate.
-    final parsed = await Isolate.run(() => _decodeCacheImport(content, _projectId));
+    // Capture only sendable values. Reading _projectId inside the closure would
+    // capture `this`, which also carries the Drift database connection and cannot
+    // be sent to another isolate.
+    final projectId = _projectId;
+    final parsed = await Isolate.run(() => _decodeCacheImport(content, projectId));
     final entries = (parsed['entries'] as List).cast<Map<String, dynamic>>();
     final hashes = (parsed['hashes'] as List).cast<String>();
     final existingTargets = <String, String>{};
