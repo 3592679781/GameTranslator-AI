@@ -311,9 +311,21 @@ class _AgentPageState extends ConsumerState<AgentPage> {
           ),
         );
         if(approved!=true) return {'saved':false,'cancelled':true,'message':'用户取消了保存'};
+        final projectId=ref.read(entryRepositoryProvider).projectIdFor(project.rootUri);
+        await ref.read(settingsRepositoryProvider).saveAgentUndoSnapshot(id, {
+          'projectId': projectId,
+          'id': entry.id,
+          'file': entry.file,
+          'locator': entry.locator,
+          'source': entry.source,
+          'speaker': entry.speaker,
+          'target': entry.target,
+          'context': entry.context,
+          'status': entry.status.name,
+          'savedAt': DateTime.now().millisecondsSinceEpoch,
+        });
         _agentUndoEntries[id]=entry;
         final updated=entry.copyWith(target:translation,status:EntryStatus.edited);
-        final projectId=ref.read(entryRepositoryProvider).projectIdFor(project.rootUri);
         await ref.read(entryRepositoryProvider).saveEntries(projectId,[updated]);
         ref.read(projectSessionProvider.notifier).updateEntries(entries.map((e)=>e.id==id?updated:e).toList());
         if(mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(
@@ -345,11 +357,35 @@ class _AgentPageState extends ConsumerState<AgentPage> {
   }
 
   Future<void> _undoAgentTranslation(String id) async {
-    final previous=_agentUndoEntries.remove(id);
     final project=ref.read(projectSessionProvider).project;
-    if(previous==null||project==null) return;
+    if(project==null) return;
     final projectId=ref.read(entryRepositoryProvider).projectIdFor(project.rootUri);
+    final repository=ref.read(settingsRepositoryProvider);
+    final snapshot=await repository.loadAgentUndoSnapshot(id);
+    final previous=_agentUndoEntries[id] ?? (snapshot==null ? null : TranslationEntry(
+      id: snapshot['id'] as String,
+      file: snapshot['file'] as String,
+      locator: snapshot['locator'] as String,
+      source: snapshot['source'] as String,
+      speaker: snapshot['speaker'] as String?,
+      target: snapshot['target'] as String?,
+      context: snapshot['context'] as String?,
+      status: EntryStatus.values.firstWhere(
+        (value)=>value.name==(snapshot['status'] as String? ?? 'fresh'),
+        orElse:()=>EntryStatus.fresh,
+      ),
+    ));
+    if(previous==null) {
+      if(mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('没有找到可恢复的 Agent 备份')));
+      return;
+    }
+    if(snapshot!=null && snapshot['projectId']!=projectId) {
+      if(mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('当前项目与备份项目不一致，已阻止撤销')));
+      return;
+    }
     await ref.read(entryRepositoryProvider).saveEntries(projectId,[previous]);
+    await repository.deleteAgentUndoSnapshot(id);
+    _agentUndoEntries.remove(id);
     final current=ref.read(projectSessionProvider);
     ref.read(projectSessionProvider.notifier).updateEntries(current.entries.map((e)=>e.id==id?previous:e).toList());
     if(mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('已撤销 Agent 译文保存')));
