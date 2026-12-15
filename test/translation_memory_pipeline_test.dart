@@ -212,6 +212,28 @@ void main() {
       expect(stats?.cacheHits, 1);
       expect(stats?.apiRequests, 0);
     });
+    test('keeps already translated entries and sends only pending entries to the model', () async {
+      final client = _FakeClient();
+      var savedSnapshots = 0;
+      final result = await TranslationService(client).translate(
+        entries: [
+          _entry('1', 'Already translated').copyWith(
+            target: '已经翻译',
+            status: EntryStatus.translated,
+          ),
+          _entry('2', 'Still pending'),
+        ],
+        sourceLanguage: 'English',
+        targetLanguage: '简体中文',
+        contextWindow: 0,
+        onBatchCompleted: (_) async { savedSnapshots++; },
+      );
+      expect(client.calls, 1);
+      expect(client.lastItems.map((item) => item['source']).toList(), ['Still pending']);
+      expect(result.map((entry) => entry.target).toList(), ['已经翻译', '译:Still pending']);
+      expect(savedSnapshots, 1);
+    });
+
     test('cache hit skips AI translation', () async {
       final client = _FakeClient();
       final cache = _Memory()..values['English|简体中文|Hello'] = '你好（缓存）';
