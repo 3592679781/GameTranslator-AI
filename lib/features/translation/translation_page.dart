@@ -70,6 +70,8 @@ class _TranslationPageState extends ConsumerState<TranslationPage> {
   int _cacheWriteFailures = 0;
   int _cacheWriteSkipped = 0;
   String? _cacheWriteError;
+  DateTime? _translationStartedAt;
+  List<int> _failedEntryIndexes = [];
   String? message;
   bool? messageOk;
   String? _activeTaskId;
@@ -253,11 +255,31 @@ class _TranslationPageState extends ConsumerState<TranslationPage> {
     );
   }
 
-  Future<void> _start() async {
+  String _estimatedRemaining() {
+    if (!running || _translationStartedAt == null || completed <= 0 || total <= completed) return '正在计算预计剩余时间…';
+    final elapsed = DateTime.now().difference(_translationStartedAt!).inSeconds;
+    if (elapsed <= 0) return '正在计算预计剩余时间…';
+    final remaining = ((elapsed / completed) * (total - completed)).ceil();
+    if (remaining < 60) return '预计还需 $remaining 秒';
+    final minutes = remaining ~/ 60;
+    final seconds = remaining % 60;
+    if (minutes < 60) return '预计还需 $minutes 分 $seconds 秒';
+    return '预计还需 ${minutes ~/ 60} 小时 ${minutes % 60} 分钟';
+  }
+
+  Future<void> _start({Set<int>? retryOnly}) async {
     final session = ref.read(projectSessionProvider);
     final project = session.project;
     if (project == null || session.entries.isEmpty) {
       setState(() { message = '请先在「项目」页面导入游戏并提取文本'; messageOk = false; });
+      return;
+    }
+    final entryIndexes = retryOnly == null
+        ? List<int>.generate(session.entries.length, (index) => index)
+        : retryOnly.where((index) => index >= 0 && index < session.entries.length).toList()..sort();
+    final entriesToTranslate = entryIndexes.map((index) => session.entries[index]).toList();
+    if (entriesToTranslate.isEmpty) {
+      setState(() { message = '没有可重新翻译的失败条目。'; messageOk = false; });
       return;
     }
     final control = translation.TranslationTaskControl();
@@ -269,14 +291,15 @@ class _TranslationPageState extends ConsumerState<TranslationPage> {
     _activeProjectName = project.name;
     var foregroundStarted = false;
     _control = control;
-    setState(() { running = true; paused = false; completed = session.entries.where((e) => e.target?.isNotEmpty == true).length; total = session.entries.length; _glossaryHits = 0; _cacheHits = 0; _requestBatches = 0; _cacheWrites = 0; _cacheWriteFailures = 0; _cacheWriteSkipped = 0; _cacheWriteError = null; message = '正在准备翻译…'; messageOk = null; });
+    _translationStartedAt = DateTime.now();
+    setState(() { running = true; paused = false; completed = 0; total = entriesToTranslate.length; _glossaryHits = 0; _cacheHits = 0; _requestBatches = 0; _cacheWrites = 0; _cacheWriteFailures = 0; _cacheWriteSkipped = 0; _cacheWriteError = null; message = retryOnly == null ? '正在准备翻译…' : '正在重新翻译 ${entriesToTranslate.length} 条失败文本…'; messageOk = null; });
     try {
       await _recordTaskEvent(
         taskId: taskId,
         projectId: projectId,
         projectName: project.name,
         event: 'started',
-        message: '开始翻译，共 ${session.entries.length} 条文本。',
+        message: retryOnly == null ? '开始翻译，共 ${session.entries.length} 条文本。' : '重新翻译 ${entriesToTranslate.length} 条失败文本。',
         completed: completed,
         total: total,
       );
@@ -310,7 +333,7 @@ class _TranslationPageState extends ConsumerState<TranslationPage> {
         cache: cacheRepository,
       );
       final result = await service.translate(
-        entries: session.entries,
+        entries: entriesToTranslate,
         sourceLanguage: sourceLanguage.trim().isEmpty ? 'auto' : sourceLanguage.trim(),
         targetLanguage: targetLanguage.trim().isEmpty ? '简体中文' : targetLanguage.trim(),
         glossary: glossary,
@@ -334,28 +357,37 @@ class _TranslationPageState extends ConsumerState<TranslationPage> {
           unawaited(ForegroundTranslationService.updateProgress(done, count));
         },
         onBatchCompleted: (updated) async {
-          ref.read(projectSessionProvider.notifier).updateEntries(updated);
-          await repository.saveEntries(projectId, updated);
+          final merged = [...ref.read(projectSessionProvider).entries];
+          for (var i = 0; i < updated.length && i < entryIndexes.length; i++) {
+            merged[entryIndexes[i]] = updated[i];
+          }
+          ref.read(projectSessionProvider.notifier).updateEntries(merged);
+          await repository.saveEntries(projectId, merged);
           await _recordTaskEvent(
             taskId: taskId,
             projectId: projectId,
             projectName: project.name,
             event: 'batch_saved',
             message: '已安全保存翻译批次。',
-            completed: updated.where((entry) => entry.target?.isNotEmpty == true).length,
-            total: updated.length,
+            completed: merged.where((entry) => entry.target?.isNotEmpty == true).length,
+            total: merged.length,
           );
         },
         control: control,
       );
-      ref.read(projectSessionProvider.notifier).updateEntries(result);
+      final mergedResult = [...ref.read(projectSessionProvider).entries];
+      for (var i = 0; i < result.length && i < entryIndexes.length; i++) {
+        mergedResult[entryIndexes[i]] = result[i];
+      }
+      ref.read(projectSessionProvider.notifier).updateEntries(mergedResult);
+      _failedEntryIndexes = [];
       final export = await TranslationExportService().save(
         projectName: project.name,
         engineId: project.engineId,
         engineName: project.engineName,
         sourceLanguage: sourceLanguage,
         targetLanguage: targetLanguage,
-        entries: result,
+        entries: mergedResult,
       );
       if (mounted) setState(() => _lastExport = export);
       await _recordTaskEvent(
@@ -363,11 +395,11 @@ class _TranslationPageState extends ConsumerState<TranslationPage> {
         projectId: projectId,
         projectName: project.name,
         event: 'completed',
-        message: '翻译完成：${result.where((entry) => entry.target?.isNotEmpty == true).length} / ${result.length} 条。',
+        message: '翻译完成：${mergedResult.where((entry) => entry.target?.isNotEmpty == true).length} / ${mergedResult.length} 条。',
         completed: result.where((entry) => entry.target?.isNotEmpty == true).length,
         total: result.length,
       );
-      if (mounted) setState(() { message = '翻译完成：${result.where((e) => e.target?.isNotEmpty == true).length} / ${result.length} 条；结果已导出'; messageOk = true; });
+      if (mounted) setState(() { message = '翻译完成：${mergedResult.where((e) => e.target?.isNotEmpty == true).length} / ${mergedResult.length} 条；结果已导出'; messageOk = true; });
       if (mounted && export.translatedCount > 0) {
         final shouldReplace = await showDialog<bool>(
           context: context,
@@ -384,6 +416,11 @@ class _TranslationPageState extends ConsumerState<TranslationPage> {
       }
     } catch (error) {
       final wasCancelled = error is TranslationCancelledException;
+      if (error is TranslationBatchException) {
+        _failedEntryIndexes = error.entryIndexes
+            .where((index) => index >= 0 && index < entryIndexes.length)
+            .map((index) => entryIndexes[index]).toSet().toList()..sort();
+      }
       final cause = error is TranslationBatchException ? error.cause : error;
       final diagnostic = cause is DioException
           ? ApiErrorFormatter.format(cause, modelId: '当前翻译接口')
@@ -402,7 +439,7 @@ class _TranslationPageState extends ConsumerState<TranslationPage> {
       if (mounted) setState(() {
         message = wasCancelled
             ? '任务已停止，已完成批次已保存，可再次开始续翻。'
-            : '翻译中断：$diagnostic。已完成批次已保存，可再次开始续翻。';
+            : '翻译中断：$diagnostic。已完成批次已保存。${_failedEntryIndexes.isNotEmpty ? '失败条目 ${_failedEntryIndexes.length} 条，可单独重试。' : '可继续翻译剩余文本。'}';
         messageOk = !wasCancelled;
       });
     } finally {
@@ -413,6 +450,7 @@ class _TranslationPageState extends ConsumerState<TranslationPage> {
       _activeTaskId = null;
       _activeProjectId = null;
       _activeProjectName = null;
+      _translationStartedAt = null;
       if (mounted) setState(() { running = false; paused = false; });
     }
   }
@@ -533,6 +571,7 @@ class _TranslationPageState extends ConsumerState<TranslationPage> {
         const SizedBox(height: 14),
         Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [const Text('翻译进度'), Text('$translated / ${entries.length} 条')]),
         const SizedBox(height: 8), LinearProgressIndicator(value: running ? (total == 0 ? null : completed / total) : (entries.isEmpty ? 0 : translated / entries.length)),
+        if (running) Padding(padding: const EdgeInsets.only(top: 6), child: Text(_estimatedRemaining(), style: Theme.of(context).textTheme.bodySmall)),
         const SizedBox(height: 8),
         Wrap(spacing: 14, runSpacing: 4, children: [
           Text('术语命中 $_glossaryHits', style: Theme.of(context).textTheme.bodySmall),
@@ -550,6 +589,14 @@ class _TranslationPageState extends ConsumerState<TranslationPage> {
             child: Text('最近一次缓存错误：$_cacheWriteError', style: Theme.of(context).textTheme.bodySmall?.copyWith(color: Theme.of(context).colorScheme.error)),
           ),
         const SizedBox(height: 14), SizedBox(width: double.infinity, child: FilledButton.icon(onPressed: running || writingBack ? null : _start, icon: Icon(running ? Icons.hourglass_top : Icons.play_arrow), label: Text(running ? '翻译进行中…' : translated > 0 ? '继续 / 翻译剩余条目' : '开始 AI 翻译'))),
+        if (!running && !writingBack && _failedEntryIndexes.isNotEmpty) ...[
+          const SizedBox(height: 8),
+          SizedBox(width: double.infinity, child: OutlinedButton.icon(
+            onPressed: () => _start(retryOnly: _failedEntryIndexes.toSet()),
+            icon: const Icon(Icons.refresh),
+            label: Text('仅重新翻译失败的 ${_failedEntryIndexes.length} 条文本'),
+          )),
+        ],
         if (running) ...[
           const SizedBox(height: 8),
           SizedBox(width: double.infinity, child: OutlinedButton.icon(
