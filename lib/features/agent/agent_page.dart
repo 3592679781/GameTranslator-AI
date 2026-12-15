@@ -6,7 +6,8 @@ import '../../core/translation/llm_client.dart';
 import '../projects/project_session.dart';
 
 class AgentPage extends ConsumerStatefulWidget {
-  const AgentPage({super.key});
+  const AgentPage({super.key, this.onStartTranslation});
+  final Future<void> Function()? onStartTranslation;
 
   @override
   ConsumerState<AgentPage> createState() => _AgentPageState();
@@ -106,6 +107,30 @@ class _AgentPageState extends ConsumerState<AgentPage> {
     } finally {
       if (mounted) setState(() => _sending = false);
     }
+  }
+
+  Future<void> _requestTranslation() async {
+    if (_sending) return;
+    final session = ref.read(projectSessionProvider);
+    if (session.project == null || session.entries.isEmpty) {
+      _addMessage('还没有可翻译的游戏文本。请先到「项目」页面导入游戏并提取文本。', user: false, error: true);
+      return;
+    }
+    final pending = session.entries.where((entry) => entry.target?.trim().isNotEmpty != true).length;
+    final approved = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('确认启动翻译任务'),
+        content: Text('项目：${session.project!.name}\n引擎：${session.project!.engineName}\n文本总数：${session.entries.length}\n待翻译：$pending 条\n\n将使用「翻译」页面当前的语言、模型、并发和缓存设置。已完成条目会自动跳过。'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('取消')),
+          FilledButton(onPressed: () => Navigator.pop(dialogContext, true), child: const Text('确认并开始')),
+        ],
+      ),
+    );
+    if (approved != true || !mounted) return;
+    _addMessage('已确认启动翻译任务。我会调用现有翻译流水线；每批结果仍按原有机制保存，写回游戏目录仍需单独确认。', user: false);
+    await widget.onStartTranslation?.call();
   }
 
   Future<void> _runLocalAudit() async {
@@ -214,6 +239,11 @@ class _AgentPageState extends ConsumerState<AgentPage> {
                     _controller.text = '请分析当前项目的引擎、文本数量、翻译进度和潜在风险。';
                     _send();
                   },
+                ),
+                ActionChip(
+                  avatar: const Icon(Icons.play_circle_outline, size: 17),
+                  label: const Text('开始翻译当前项目'),
+                  onPressed: _sending ? null : _requestTranslation,
                 ),
                 ActionChip(
                   avatar: const Icon(Icons.spellcheck, size: 17),
