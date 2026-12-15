@@ -558,6 +558,16 @@ class _AgentPageState extends ConsumerState<AgentPage> {
         {'role':'user','content':message},
       ];
       final loop=AgentToolLoop(llmClient,maxSteps:10,maxInvalidArgumentRetries:3);
+      final activeProject=ref.read(projectSessionProvider).project;
+      final activeProjectId=activeProject==null ? null : ref.read(entryRepositoryProvider).projectIdFor(activeProject.rootUri);
+      await settingsRepository.saveAgentTaskCheckpoint(_conversationId, {
+        'conversationId':_conversationId,
+        'projectId':activeProjectId,
+        'step':0,
+        'messages':transcript,
+        'updatedAt':DateTime.now().millisecondsSinceEpoch,
+        'status':'running',
+      });
       final result=await loop.run(
         messages:transcript,
         control:control,
