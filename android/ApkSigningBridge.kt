@@ -152,13 +152,12 @@ class ApkSigningBridge(private val activity: Activity) {
             stage = "验证 APK 签名结构"
             stageCode = "VERIFY_FAILED"
             val verification = ApkVerifier.Builder(output).build().verify()
-            if (!verification.isVerified) {
-                val details = verification.errors.joinToString("; ") { it.toString() }
-                throw IllegalStateException("APK 签名验证器报告错误：$details")
-            }
+            // V2-only APKs intentionally omit META-INF/MANIFEST.MF (V1).
+            // Accept only when the V2 signature itself verifies successfully.
             if (!verification.isVerifiedUsingV2Scheme) {
+                val details = verification.errors.joinToString("; ") { it.toString() }
                 throw IllegalStateException(
-                    "APK 未通过 V2 签名验证；本设备版已关闭有问题的 V1 PKCS#7 签名路径"
+                    "APK 未通过 V2 签名验证；验证器错误：${details.ifBlank { "未提供详细错误" }}"
                 )
             }
 
