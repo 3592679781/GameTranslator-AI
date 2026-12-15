@@ -544,7 +544,7 @@ class _ProjectsPageState extends ConsumerState<ProjectsPage> {
           const SizedBox(height: 12),
           SizedBox(width: double.infinity, child: OutlinedButton.icon(
             onPressed: busy ? null : _showApkWorkspaceManager,
-            icon: const Icon(Icons.folder_managed_outlined),
+            icon: const Icon(Icons.folder_open),
             label: const Text('APK 工作区：查看、管理与删除'),
           )),
           const SizedBox(height: 12),
