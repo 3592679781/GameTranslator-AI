@@ -74,7 +74,7 @@ Map<String, Object?> _decodeCacheImport(String content, String projectId) {
   return {'entries': unique.values.toList(), 'hashes': unique.keys.toList()};
 }
 
-class TranslationMemoryRepository implements TranslationCache, LockAwareTranslationCache, GlossaryAwareTranslationCache, TranslationCacheWritePolicy {
+class TranslationMemoryRepository implements TranslationCache, LockAwareTranslationCache, GlossaryAwareTranslationCache, TranslationCacheWritePolicy, BatchTranslationCache {
   TranslationMemoryRepository(this.database);
   final AppDatabase database;
   String _projectId = 'global';
@@ -198,6 +198,50 @@ class TranslationMemoryRepository implements TranslationCache, LockAwareTranslat
     ''', [_hash(normalized, sourceLanguage, targetLanguage), normalized, sourceLanguage,
       targetLanguage, target, model, now, _projectId, now]);
     _pendingSaves++;
+    if (_pendingSaves >= 50) {
+      _pendingSaves = 0;
+      await _enforcePolicy(policy);
+    }
+  }
+
+  @override
+  Future<void> saveMany(List<TranslationCacheWrite> entries, {
+    required String sourceLanguage,
+    required String targetLanguage,
+    required String model,
+  }) async {
+    if (entries.isEmpty) return;
+    final policy = await loadPolicy();
+    if (policy.mode == CacheRetentionMode.none) return;
+    const chunkSize = 80;
+    final now = DateTime.now().millisecondsSinceEpoch;
+    await database.transaction(() async {
+      for (var offset = 0; offset < entries.length; offset += chunkSize) {
+        final chunk = entries.skip(offset).take(chunkSize).where((entry) =>
+          TranslationTextNormalizer.normalize(entry.source).isNotEmpty && entry.target.trim().isNotEmpty
+        ).toList();
+        if (chunk.isEmpty) continue;
+        final valuesSql = List.filled(chunk.length, '(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)').join(',');
+        final variables = <Object?>[];
+        for (final entry in chunk) {
+          final source = TranslationTextNormalizer.normalize(entry.source);
+          variables.addAll([
+            _hash(source, sourceLanguage, targetLanguage), source, sourceLanguage,
+            targetLanguage, entry.target, model, now, _projectId, entry.locked ? 1 : 0, now,
+          ]);
+        }
+        await database.customStatement('''
+          INSERT INTO cache(source_hash, source_text, source_language, target_language, target, model, updated_at, project_id, is_locked, last_used_at, glossary_stale)
+          VALUES $valuesSql
+          ON CONFLICT(source_hash) DO UPDATE SET source_text=excluded.source_text,
+          target=excluded.target, model=excluded.model, updated_at=excluded.updated_at,
+          last_used_at=excluded.last_used_at,
+          is_locked=MAX(cache.is_locked, excluded.is_locked), glossary_stale=0
+          WHERE cache.is_locked = 0 OR excluded.is_locked = 1
+        ''', variables);
+      }
+    });
+    _pendingSaves += entries.length;
     if (_pendingSaves >= 50) {
       _pendingSaves = 0;
       await _enforcePolicy(policy);
