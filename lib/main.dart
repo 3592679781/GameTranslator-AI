@@ -4,9 +4,9 @@ import 'package:flutter_foreground_task/flutter_foreground_task.dart';
 import 'core/background/foreground_translation_service.dart';
 import 'app/game_translator_app.dart';
 
-void main() {
+Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   FlutterForegroundTask.initCommunicationPort();
-  ForegroundTranslationService.initialize();
+  await ForegroundTranslationService.initialize();
   runApp(const ProviderScope(child: GameTranslatorApp()));
 }
