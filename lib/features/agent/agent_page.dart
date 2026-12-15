@@ -21,7 +21,6 @@ class _AgentPageState extends ConsumerState<AgentPage> {
   final List<_AgentMessage> _messages = [];
   AgentMode _mode = AgentMode.assisted;
   bool _sending = false;
-  int _callsThisSession = 0;
   int _callsToday = 0;
   final String _agentTaskId = 'agent-${DateTime.now().microsecondsSinceEpoch}';
   String _modelLabel = '读取模型配置中…';
@@ -293,7 +292,6 @@ class _AgentPageState extends ConsumerState<AgentPage> {
         mode: _mode,
         conversationHistory: history,
       );
-      _callsThisSession++;
       await _recordDailyUsage();
       final route = llmClient.lastSuccessfulRoute ?? '${settings.provider} · ${settings.model}';
       if (mounted) setState(() => _modelLabel = '实际使用：$route');
@@ -488,7 +486,6 @@ class _AgentPageState extends ConsumerState<AgentPage> {
   void _newChat() {
     setState(() {
       _messages.clear();
-      _callsThisSession = 0;
       _conversationId = 'agent-${DateTime.now().microsecondsSinceEpoch}';
       _conversationTitle = '新对话';
     });
