@@ -3,6 +3,7 @@ import 'dart:convert';
 import '../../core/models/entry.dart';
 import '../../core/storage/glossary_repository.dart';
 import '../translation/llm_client.dart';
+import 'agent_tool_protocol.dart';
 
 enum AgentMode { fast, assisted, deep }
 
@@ -120,6 +121,88 @@ class AgentProofreadSuggestion {
   final String suggestedTranslation;
   final String issue;
   final String explanation;
+}
+
+class AgentRunControl {
+  bool _cancelled = false;
+  bool get isCancelled => _cancelled;
+  void cancel() => _cancelled = true;
+}
+
+class AgentToolLoopResult {
+  const AgentToolLoopResult({required this.text, required this.steps, required this.toolCalls});
+  final String text;
+  final int steps;
+  final int toolCalls;
+}
+
+typedef AgentToolExecutor = Future<Map<String, dynamic>> Function(
+  String name,
+  Map<String, dynamic> arguments,
+);
+
+typedef AgentToolProgress = void Function(String toolName, int step);
+
+class AgentToolLoop {
+  AgentToolLoop(this.client, {
+    this.maxSteps = 10,
+    this.maxInvalidArgumentRetries = 3,
+  });
+
+  final LlmClient client;
+  final int maxSteps;
+  final int maxInvalidArgumentRetries;
+  final AgentToolArgumentValidator _validator = const AgentToolArgumentValidator();
+
+  Future<AgentToolLoopResult> run({
+    required List<Map<String, dynamic>> messages,
+    required AgentToolExecutor executeTool,
+    required AgentRunControl control,
+    AgentToolProgress? onProgress,
+  }) async {
+    final transcript = messages.map((item) => Map<String,dynamic>.from(item)).toList();
+    var totalCalls = 0;
+    var invalidRetries = 0;
+    for (var step = 1; step <= maxSteps; step++) {
+      if (control.isCancelled) throw StateError('Agent 任务已由用户中断。');
+      final response = await client.completeWithTools(
+        messages: transcript,
+        tools: AgentToolProtocol.openAiTools,
+      );
+      transcript.add({'role':'assistant', ...response.rawMessage});
+      if (!response.hasToolCalls) {
+        return AgentToolLoopResult(text:response.content ?? '',steps:step,toolCalls:totalCalls);
+      }
+      for (final call in response.toolCalls) {
+        if (control.isCancelled) throw StateError('Agent 任务已由用户中断。');
+        onProgress?.call(call.name,step);
+        totalCalls++;
+        final definition=AgentToolProtocol.byName[call.name];
+        if(definition==null) {
+          transcript.add({'role':'tool','tool_call_id':call.id,'content':jsonEncode({'ok':false,'error':'未知工具：${call.name}。可用工具：${AgentToolProtocol.byName.keys.join(', ')}'})});
+          continue;
+        }
+        Map<String,dynamic> args;
+        try {
+          args=_validator.decodeAndValidate(definition,call.arguments);
+        } catch(error) {
+          invalidRetries++;
+          transcript.add({'role':'tool','tool_call_id':call.id,'content':jsonEncode({'ok':false,'error':'工具参数校验失败：$error。请根据工具 schema 修正参数后重新调用。'})});
+          if(invalidRetries>=maxInvalidArgumentRetries) {
+            return AgentToolLoopResult(text:'工具参数连续校验失败，已达到 $maxInvalidArgumentRetries 次重试上限。最后错误：$error',steps:step,toolCalls:totalCalls);
+          }
+          continue;
+        }
+        try {
+          final result=await executeTool(call.name,args);
+          transcript.add({'role':'tool','tool_call_id':call.id,'content':jsonEncode({'ok':true,'result':result})});
+        } catch(error) {
+          transcript.add({'role':'tool','tool_call_id':call.id,'content':jsonEncode({'ok':false,'error':error.toString()})});
+        }
+      }
+    }
+    return AgentToolLoopResult(text:'Agent 已达到最大循环步数 $maxSteps，为避免无限调用已停止。',steps:maxSteps,toolCalls:totalCalls);
+  }
 }
 
 class GameTranslationAgent {
