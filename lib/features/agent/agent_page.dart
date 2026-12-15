@@ -26,6 +26,7 @@ class _AgentPageState extends ConsumerState<AgentPage> {
   String _modelLabel = '读取模型配置中…';
   String _conversationId = 'agent-${DateTime.now().microsecondsSinceEpoch}';
   String _conversationTitle = '新对话';
+  Future<void> _persistQueue = Future<void>.value();
 
   @override
   void initState() {
@@ -62,17 +63,21 @@ class _AgentPageState extends ConsumerState<AgentPage> {
     }
   }
 
-  Future<void> _persistConversation() async {
-    try {
-      await ref.read(settingsRepositoryProvider).saveAgentConversation(AgentConversation(
-        id: _conversationId,
-        title: _conversationTitle,
-        messages: _messages.map((item) => {'text':item.text,'user':item.user,'error':item.error}).toList(),
-        updatedAt: DateTime.now().millisecondsSinceEpoch,
-      ));
-    } catch (_) {
-      if (mounted) _addMessage('对话保存失败，请检查应用存储空间。', user: false, error: true);
-    }
+  Future<void> _persistConversation() {
+    final snapshot = AgentConversation(
+      id: _conversationId,
+      title: _conversationTitle,
+      messages: _messages.map((item) => {'text':item.text,'user':item.user,'error':item.error}).toList(),
+      updatedAt: DateTime.now().millisecondsSinceEpoch,
+    );
+    _persistQueue = _persistQueue.then((_) async {
+      try {
+        await ref.read(settingsRepositoryProvider).saveAgentConversation(snapshot);
+      } catch (_) {
+        // Persistence errors must not recursively create more messages.
+      }
+    });
+    return _persistQueue;
   }
 
   Future<void> _showConversationHistory() async {
@@ -192,6 +197,10 @@ class _AgentPageState extends ConsumerState<AgentPage> {
   }
 
   void _addMessage(String text, {required bool user, bool error = false}) {
+    if (user && _conversationTitle == '新对话') {
+      _conversationTitle = text.trim().split('\n').first;
+      if (_conversationTitle.length > 28) _conversationTitle = '${_conversationTitle.substring(0, 28)}…';
+    }
     setState(() => _messages.add(_AgentMessage(text: text, user: user, error: error)));
     unawaited(_persistConversation());
     WidgetsBinding.instance.addPostFrameCallback((_) {
