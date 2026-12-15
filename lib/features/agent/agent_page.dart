@@ -20,6 +20,7 @@ class _AgentPageState extends ConsumerState<AgentPage> {
   AgentMode _mode = AgentMode.assisted;
   bool _sending = false;
   int _callsThisSession = 0;
+  final String _agentTaskId = 'agent-${DateTime.now().microsecondsSinceEpoch}';
   String _modelLabel = '读取模型配置中…';
 
   @override
@@ -70,6 +71,24 @@ class _AgentPageState extends ConsumerState<AgentPage> {
     });
   }
 
+  Future<void> _recordAgentEvent(String event, String message) async {
+    final project = ref.read(projectSessionProvider).project;
+    if (project == null) return;
+    try {
+      final projectId = ref.read(entryRepositoryProvider).projectIdFor(project.rootUri);
+      await ref.read(taskLogRepositoryProvider).add(
+        taskId: _agentTaskId,
+        projectId: projectId,
+        projectName: project.name,
+        event: event,
+        message: message,
+      );
+      ref.invalidate(taskLogsProvider(projectId));
+    } catch (_) {
+      // Agent audit logging is best-effort.
+    }
+  }
+
   Future<void> _send() async {
     final message = _controller.text.trim();
     if (message.isEmpty || _sending) return;
@@ -99,10 +118,16 @@ class _AgentPageState extends ConsumerState<AgentPage> {
           .toList();
       final context = await _loadContext();
       final agent = GameTranslationAgent(LlmClient(settings.toLlmConfig(), fallbackClients: fallback));
-      final response = await agent.respond(message: message, context: context, mode: _mode);
+      final history = _messages.take(_messages.length - 1).toList().take(8).map((item) {
+        final clipped = item.text.length > 1500 ? '${item.text.substring(0, 1500)}…' : item.text;
+        return '${item.user ? '用户' : 'Agent'}：$clipped';
+      }).toList();
+      final response = await agent.respond(message: message, context: context, mode: _mode, conversationHistory: history);
       _callsThisSession++;
+      await _recordAgentEvent('agent_chat', 'Agent 对话完成；模式：${_mode.label}；模型：${settings.model}。');
       _addMessage(response, user: false);
     } catch (error) {
+      await _recordAgentEvent('agent_error', 'Agent 调用失败：$error');
       _addMessage('Agent 调用失败：$error', user: false, error: true);
     } finally {
       if (mounted) setState(() => _sending = false);
@@ -130,6 +155,7 @@ class _AgentPageState extends ConsumerState<AgentPage> {
     );
     if (approved != true || !mounted) return;
     _addMessage('已确认启动翻译任务。我会调用现有翻译流水线；每批结果仍按原有机制保存，写回游戏目录仍需单独确认。', user: false);
+    await _recordAgentEvent('agent_translation_requested', '用户确认由 Agent 启动现有翻译流水线。');
     await widget.onStartTranslation?.call();
   }
 
@@ -138,7 +164,9 @@ class _AgentPageState extends ConsumerState<AgentPage> {
     setState(() => _sending = true);
     try {
       final context = await _loadContext();
-      _addMessage('本地术语检查\n${context.glossaryAudit()}', user: false);
+      final audit = context.glossaryAudit();
+      await _recordAgentEvent('agent_glossary_audit', '完成本地术语检查。');
+      _addMessage('本地术语检查\n$audit', user: false);
     } catch (error) {
       _addMessage('本地检查失败：$error', user: false, error: true);
     } finally {
