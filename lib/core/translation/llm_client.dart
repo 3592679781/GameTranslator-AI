@@ -148,10 +148,8 @@ class LlmClient {
         );
       } catch (error) {
         lastError = error;
-        if (error is DioException &&
-            const {400, 401, 403, 404}.contains(error.response?.statusCode)) {
-          rethrow;
-        }
+        // A provider-specific authentication or endpoint failure should not
+        // prevent trying an explicitly configured fallback provider.
         if (offset == clients.length - 1) rethrow;
       }
     }
@@ -219,9 +217,7 @@ class LlmClient {
           glossary: glossary,
         );
       } catch (error) {
-        if (error is DioException && const {400, 401, 403, 404}.contains(error.response?.statusCode)) {
-          rethrow;
-        }
+        // Try the next explicitly configured provider/key profile on failure.
         if (offset == clients.length - 1) rethrow;
       }
     }
