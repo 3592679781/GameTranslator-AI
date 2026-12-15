@@ -190,7 +190,7 @@ class _AgentPageState extends ConsumerState<AgentPage> {
     if (_sending) return;
     try {
       final projectContext = await _loadContext();
-      final findings = projectContext.qualityCandidates(limit: 20);
+      final findings = await projectContext.qualityCandidates(limit: 20, scanLimit: 5000);
       if (findings.isEmpty) {
         _addMessage('本地规则没有筛出明显风险文本。可以先运行本地术语检查；没有命中不代表所有译文都完美。', user: false);
         return;
@@ -199,7 +199,7 @@ class _AgentPageState extends ConsumerState<AgentPage> {
         context: context,
         builder: (dialogContext) => AlertDialog(
           title: const Text('确认 AI 抽查校对'),
-          content: Text('本地规则筛出 ${findings.length} 条可疑译文（最多 20 条）。将只把这些条目的原文、译文和必要上下文发送给当前 AI 模型，不会上传整个项目，也不会自动修改译文。\n\n是否继续？'),
+          content: Text('本地规则从最多 5000 条已翻译文本中筛出 ${findings.length} 条可疑译文（最多 20 条）。将只把这些条目的原文、译文和必要上下文发送给当前 AI 模型，不会上传整个项目，也不会自动修改译文。\n\n是否继续？'),
           actions: [
             TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('取消')),
             FilledButton(onPressed: () => Navigator.pop(dialogContext, true), child: const Text('开始校对')),
