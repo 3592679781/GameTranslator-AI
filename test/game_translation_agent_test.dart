@@ -179,4 +179,29 @@ void main() {
       expect(control.isCancelled, isTrue);
     });
 
+
+  group('AgentContextWindow', () {
+    test('retains recent turns and labels older excerpts', () {
+      const window = AgentContextWindow(
+        maxCharacters: 1200,
+        recentMessageCount: 2,
+        recentMessageCharacters: 300,
+        olderExcerptCharacters: 80,
+      );
+      final history = List.generate(10, (index) => '用户：第 $index 条请求 ' + ('内容' * 40));
+      final compacted = window.compactHistory(history);
+      expect(compacted.join(' '), contains('历史摘录'));
+      expect(compacted.join(' '), contains('第 8 条请求'));
+      expect(compacted.join(' '), contains('第 9 条请求'));
+      expect(compacted.join(' ').length, lessThanOrEqualTo(1200));
+    });
+
+    test('does not truncate short conversations and estimates tokens', () {
+      const window = AgentContextWindow();
+      final messages = ['用户：你好', 'Agent：你好，有什么需要？'];
+      expect(window.compactHistory(messages), messages);
+      expect(window.estimateTokens('12345678'), 2);
+    });
+  });
+
 }
