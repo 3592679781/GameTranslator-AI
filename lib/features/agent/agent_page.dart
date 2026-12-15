@@ -112,10 +112,6 @@ class _AgentPageState extends ConsumerState<AgentPage> {
       await _runAiProofread();
       return;
     }
-    if (_callsThisSession >= 30) {
-      _addMessage('本次 Agent 会话已达到 30 次模型调用上限。请新建会话或稍后继续，避免意外消耗额度。', user: false, error: true);
-      return;
-    }
     _controller.clear();
     _addMessage(message, user: true);
     setState(() => _sending = true);
@@ -192,10 +188,6 @@ class _AgentPageState extends ConsumerState<AgentPage> {
 
   Future<void> _runAiProofread() async {
     if (_sending) return;
-    if (_callsThisSession >= 30) {
-      _addMessage('本次 Agent 会话已达到 30 次模型调用上限。请新建会话后再进行 AI 校对。', user: false, error: true);
-      return;
-    }
     final projectRootAtStart = ref.read(projectSessionProvider).project?.rootUri;
     if (projectRootAtStart == null) {
       _addMessage('请先选择一个游戏项目，再运行 AI 校对。', user: false, error: true);
@@ -368,6 +360,81 @@ class _AgentPageState extends ConsumerState<AgentPage> {
     });
   }
 
+  String get _modeSummary => switch (_mode) {
+    AgentMode.fast => '快速响应 · 低成本 · 适合简单问答和明确指令',
+    AgentMode.assisted => '速度与分析兼顾 · 中等成本 · 关键操作会请求确认',
+    AgentMode.deep => '更充分分析 · 成本较高 · 重要修改建议必须人工确认',
+  };
+
+  String get _modeDetails => switch (_mode) {
+    AgentMode.fast => '速度：优先快速完成，尽量减少额外分析。成本：通常较低，但仍取决于所选模型和上下文长度。确认：涉及启动翻译等实际操作仍会单独询问；不会自动写回游戏文件。',
+    AgentMode.assisted => '速度：先分析再执行，兼顾效率。成本：中等，取决于模型调用量。确认：启动任务、上传校对样本和应用建议等步骤会要求你确认。',
+    AgentMode.deep => '速度：相对较慢，会进行更完整的推理和交叉检查。成本：通常更高，取决于模型计费。确认：只提出分析和修改建议；应用译文仍需你逐项确认，游戏文件不会被自动覆盖。',
+  };
+
+  Future<void> _showTools() async {
+    await showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      builder: (sheetContext) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('Agent 工具', style: Theme.of(sheetContext).textTheme.titleLarge),
+              const SizedBox(height: 8),
+              ListTile(
+                leading: const Icon(Icons.folder_open),
+                title: const Text('分析当前项目'),
+                onTap: () {
+                  Navigator.pop(sheetContext);
+                  _controller.text = '请分析当前项目的引擎、文本数量、翻译进度和潜在风险。';
+                  _send();
+                },
+              ),
+              ListTile(
+                leading: const Icon(Icons.play_circle_outline),
+                title: const Text('开始翻译当前项目'),
+                onTap: () {
+                  Navigator.pop(sheetContext);
+                  _requestTranslation();
+                },
+              ),
+              ListTile(
+                leading: const Icon(Icons.fact_check_outlined),
+                title: const Text('AI 抽查校对'),
+                onTap: () {
+                  Navigator.pop(sheetContext);
+                  _runAiProofread();
+                },
+              ),
+              ListTile(
+                leading: const Icon(Icons.spellcheck),
+                title: const Text('本地术语检查'),
+                onTap: () {
+                  Navigator.pop(sheetContext);
+                  _runLocalAudit();
+                },
+              ),
+              ListTile(
+                leading: const Icon(Icons.rule_folder_outlined),
+                title: const Text('翻译质量建议'),
+                onTap: () {
+                  Navigator.pop(sheetContext);
+                  _controller.text = '请根据当前项目样例，检查译文质量、语气、漏译和控制符风险，并给出优先级建议。';
+                  _send();
+                },
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -375,7 +442,6 @@ class _AgentPageState extends ConsumerState<AgentPage> {
     final projectId = session.project == null
         ? null
         : ref.read(entryRepositoryProvider).projectIdFor(session.project!.rootUri);
-    final taskLogs = projectId == null ? null : ref.watch(taskLogsProvider(projectId));
     return Scaffold(
       appBar: AppBar(
         title: const Column(
@@ -420,7 +486,7 @@ class _AgentPageState extends ConsumerState<AgentPage> {
                             ],
                           ),
                         ),
-                        Chip(label: Text('$_callsThisSession / 30 次')),
+                        Chip(label: Text('本会话已用 $_callsThisSession 次')),
                       ],
                     ),
                     const SizedBox(height: 10),
@@ -440,90 +506,15 @@ class _AgentPageState extends ConsumerState<AgentPage> {
                       selected: {_mode},
                       onSelectionChanged: _sending ? null : (value) => setState(() => _mode = value.first),
                     ),
+                    const SizedBox(height: 8),
+                    Text(_modeSummary, style: theme.textTheme.bodySmall),
+                    const SizedBox(height: 4),
+                    Text(_modeDetails, style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
                   ],
                 ),
               ),
             ),
           ),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 12),
-            child: Wrap(
-              spacing: 8,
-              runSpacing: 4,
-              children: [
-                ActionChip(
-                  avatar: const Icon(Icons.folder_open, size: 17),
-                  label: const Text('分析当前项目'),
-                  onPressed: _sending ? null : () {
-                    _controller.text = '请分析当前项目的引擎、文本数量、翻译进度和潜在风险。';
-                    _send();
-                  },
-                ),
-                ActionChip(
-                  avatar: const Icon(Icons.play_circle_outline, size: 17),
-                  label: const Text('开始翻译当前项目'),
-                  onPressed: _sending ? null : _requestTranslation,
-                ),
-                ActionChip(
-                  avatar: const Icon(Icons.fact_check_outlined, size: 17),
-                  label: const Text('AI 抽查校对'),
-                  onPressed: _sending ? null : _runAiProofread,
-                ),
-                ActionChip(
-                  avatar: const Icon(Icons.spellcheck, size: 17),
-                  label: const Text('本地术语检查'),
-                  onPressed: _sending ? null : _runLocalAudit,
-                ),
-                ActionChip(
-                  avatar: const Icon(Icons.rule_folder_outlined, size: 17),
-                  label: const Text('翻译质量建议'),
-                  onPressed: _sending ? null : () {
-                    _controller.text = '请根据当前项目样例，检查译文质量、语气、漏译和控制符风险，并给出优先级建议。';
-                    _send();
-                  },
-                ),
-              ],
-            ),
-          ),
-          if (taskLogs != null)
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 12),
-              child: Card(
-                child: ExpansionTile(
-                  leading: const Icon(Icons.history),
-                  title: const Text('最近任务与 Agent 调用记录'),
-                  subtitle: Text(taskLogs.when(
-                    data: (items) => '本地记录 ${items.length} 条',
-                    loading: () => '正在读取记录…',
-                    error: (_, __) => '记录读取失败',
-                  )),
-                  children: taskLogs.when(
-                    data: (items) => items.isEmpty
-                        ? [const ListTile(title: Text('暂无任务记录'))]
-                        : items.map((item) => ListTile(
-                            dense: true,
-                            leading: Icon(
-                              item.event.contains('error') ? Icons.error_outline :
-                              item.event.contains('applied') ? Icons.check_circle_outline :
-                              item.event.contains('translation') ? Icons.translate : Icons.smart_toy_outlined,
-                              color: item.event.contains('error') ? theme.colorScheme.error : null,
-                            ),
-                            title: Text(item.event, maxLines: 1, overflow: TextOverflow.ellipsis),
-                            subtitle: Text(item.message, maxLines: 3, overflow: TextOverflow.ellipsis),
-                            trailing: Text(
-                              '${item.createdAtDateTime.hour.toString().padLeft(2, '0')}:${item.createdAtDateTime.minute.toString().padLeft(2, '0')}',
-                              style: theme.textTheme.labelSmall,
-                            ),
-                          )).toList(),
-                    loading: () => [const Padding(
-                      padding: EdgeInsets.all(12),
-                      child: LinearProgressIndicator(),
-                    )],
-                    error: (_, __) => [const ListTile(title: Text('读取任务记录失败'))],
-                  ),
-                ),
-              ),
-            ),
           const Divider(height: 12),
           Expanded(
             child: _messages.isEmpty
@@ -580,6 +571,11 @@ class _AgentPageState extends ConsumerState<AgentPage> {
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.end,
                 children: [
+                  IconButton(
+                    tooltip: '工具',
+                    onPressed: _sending ? null : _showTools,
+                    icon: const Icon(Icons.build_outlined),
+                  ),
                   Expanded(
                     child: TextField(
                       controller: _controller,
