@@ -396,6 +396,51 @@ class _AgentPageState extends ConsumerState<AgentPage> {
     if(mounted) setState(()=>_activeToolLabel='正在停止…');
   }
 
+  Future<void> _testAgentTools() async {
+    if (_sending) return;
+    setState(() {
+      _sending = true;
+      _activeToolLabel = '正在测试模型的 Function Calling 能力…';
+    });
+    try {
+      final settings = await ref.read(settingsRepositoryProvider).loadAgentModel();
+      if (settings.apiKey.trim().isEmpty) {
+        throw StateError('请先在「设置 → Agent 模型」配置 API Key。');
+      }
+      final client = LlmClient(settings.toLlmConfig());
+      final response = await client.completeWithTools(
+        tools: AgentToolProtocol.openAiTools,
+        messages: [
+          {'role': 'system', 'content': '你正在执行工具调用能力测试。必须调用 read_project_info 工具，不要只用文字回答。'},
+          {'role': 'user', 'content': '请调用 read_project_info，读取当前项目基本信息。'},
+        ],
+      );
+      if (!response.hasToolCalls) {
+        throw StateError('模型没有返回 tool_calls。它可能不支持 Function Calling，或没有遵循工具调用要求。');
+      }
+      final call = response.toolCalls.first;
+      if (call.name != 'read_project_info') {
+        throw StateError('模型调用了意外工具「${call.name}」，预期 read_project_info。');
+      }
+      final definition = AgentToolProtocol.byName[call.name]!;
+      const validator = AgentToolArgumentValidator();
+      final args = validator.decodeAndValidate(definition, call.arguments);
+      final result = await _executeAgentTool(call.name, args);
+      await _recordAgentEvent('agent_tool_test', 'Function Calling 测试成功；工具：${call.name}；结果：${jsonEncode(result)}');
+      if (mounted) {
+        _addMessage('Agent 工具测试成功。模型已正确返回 tool_calls，并成功执行 read_project_info。实际线路：${client.lastSuccessfulRoute ?? settings.model}', user: false);
+      }
+    } catch (error) {
+      await _recordAgentEvent('agent_tool_test_failed', 'Function Calling 测试失败：$error');
+      if (mounted) _addMessage('Agent 工具测试失败：$error', user: false, error: true);
+    } finally {
+      if (mounted) setState(() {
+        _sending = false;
+        _activeToolLabel = null;
+      });
+    }
+  }
+
   Future<void> _send() async {
     final message = _controller.text.trim();
     if (message.isEmpty || _sending) return;
