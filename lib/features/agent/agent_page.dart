@@ -252,6 +252,13 @@ class _AgentPageState extends ConsumerState<AgentPage> {
     }
   }
 
+  TranslationEntry? _findAgentEntry(List<TranslationEntry> entries, String id) {
+    for (final entry in entries) {
+      if (entry.id == id) return entry;
+    }
+    return null;
+  }
+
   Future<Map<String,dynamic>> _executeAgentTool(String name, Map<String,dynamic> args) async {
     final session=ref.read(projectSessionProvider);
     final project=session.project;
@@ -266,7 +273,7 @@ class _AgentPageState extends ConsumerState<AgentPage> {
       case 'compare_translation':
         if(project==null) throw StateError('请先选择项目');
         final id=args['entry_id'] as String;
-        final entry=entries.where((e)=>e.id==id).firstOrNull;
+        final entry=_findAgentEntry(entries,id);
         if(entry==null) throw StateError('找不到条目 ID：$id');
         final result=<String,dynamic>{'id':entry.id,'file':entry.file,'locator':entry.locator,'speaker':entry.speaker,
           'source':entry.source,'translation':entry.target,'context':entry.context};
@@ -382,9 +389,7 @@ class _AgentPageState extends ConsumerState<AgentPage> {
       final settingsRepository = ref.read(settingsRepositoryProvider);
       final settings = await settingsRepository.loadAgentModel();
       if (settings.apiKey.trim().isEmpty) throw StateError('请先到「设置 → Agent 模型」单独配置 Agent API Key。');
-      final projectContext = await _loadContext();
       final llmClient = LlmClient(settings.toLlmConfig());
-      final agent = GameTranslationAgent(llmClient);
       final previousMessages = _messages.take(_messages.length - 1).toList();
       final history = previousMessages
           .skip((previousMessages.length - 8).clamp(0, previousMessages.length))
