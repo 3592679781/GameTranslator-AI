@@ -155,6 +155,36 @@ class SettingsRepository {
   }
 
   static const _agentUndoKey = 'agent_undo_snapshots_v1';
+  static const _agentTaskCheckpointsKey = 'agent_task_checkpoints_v1';
+
+  Future<Map<String, dynamic>?> loadAgentTaskCheckpoint(String conversationId) async {
+    final raw = await _storage.read(key: _agentTaskCheckpointsKey);
+    if (raw == null || raw.isEmpty) return null;
+    final decoded = jsonDecode(raw);
+    if (decoded is! Map) return null;
+    final checkpoint = decoded[conversationId];
+    return checkpoint is Map ? Map<String, dynamic>.from(checkpoint) : null;
+  }
+
+  Future<void> saveAgentTaskCheckpoint(String conversationId, Map<String, dynamic> checkpoint) async {
+    final raw = await _storage.read(key: _agentTaskCheckpointsKey);
+    final decoded = raw == null || raw.isEmpty ? <String, dynamic>{} : jsonDecode(raw);
+    final checkpoints = decoded is Map ? Map<String, dynamic>.from(decoded) : <String, dynamic>{};
+    checkpoints[conversationId] = checkpoint;
+    while (checkpoints.length > 20) {
+      checkpoints.remove(checkpoints.keys.first);
+    }
+    await _storage.write(key: _agentTaskCheckpointsKey, value: jsonEncode(checkpoints));
+  }
+
+  Future<void> clearAgentTaskCheckpoint(String conversationId) async {
+    final raw = await _storage.read(key: _agentTaskCheckpointsKey);
+    if (raw == null || raw.isEmpty) return;
+    final decoded = jsonDecode(raw);
+    if (decoded is! Map) return;
+    final checkpoints = Map<String, dynamic>.from(decoded)..remove(conversationId);
+    await _storage.write(key: _agentTaskCheckpointsKey, value: jsonEncode(checkpoints));
+  }
 
   Future<Map<String, dynamic>> loadAgentUndoSnapshots() async {
     final raw = await _storage.read(key: _agentUndoKey);
