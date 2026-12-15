@@ -90,7 +90,7 @@ void main() {
     });
     test('exact glossary translation overrides a conflicting cached translation', () async {
       final client = _FakeClient();
-      final cache = _Memory()..values['English|简体中文|Dragon'] = '缓存里的龙译法';
+      final cache = _GlossaryMemory()..values['English|简体中文|Dragon'] = '缓存里的龙译法';
       TranslationStats? stats;
       final result = await TranslationService(client, cache: cache).translate(
         entries: [_entry('1', 'Dragon')], sourceLanguage: 'English', targetLanguage: '简体中文',
@@ -101,6 +101,8 @@ void main() {
       expect(client.calls, 0);
       expect(cache.lookups, 0);
       expect(cache.saves, 0);
+      expect(cache.lockedValues['English|简体中文|Dragon'], '术语表固定译法');
+      expect(stats?.cacheWrites, 1);
       expect(stats?.glossaryHits, 1);
       expect(stats?.cacheHits, 0);
       expect(stats?.apiRequests, 0);
