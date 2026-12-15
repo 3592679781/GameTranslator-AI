@@ -51,6 +51,9 @@ class LlmClient {
   final List<LlmClient> _fallbackClients;
   int _keyIndex;
   int _routeIndex = 0;
+  String? lastSuccessfulRoute;
+  String? lastRouteFailure;
+  List<String> lastAttemptedRoutes = const [];
   final List<_AsyncSemaphore> _keySemaphores;
 
 
@@ -136,18 +139,27 @@ class LlmClient {
     }
     final clients = [this, ..._fallbackClients];
     Object? lastError;
+    final attempted = <String>[];
+    lastSuccessfulRoute = null;
+    lastRouteFailure = null;
     final first = _routeIndex++ % clients.length;
     for (var offset = 0; offset < clients.length; offset++) {
       final client = clients[(first + offset) % clients.length];
+      attempted.add('${client.config.provider} · ${client.config.model}');
       try {
-        return await client._completeOnce(
+        final result = await client._completeOnce(
           systemPrompt: systemPrompt,
           userPrompt: userPrompt,
           temperature: temperature,
           maxTokens: maxTokens,
         );
+        lastAttemptedRoutes = List.unmodifiable(attempted);
+        lastSuccessfulRoute = attempted.last;
+        return result;
       } catch (error) {
         lastError = error;
+        lastRouteFailure = error.toString();
+        lastAttemptedRoutes = List.unmodifiable(attempted);
         // A provider-specific authentication or endpoint failure should not
         // prevent trying an explicitly configured fallback provider.
         if (offset == clients.length - 1) rethrow;
