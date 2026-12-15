@@ -192,6 +192,11 @@ class _AgentPageState extends ConsumerState<AgentPage> {
       _addMessage('本次 Agent 会话已达到 30 次模型调用上限。请新建会话后再进行 AI 校对。', user: false, error: true);
       return;
     }
+    final projectRootAtStart = ref.read(projectSessionProvider).project?.rootUri;
+    if (projectRootAtStart == null) {
+      _addMessage('请先选择一个游戏项目，再运行 AI 校对。', user: false, error: true);
+      return;
+    }
     setState(() => _sending = true);
     try {
       final projectContext = await _loadContext();
@@ -298,7 +303,7 @@ class _AgentPageState extends ConsumerState<AgentPage> {
       }
       final session = ref.read(projectSessionProvider);
       final project = session.project;
-      if (project == null) throw StateError('当前项目已切换，无法应用这批建议。');
+      if (project == null || project.rootUri != projectRootAtStart) throw StateError('当前项目已切换，无法应用这批建议。');
       final suggestionById = {for (final item in suggestions) item.entry.id: item};
       final updates = <TranslationEntry>[];
       final updatedSessionEntries = session.entries.map((entry) {
