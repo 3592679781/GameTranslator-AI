@@ -196,6 +196,21 @@ void main() {
       expect(compacted.join(' ').length, lessThanOrEqualTo(1200));
     });
 
+    test('preserves the newest message when older recent turns exceed budget', () {
+      const window = AgentContextWindow(
+        maxCharacters: 100,
+        recentMessageCount: 3,
+        recentMessageCharacters: 90,
+      );
+      final compacted = window.compactHistory([
+        '旧消息 ' + ('甲' * 80),
+        '中间消息 ' + ('乙' * 80),
+        '最新用户请求：继续开发 Agent',
+      ]);
+      expect(compacted.join(' '), contains('最新用户请求：继续开发 Agent'));
+      expect(compacted.join(' ').length, lessThanOrEqualTo(100));
+    });
+
     test('does not truncate short conversations and estimates tokens', () {
       const window = AgentContextWindow();
       final messages = ['用户：你好', 'Agent：你好，有什么需要？'];
