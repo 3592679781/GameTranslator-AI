@@ -139,7 +139,10 @@ class LlmClient {
           targetLanguage: targetLanguage,
           glossary: glossary,
         );
-      } catch (_) {
+      } catch (error) {
+        if (error is DioException && const {400, 401, 403, 404}.contains(error.response?.statusCode)) {
+          rethrow;
+        }
         if (offset == clients.length - 1) rethrow;
       }
     }
