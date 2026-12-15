@@ -148,4 +148,35 @@ void main() {
     });
   });
 
+
+    test('rejects malformed JSON, wrong types, bounds and enum values', () {
+      const validator = AgentToolArgumentValidator();
+      final readEntry = AgentToolProtocol.byName['read_text_entry']!;
+      final glossary = AgentToolProtocol.byName['search_glossary']!;
+      final export = AgentToolProtocol.byName['export_file']!;
+      expect(() => validator.decodeAndValidate(readEntry, '{not-json'), throwsA(isA<FormatException>()));
+      expect(() => validator.decodeAndValidate(readEntry, '{"entry_id":12}'), throwsA(isA<FormatException>()));
+      expect(() => validator.decodeAndValidate(glossary, '{"query":"hero","limit":31}'), throwsA(isA<FormatException>()));
+      expect(() => validator.decodeAndValidate(export, '{"format":"exe"}'), throwsA(isA<FormatException>()));
+    });
+
+    test('rejects malformed tool call envelopes and empty model responses', () {
+      expect(() => AgentToolCall.fromJson({
+        'id': 'call-1', 'type': 'custom',
+        'function': {'name': 'read_project_info', 'arguments': '{}'},
+      }), throwsA(isA<FormatException>()));
+      expect(() => AgentToolCallResponse.fromChatCompletion({
+        'choices': [{'message': {'role': 'assistant', 'content': null}}],
+      }), throwsA(isA<FormatException>()));
+    });
+
+    test('cancellation is idempotent and exposes the cancelled state', () {
+      final control = AgentRunControl();
+      expect(control.isCancelled, isFalse);
+      control.cancel();
+      expect(control.isCancelled, isTrue);
+      control.cancel();
+      expect(control.isCancelled, isTrue);
+    });
+
 }
