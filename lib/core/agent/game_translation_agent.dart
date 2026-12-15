@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import '../../core/models/entry.dart';
 import '../../core/storage/glossary_repository.dart';
 import '../translation/llm_client.dart';
@@ -107,6 +109,19 @@ class AgentQualityFinding {
   final List<String> reasons;
 }
 
+class AgentProofreadSuggestion {
+  const AgentProofreadSuggestion({
+    required this.entry,
+    required this.suggestedTranslation,
+    required this.issue,
+    required this.explanation,
+  });
+  final TranslationEntry entry;
+  final String suggestedTranslation;
+  final String issue;
+  final String explanation;
+}
+
 class GameTranslationAgent {
   GameTranslationAgent(this.client);
 
@@ -124,38 +139,77 @@ class GameTranslationAgent {
 6. 信息不足时明确说明缺少什么，不猜测。
 ''';
 
-  Future<String> proofread({
+  Future<List<AgentProofreadSuggestion>> proofread({
     required List<AgentQualityFinding> findings,
     required AgentMode mode,
-  }) {
-    if (findings.isEmpty) {
-      return Future.value('本地规则没有筛出明显风险文本。注意：这不代表全部译文已达到出版质量。');
-    }
+  }) async {
+    if (findings.isEmpty) return const [];
+    final allowed = {for (final finding in findings) finding.entry.id: finding.entry};
     final payload = findings.take(20).map((finding) {
       final entry = finding.entry;
-      return [
-        'ID: ${entry.id}',
-        '文件: ${entry.file}',
-        '位置: ${entry.locator}',
-        '角色: ${entry.speaker ?? '未知'}',
-        '上下文: ${entry.context ?? ''}',
-        '原文: ${entry.source}',
-        '译文: ${entry.target}',
-        '本地风险: ${finding.reasons.join('；')}',
-      ].join('\n');
-    }).join('\n---\n');
-    return client.complete(
+      return {
+        'id': entry.id,
+        'file': entry.file,
+        'locator': entry.locator,
+        'speaker': entry.speaker,
+        'context': entry.context,
+        'source': entry.source,
+        'currentTranslation': entry.target,
+        'localRisks': finding.reasons,
+      };
+    }).toList();
+    final response = await client.complete(
       systemPrompt: '''
-你是严谨的游戏本地化校对员。只检查给定条目，不要重写无问题的句子。
+你是严谨的游戏本地化校对员。只检查给定条目。
 检查语义、自然度、漏译、语气、术语、数字、变量和控制符。
 不得臆造上下文。成人向内容按原文准确处理，不净化、不扩写。
-用中文 Markdown 分条报告，每条包含 ID、问题类型、原因、建议译文。
-不要声称已经修改原文件。
+只返回合法 JSON，不要 Markdown 代码围栏，不要添加 JSON 以外的文字。
+格式必须是：{"suggestions":[{"id":"原条目ID","issue":"问题类型","explanation":"简短原因","suggestedTranslation":"建议译文"}]}
+没有需要修改的条目时返回 {"suggestions":[]}。
 ''',
-      userPrompt: '请校对以下最多 20 条可疑译文。保留所有占位符和控制符：\n\n$payload',
+      userPrompt: '请校对以下最多 20 条可疑译文。只给出确实需要修改的建议，严格保留原文中的占位符、变量、标签和数字：\n${jsonEncode(payload)}',
       temperature: 0.1,
       maxTokens: mode == AgentMode.deep ? 3000 : 1800,
     );
+    var normalized = response.trim();
+    if (normalized.startsWith('```')) {
+      normalized = normalized.replaceFirst(RegExp(r'^\`\`\`(?:json)?\s*'), '');
+      normalized = normalized.replaceFirst(RegExp(r'\s*\`\`\`$'), '');
+    }
+    final decoded = jsonDecode(normalized);
+    final rawSuggestions = decoded is Map ? decoded['suggestions'] : decoded;
+    if (rawSuggestions is! List) {
+      throw const FormatException('校对模型返回格式错误：缺少 suggestions 数组');
+    }
+    final tokenPattern = RegExp(r'\{[^{}]+\}|%[A-Za-z0-9_]+%|<[^>]+>|\\[A-Za-z_]+');
+    final numberPattern = RegExp(r'\d+(?:[.,]\d+)?');
+    final results = <AgentProofreadSuggestion>[];
+    final seen = <String>{};
+    for (final item in rawSuggestions) {
+      if (item is! Map) continue;
+      final id = item['id']?.toString() ?? '';
+      final entry = allowed[id];
+      if (entry == null || !seen.add(id)) continue;
+      final suggested = item['suggestedTranslation']?.toString().trim() ?? '';
+      if (suggested.isEmpty || suggested == entry.target?.trim()) continue;
+      final sourceTokens = tokenPattern.allMatches(entry.source).map((m) => m.group(0)!).toList();
+      final suggestedTokens = tokenPattern.allMatches(suggested).map((m) => m.group(0)!).toList();
+      final sourceNumbers = numberPattern.allMatches(entry.source).map((m) => m.group(0)!).toList();
+      final suggestedNumbers = numberPattern.allMatches(suggested).map((m) => m.group(0)!).toList();
+      if (sourceTokens.length != suggestedTokens.length ||
+          sourceTokens.toSet().difference(suggestedTokens.toSet()).isNotEmpty ||
+          sourceNumbers.length != suggestedNumbers.length ||
+          sourceNumbers.toSet().difference(suggestedNumbers.toSet()).isNotEmpty) {
+        continue;
+      }
+      results.add(AgentProofreadSuggestion(
+        entry: entry,
+        suggestedTranslation: suggested,
+        issue: item['issue']?.toString() ?? '译文质量',
+        explanation: item['explanation']?.toString() ?? '',
+      ));
+    }
+    return results;
   }
 
   Future<String> respond({
