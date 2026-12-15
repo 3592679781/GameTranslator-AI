@@ -785,6 +785,11 @@ class _AgentPageState extends ConsumerState<AgentPage> {
         ),
         actions: [
           IconButton(
+            tooltip: '测试 Agent',
+            onPressed: _sending ? null : _testAgentTools,
+            icon: const Icon(Icons.science_outlined),
+          ),
+          IconButton(
             tooltip: '历史对话',
             onPressed: _sending ? null : _showConversationHistory,
             icon: const Icon(Icons.history),
