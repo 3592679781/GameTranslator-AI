@@ -432,6 +432,7 @@ class _AgentPageState extends ConsumerState<AgentPage> {
     });
     final control = AgentRunControl();
     _activeRunControl = control;
+    var completed = false;
     try {
       final client = LlmClient(settings.toLlmConfig());
       final loop = AgentToolLoop(client, maxSteps: 10, maxInvalidArgumentRetries: 3);
@@ -453,6 +454,7 @@ class _AgentPageState extends ConsumerState<AgentPage> {
         }),
       );
       await repository.clearAgentTaskCheckpoint(_conversationId);
+      completed = true;
       if (mounted) {
         setState(() => _hasPendingCheckpoint = false);
         _addMessage(result.text.isEmpty ? 'Agent 已恢复并完成剩余步骤。' : result.text, user: false);
@@ -464,7 +466,7 @@ class _AgentPageState extends ConsumerState<AgentPage> {
       if (mounted) setState(() {
         _sending = false;
         _activeToolLabel = null;
-        _hasPendingCheckpoint = false;
+        _hasPendingCheckpoint = !completed;
       });
     }
   }
