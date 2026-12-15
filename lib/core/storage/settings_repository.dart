@@ -65,6 +65,23 @@ class TranslationProfile {
   );
 }
 
+
+class AgentModelSettings {
+  const AgentModelSettings({this.provider='ai', this.model='openrouter/free', this.apiKey='', this.baseUrl='https://openrouter.ai/api/v1'});
+  final String provider;
+  final String model;
+  final String apiKey;
+  final String baseUrl;
+  LlmConfig toLlmConfig() => LlmConfig(provider: provider, model: model, apiKeys: apiKey.trim().isEmpty ? const [] : [apiKey.trim()], baseUrl: baseUrl);
+  Map<String,dynamic> toJson() => {'provider':provider,'model':model,'apiKey':apiKey,'baseUrl':baseUrl};
+  factory AgentModelSettings.fromJson(Map<String,dynamic> json) => AgentModelSettings(
+    provider: json['provider'] as String? ?? 'ai',
+    model: json['model'] as String? ?? 'openrouter/free',
+    apiKey: json['apiKey'] as String? ?? '',
+    baseUrl: json['baseUrl'] as String? ?? 'https://openrouter.ai/api/v1',
+  );
+}
+
 class SettingsRepository {
   SettingsRepository({FlutterSecureStorage? storage}) : _storage = storage ?? const FlutterSecureStorage();
   final FlutterSecureStorage _storage;
@@ -75,6 +92,27 @@ class SettingsRepository {
   static const _apiKeysKey = 'llm_api_keys';
   static const _providerKey = 'translation_provider';
   static const _regionKey = 'translation_region';
+  static const _agentModelKey = 'agent_model_settings_v1';
+
+  Future<AgentModelSettings> loadAgentModel() async {
+    final raw = await _storage.read(key: _agentModelKey);
+    if (raw == null || raw.isEmpty) {
+      final translation = await load();
+      return AgentModelSettings(
+        provider: translation.provider == 'ai' || translation.provider == 'custom' ? translation.provider : 'ai',
+        model: translation.model,
+        apiKey: translation.apiKeys.isEmpty ? '' : translation.apiKeys.first,
+        baseUrl: translation.baseUrl,
+      );
+    }
+    final decoded = jsonDecode(raw);
+    if (decoded is! Map) throw const FormatException('Agent 模型配置格式无效');
+    return AgentModelSettings.fromJson(Map<String,dynamic>.from(decoded));
+  }
+
+  Future<void> saveAgentModel(AgentModelSettings settings) async {
+    await _storage.write(key: _agentModelKey, value: jsonEncode(settings.toJson()));
+  }
 
   Future<List<TranslationProfile>> loadProfiles() async {
     final raw = await _storage.read(key: _profilesKey);
