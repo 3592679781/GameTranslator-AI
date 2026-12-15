@@ -987,7 +987,7 @@ class _AgentPageState extends ConsumerState<AgentPage> {
     );
   }
 
-  Widget _buildAgentHeader(ThemeData theme, ProjectSessionState session) {
+  Widget _buildAgentHeader(ThemeData theme, ProjectSession session) {
     return Card(
       margin: EdgeInsets.zero,
       child: Padding(
