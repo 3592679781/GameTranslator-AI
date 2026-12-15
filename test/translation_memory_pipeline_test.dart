@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:game_translator_ai/core/models/entry.dart';
 import 'package:game_translator_ai/core/translation/llm_client.dart';
@@ -15,6 +16,39 @@ class _FakeClient extends LlmClient {
     calls++;
     lastItems = items;
     return items.map((item) => '译:${item['source']}').toList();
+  }
+}
+
+class _RateLimitedOnceClient extends _FakeClient {
+  int attempts = 0;
+  int active = 0;
+  int peakActive = 0;
+
+  @override
+  Future<List<String>> translateBatch(List<Map<String, String>> items, {
+    required String sourceLanguage,
+    required String targetLanguage,
+    Map<String, String> glossary = const {},
+  }) async {
+    attempts++;
+    active++;
+    if (active > peakActive) peakActive = active;
+    try {
+      if (attempts == 1) {
+        throw DioException(
+          requestOptions: RequestOptions(path: '/chat/completions'),
+          response: Response(
+            requestOptions: RequestOptions(path: '/chat/completions'),
+            statusCode: 429,
+          ),
+          type: DioExceptionType.badResponse,
+        );
+      }
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      return items.map((item) => '译:${item['source']}').toList();
+    } finally {
+      active--;
+    }
   }
 }
 
@@ -85,6 +119,22 @@ TranslationEntry _entry(String id, String source) => TranslationEntry(id: id, fi
 
 void main() {
   group('Translation memory pipeline', () {
+    test('backs off request concurrency on 429 and releases slots during retry', () async {
+      final client = _RateLimitedOnceClient();
+      final result = await TranslationService(client).translate(
+        entries: [_entry('1', 'Hello'), _entry('2', 'World')],
+        sourceLanguage: 'English',
+        targetLanguage: '简体中文',
+        batchSize: 1,
+        maxRetries: 1,
+        maxConcurrentBatches: 2,
+        contextWindow: 0,
+      );
+      expect(result.map((entry) => entry.target).toList(), ['译:Hello', '译:World']);
+      expect(client.attempts, 3);
+      expect(client.peakActive, lessThanOrEqualTo(2));
+    });
+
     test('normalizes line endings, non-breaking spaces and repeated whitespace', () {
       expect(TranslationTextNormalizer.normalize('  Hello\u00A0  world\r\n  next\t line  '), 'Hello world\nnext line');
     });
