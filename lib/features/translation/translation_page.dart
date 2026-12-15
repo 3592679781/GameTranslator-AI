@@ -422,6 +422,10 @@ class _TranslationPageState extends ConsumerState<TranslationPage> {
         completed: mergedResult.where((entry) => entry.target?.isNotEmpty == true).length,
         total: mergedResult.length,
       );
+      await ForegroundTranslationService.showResult(
+        'GameTranslator AI 翻译完成',
+        '已完成 ${mergedResult.where((e) => e.target?.isNotEmpty == true).length} / ${mergedResult.length} 条，结果已保存。',
+      );
       if (foregroundStarted) {
         try { await ForegroundTranslationService.updateStatus('GameTranslator AI 翻译完成', '已完成 ${mergedResult.where((e) => e.target?.isNotEmpty == true).length} / ${mergedResult.length} 条，结果已保存'); } catch (_) {}
       }
@@ -451,6 +455,10 @@ class _TranslationPageState extends ConsumerState<TranslationPage> {
       final diagnostic = cause is DioException
           ? ApiErrorFormatter.format(cause, modelId: '当前翻译接口')
           : error.toString();
+      await ForegroundTranslationService.showResult(
+        wasCancelled ? 'GameTranslator AI 已停止' : 'GameTranslator AI 翻译失败',
+        wasCancelled ? '已保存已完成批次，可稍后继续。' : '任务中断：$diagnostic',
+      );
       if (foregroundStarted) {
         try {
           await ForegroundTranslationService.updateStatus(
