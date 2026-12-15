@@ -85,11 +85,11 @@ jobs:
               if 'isCoreLibraryDesugaringEnabled = true' not in gradle_text:
                   gradle_text = gradle_text.replace(
                       'compileOptions {',
-                      'compileOptions {\\n        isCoreLibraryDesugaringEnabled = true',
+                      'compileOptions {\n        isCoreLibraryDesugaringEnabled = true',
                       1,
                   )
               if 'desugar_jdk_libs' not in gradle_text:
-                  gradle_text += '\\n\\ndependencies {\\n    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.5")\\n}\\n'
+                  gradle_text += '\n\ndependencies {\n    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.5")\n}\n'
               gradle.write_text(gradle_text)
           PYCODE
       - uses: actions/setup-python@v5
