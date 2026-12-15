@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/models/entry.dart';
 import '../../core/storage/saf_game_project_service.dart';
@@ -27,6 +28,7 @@ class _ProjectsPageState extends ConsumerState<ProjectsPage> {
   File? renpyUnsignedApk;
   File? renpySignedApk;
   Map<String, dynamic>? renpySignatureResult;
+  String? manualApkReport;
 
   @override
   void initState() {
@@ -79,6 +81,41 @@ class _ProjectsPageState extends ConsumerState<ProjectsPage> {
         );
         message = '导入失败：$error';
       });
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  Future<void> _inspectApkManually() async {
+    if (busy) return;
+    try {
+      final picked = await FilePicker.platform.pickFiles(
+        type: FileType.custom,
+        allowedExtensions: ['apk'],
+        allowMultiple: false,
+        withData: false,
+      );
+      final path = picked?.files.single.path;
+      if (path == null) return;
+      setState(() { busy = true; manualApkReport = '正在读取安装包信息…'; });
+      const channel = MethodChannel('game_translator_ai/apk_signing');
+      final report = await channel.invokeMapMethod<String, dynamic>('inspectApk', {'apkPath': path});
+      if (!mounted) return;
+      setState(() {
+        manualApkReport = report == null
+            ? '无法读取 APK 包信息。'
+            : [
+                '文件：${picked!.files.single.name}',
+                '大小：${(File(path).lengthSync() / (1024 * 1024)).toStringAsFixed(1)} MB',
+                '应用名称：${report['label'] ?? '未知'}',
+                '包名：${report['packageName'] ?? '未知'}',
+                '版本：${report['versionName'] ?? '未知'} (${report['versionCode'] ?? '未知'})',
+                '最低 Android：${report['minSdk'] ?? '未知'}',
+                '目标 Android：${report['targetSdk'] ?? '未知'}',
+              ].join('\\n');
+      });
+    } catch (error) {
+      if (mounted) setState(() => manualApkReport = '安装包检查失败：$error');
     } finally {
       if (mounted) setState(() => busy = false);
     }
@@ -422,6 +459,16 @@ class _ProjectsPageState extends ConsumerState<ProjectsPage> {
           ]),
           const SizedBox(height: 8),
           const Text('选择 Ren’Py 游戏 APK，扫描并提取脚本；支持解包 RPA、从 .rpyc 编译脚本生成对白/选项翻译模板。处理过程在本机离线运行，原 APK 不会被修改。仅处理可信来源的游戏文件。'),
+          const SizedBox(height: 12),
+          SizedBox(width: double.infinity, child: OutlinedButton.icon(
+            onPressed: busy ? null : _inspectApkManually,
+            icon: const Icon(Icons.info_outline),
+            label: const Text('手动选择并查看 APK 安装包信息'),
+          )),
+          if (manualApkReport != null) Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: SelectableText(manualApkReport!, style: Theme.of(context).textTheme.bodySmall),
+          ),
           const SizedBox(height: 12),
           SizedBox(width: double.infinity, child: FilledButton.tonalIcon(
             onPressed: busy ? null : _extractRenpyApk,
