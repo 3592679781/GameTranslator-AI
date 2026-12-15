@@ -25,7 +25,7 @@ import android.security.keystore.KeyProperties
 
 class ApkSigningBridge(private val activity: Activity) {
     private val executor = Executors.newSingleThreadExecutor()
-    private val keyAlias = "game_translator_ai_apk_signer_v1"
+    private val keyAlias = "game_translator_ai_apk_signer_v2"
 
     fun signAndVerify(inputPath: String?, outputPath: String?, result: MethodChannel.Result) {
         if (inputPath.isNullOrBlank() || outputPath.isNullOrBlank()) {
@@ -60,7 +60,10 @@ class ApkSigningBridge(private val activity: Activity) {
             )
                 .setKeySize(2048)
                 .setDigests(KeyProperties.DIGEST_SHA256)
-                .setSignaturePaddings(KeyProperties.SIGNATURE_PADDING_RSA_PKCS1)
+                .setSignaturePaddings(
+                    KeyProperties.SIGNATURE_PADDING_RSA_PKCS1,
+                    KeyProperties.SIGNATURE_PADDING_RSA_PSS
+                )
                 .setCertificateSubject(X500Principal("CN=GameTranslator AI"))
                 .setCertificateSerialNumber(BigInteger.ONE)
                 .setCertificateNotBefore(Date(now - 24L * 60L * 60L * 1000L))
