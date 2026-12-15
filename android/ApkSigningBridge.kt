@@ -60,10 +60,7 @@ class ApkSigningBridge(private val activity: Activity) {
             )
                 .setKeySize(2048)
                 .setDigests(KeyProperties.DIGEST_SHA256)
-                .setSignaturePaddings(
-                    KeyProperties.SIGNATURE_PADDING_RSA_PKCS1,
-                    KeyProperties.SIGNATURE_PADDING_RSA_PSS
-                )
+                .setSignaturePaddings(KeyProperties.SIGNATURE_PADDING_RSA_PKCS1)
                 .setCertificateSubject(X500Principal("CN=GameTranslator AI"))
                 .setCertificateSerialNumber(BigInteger.ONE)
                 .setCertificateNotBefore(Date(now - 24L * 60L * 60L * 1000L))
@@ -100,7 +97,9 @@ class ApkSigningBridge(private val activity: Activity) {
                 .setOutputApk(output)
                 .setV1SigningEnabled(true)
                 .setV2SigningEnabled(true)
-                .setV3SigningEnabled(true)
+                // V2 is sufficient for Android 7+; avoid V3 block encoding on devices
+                // whose AndroidKeyStore provider cannot encode the combined scheme block.
+                .setV3SigningEnabled(false)
                 .setV4SigningEnabled(false)
                 .setOtherSignersSignaturesPreserved(false)
                 .setAlignmentPreserved(false)
