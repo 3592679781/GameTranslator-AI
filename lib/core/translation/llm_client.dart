@@ -188,7 +188,7 @@ class LlmClient {
     for (final client in clients) {
       attempted.add('${client.config.provider} · ${client.config.model}');
       try {
-        final response = await client._completeWithToolsOnce(
+        final response = await client._completeWithToolsWithRetry(
           messages: messages,
           tools: tools,
           temperature: temperature,
@@ -206,6 +206,44 @@ class LlmClient {
       }
     }
     throw StateError('Agent Function Calling 请求失败：$lastError');
+  }
+
+  Future<AgentToolCallResponse> _completeWithToolsWithRetry({
+    required List<Map<String, dynamic>> messages,
+    required List<Map<String, dynamic>> tools,
+    required double temperature,
+    required int maxTokens,
+  }) async {
+    const maxRetries = 3;
+    for (var attempt = 0; ; attempt++) {
+      try {
+        return await _completeWithToolsOnce(
+          messages: messages,
+          tools: tools,
+          temperature: temperature,
+          maxTokens: maxTokens,
+        );
+      } on DioException catch (error) {
+        final status = error.response?.statusCode;
+        final retryable = status == 429 ||
+            status == 408 ||
+            status == 500 ||
+            status == 502 ||
+            status == 503 ||
+            status == 504 ||
+            error.type == DioExceptionType.connectionTimeout ||
+            error.type == DioExceptionType.receiveTimeout ||
+            error.type == DioExceptionType.sendTimeout ||
+            error.type == DioExceptionType.connectionError;
+        if (!retryable || attempt >= maxRetries) rethrow;
+        final retryAfter = error.response?.headers.value('retry-after');
+        final seconds = int.tryParse(retryAfter ?? '');
+        final delay = seconds != null
+            ? Duration(seconds: seconds.clamp(1, 30))
+            : Duration(milliseconds: 500 * (1 << attempt));
+        await Future<void>.delayed(delay);
+      }
+    }
   }
 
   Future<AgentToolCallResponse> _completeWithToolsOnce({
