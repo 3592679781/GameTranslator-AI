@@ -395,6 +395,23 @@ class TranslationPageState extends ConsumerState<TranslationPage> {
       );
       final cacheRepository = ref.read(translationMemoryRepositoryProvider);
       await cacheRepository.activateProject(projectId);
+      // Also seed the cache with translations that were already complete before
+      // this run. Edited rows are locked so later model output cannot replace them.
+      final existingCompleted = session.entries.where((entry) =>
+        entry.source.trim().isNotEmpty && entry.target?.trim().isNotEmpty == true
+      ).toList();
+      if (existingCompleted.isNotEmpty && await cacheRepository.canWrite()) {
+        await cacheRepository.saveMany(
+          existingCompleted.map((entry) => translation.TranslationCacheWrite(
+            source: entry.source,
+            target: entry.target!,
+            locked: entry.status == EntryStatus.edited,
+          )).toList(),
+          sourceLanguage: sourceLanguage.trim().isEmpty ? 'auto' : sourceLanguage.trim(),
+          targetLanguage: targetLanguage.trim().isEmpty ? '简体中文' : targetLanguage.trim(),
+          model: settings.model.isEmpty ? 'imported-project' : settings.model,
+        );
+      }
       final service = TranslationService(
         LlmClient(settings.toLlmConfig(), fallbackClients: alternateClients),
         cache: cacheRepository,
