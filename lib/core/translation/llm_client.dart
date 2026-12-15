@@ -31,6 +31,36 @@ class RemoteModel {
   String get displayName => name.isEmpty || name == id ? id : '$name  ·  $id';
 }
 
+
+/// Normalizes OpenAI-compatible responses from relays that sometimes return
+/// JSON as a string instead of a decoded object. Never cast an arbitrary
+/// response body directly to Map: proxies may return plain-text diagnostics.
+Map<String, dynamic> decodeOpenAiResponseObject(
+  Object? raw, {
+  required String operation,
+}) {
+  Object? value = raw;
+  if (value is String) {
+    final trimmed = value.trim();
+    if (trimmed.isEmpty) {
+      throw FormatException('$operation 返回空文本响应');
+    }
+    try {
+      value = jsonDecode(trimmed);
+      if (value is String) {
+        value = jsonDecode(value);
+      }
+    } on FormatException {
+      final excerpt = trimmed.length > 500 ? '${trimmed.substring(0, 500)}…' : trimmed;
+      throw FormatException('$operation 返回的不是 JSON 对象：$excerpt');
+    }
+  }
+  if (value is Map) return Map<String, dynamic>.from(value);
+  throw FormatException(
+    '$operation 响应类型错误：期望 JSON 对象，实际为 ${value.runtimeType}',
+  );
+}
+
 class LlmClient {
   LlmClient(LlmConfig config, {Dio? dio, List<LlmClient> fallbackClients = const []})
       : config = config,
@@ -100,14 +130,15 @@ class LlmClient {
       return models;
     }
     final baseUrl = config.baseUrl.replaceFirst(RegExp(r'/+$'), '');
-    final response = await _dio.get<Map<String, dynamic>>(
+    final response = await _dio.get<dynamic>(
       '$baseUrl/models',
       options: Options(headers: {
         'Authorization': 'Bearer ${config.apiKeys.first}',
         'Accept': 'application/json',
       }),
     );
-    final data = response.data?['data'];
+    final modelPayload = decodeOpenAiResponseObject(response.data, operation: '模型列表接口');
+    final data = modelPayload['data'];
     if (data is! List) throw const FormatException('模型列表接口未返回 data 数组；请确认服务商支持 GET /models');
     final models = <RemoteModel>[];
     for (final item in data) {
@@ -263,7 +294,7 @@ class LlmClient {
     final semaphore = _keySemaphores[keyIndex];
     await semaphore.acquire();
     try {
-      final response = await _dio.post<Map<String, dynamic>>(
+      final response = await _dio.post<dynamic>(
         '$_openAiBaseUrl/chat/completions',
         cancelToken: cancelToken,
         options: Options(headers: {
@@ -280,8 +311,7 @@ class LlmClient {
           'max_tokens': maxTokens,
         },
       );
-      final data = response.data;
-      if (data == null) throw const FormatException('模型工具调用接口返回空响应');
+      final data = decodeOpenAiResponseObject(response.data, operation: 'Agent 工具调用接口');
       return AgentToolCallResponse.fromChatCompletion(data);
     } on DioException catch (error) {
       final status = error.response?.statusCode;
@@ -307,7 +337,7 @@ class LlmClient {
     final semaphore = _keySemaphores[keyIndex];
     await semaphore.acquire();
     try {
-      final response = await _dio.post<Map<String, dynamic>>(
+      final response = await _dio.post<dynamic>(
         '$_openAiBaseUrl/chat/completions',
         options: Options(headers: {
           'Authorization': 'Bearer ${config.apiKeys[keyIndex]}',
@@ -324,7 +354,8 @@ class LlmClient {
           'max_tokens': maxTokens,
         },
       );
-      final choices = response.data?['choices'];
+      final payload = decodeOpenAiResponseObject(response.data, operation: 'Agent 对话接口');
+      final choices = payload['choices'];
       final message = choices is List && choices.isNotEmpty && choices.first is Map
           ? (choices.first as Map)['message']
           : null;
