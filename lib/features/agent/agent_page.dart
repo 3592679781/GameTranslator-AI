@@ -1015,7 +1015,7 @@ class _AgentPageState extends ConsumerState<AgentPage> {
                             runSpacing: 8,
                             children: [
                               ActionChip(
-                                avatar: const Icon(Icons.folder_search_outlined, size: 18),
+                                avatar: const Icon(Icons.folder_open, size: 18),
                                 label: const Text('分析当前项目'),
                                 onPressed: _sending ? null : () {
                                   _controller.text = '请分析当前项目的引擎、文本数量、翻译进度和潜在风险。';
