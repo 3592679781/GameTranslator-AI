@@ -858,7 +858,9 @@ class _AgentPageState extends ConsumerState<AgentPage> {
     var pendingReview = 0;
     try {
       await _recordAgentEvent('agent_pipeline_started', '全自动流水线启动；模式：${mode.label}；待翻译：$pending。');
-      await widget.onStartTranslation?.call();
+      final startTranslation = widget.onStartTranslation;
+      if (startTranslation == null) throw StateError('当前页面未连接翻译任务入口，无法启动流水线。');
+      await startTranslation();
       if (!mounted) return;
       setState(() { _activeTaskStep = 2; _activeToolLabel = '正在执行本地检查'; });
       final repo = ref.read(entryRepositoryProvider);
@@ -872,7 +874,10 @@ class _AgentPageState extends ConsumerState<AgentPage> {
       await _recordAgentEvent('agent_pipeline_local_check', '本地规则检查完成；已译：$translatedCount；风险条目：$pendingReview。');
       if (mode != AgentMode.fast && findings.isNotEmpty) {
         setState(() { _activeTaskStep = 3; _activeToolLabel = 'Agent 正在校对风险条目'; });
+        // Let the shared proofread action own its busy state while it runs.
+        if (mounted) setState(() => _sending = false);
         await _runAiProofread(autoApply: mode == AgentMode.deep);
+        if (mounted) setState(() => _sending = true);
         entries = await repo.loadEntries(projectId);
         qualityContext = AgentProjectContext(projectName: project.name, engineName: project.engineName, entries: entries, glossary: glossary);
         findings = await qualityContext.qualityCandidates(limit: entries.length.clamp(1, 5000), scanLimit: 50000);
