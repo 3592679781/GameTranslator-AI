@@ -3,7 +3,6 @@ import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:file_picker/file_picker.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/models/entry.dart';
 import '../../core/storage/saf_game_project_service.dart';
@@ -28,7 +27,6 @@ class _ProjectsPageState extends ConsumerState<ProjectsPage> {
   File? renpyUnsignedApk;
   File? renpySignedApk;
   Map<String, dynamic>? renpySignatureResult;
-  String? manualApkReport;
 
   @override
   void initState() {
@@ -86,37 +84,123 @@ class _ProjectsPageState extends ConsumerState<ProjectsPage> {
     }
   }
 
-  Future<void> _inspectApkManually() async {
+  String _formatBytes(int bytes) {
+    if (bytes >= 1024 * 1024 * 1024) return '${(bytes / (1024 * 1024 * 1024)).toStringAsFixed(2)} GB';
+    if (bytes >= 1024 * 1024) return '${(bytes / (1024 * 1024)).toStringAsFixed(1)} MB';
+    if (bytes >= 1024) return '${(bytes / 1024).toStringAsFixed(1)} KB';
+    return '$bytes B';
+  }
+
+  Future<void> _showApkWorkspaceManager() async {
     if (busy) return;
-    try {
-      final picked = await FilePicker.pickFile(
-        type: FileType.custom,
-        allowedExtensions: ['apk'],
-      );
-      final path = picked?.path;
-      if (path == null) return;
-      setState(() { busy = true; manualApkReport = '正在读取安装包信息…'; });
-      const channel = MethodChannel('game_translator_ai/apk_signing');
-      final report = await channel.invokeMapMethod<String, dynamic>('inspectApk', {'apkPath': path});
-      if (!mounted) return;
-      setState(() {
-        manualApkReport = report == null
-            ? '无法读取 APK 包信息。'
-            : [
-                '文件：${picked?.name ?? File(path).uri.pathSegments.last}',
-                '大小：${(File(path).lengthSync() / (1024 * 1024)).toStringAsFixed(1)} MB',
-                '应用名称：${report['label'] ?? '未知'}',
-                '包名：${report['packageName'] ?? '未知'}',
-                '版本：${report['versionName'] ?? '未知'} (${report['versionCode'] ?? '未知'})',
-                '最低 Android：${report['minSdk'] ?? '未知'}',
-                '目标 Android：${report['targetSdk'] ?? '未知'}',
-              ].join('\\n');
-      });
-    } catch (error) {
-      if (mounted) setState(() => manualApkReport = '安装包检查失败：$error');
-    } finally {
-      if (mounted) setState(() => busy = false);
-    }
+    var workspaces = await ref.read(safGameProjectServiceProvider).listRenpyApkWorkspaces();
+    if (!mounted) return;
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (sheetContext) => StatefulBuilder(
+        builder: (context, refresh) => SafeArea(
+          child: SizedBox(
+            height: MediaQuery.of(context).size.height * 0.78,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(18, 4, 18, 18),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text('APK 工作区', style: Theme.of(context).textTheme.titleLarge),
+                  const SizedBox(height: 4),
+                  Text('这里管理已导入到应用内部的 APK 副本、提取资源和重建产物。可查看占用并删除不再需要的工作区；不会删除手机上原始 APK。', style: Theme.of(context).textTheme.bodySmall),
+                  const SizedBox(height: 12),
+                  Expanded(
+                    child: workspaces.isEmpty
+                      ? const Center(child: Text('还没有 APK 工作区。点击“选择 APK 并自动导入”后会在这里显示。'))
+                      : ListView.separated(
+                          itemCount: workspaces.length,
+                          separatorBuilder: (_, __) => const Divider(height: 1),
+                          itemBuilder: (context, index) {
+                            final item = workspaces[index];
+                            final date = item.modified;
+                            return ListTile(
+                              contentPadding: EdgeInsets.zero,
+                              leading: const CircleAvatar(child: Icon(Icons.android)),
+                              title: Text(item.directory.path.split(Platform.pathSeparator).last, maxLines: 1, overflow: TextOverflow.ellipsis),
+                              subtitle: Text(
+                                '${_formatBytes(item.totalBytes)} · ${item.fileCount} 个文件 · ${date.year}-${date.month.toString().padLeft(2, '0')}-${date.day.toString().padLeft(2, '0')}'
+                                '${item.hasSignedApk ? ' · 已有签名 APK' : ''}',
+                              ),
+                              trailing: PopupMenuButton<String>(
+                                onSelected: (action) async {
+                                  if (action == 'delete') {
+                                    final ok = await showDialog<bool>(
+                                      context: context,
+                                      builder: (dialogContext) => AlertDialog(
+                                        title: const Text('删除 APK 工作区？'),
+                                        content: Text('将删除此工作区内的 APK 副本、提取资源和重建文件，共 ${_formatBytes(item.totalBytes)}。手机原始 APK 不受影响。'),
+                                        actions: [
+                                          TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('取消')),
+                                          FilledButton.tonal(onPressed: () => Navigator.pop(dialogContext, true), child: const Text('删除工作区')),
+                                        ],
+                                      ),
+                                    );
+                                    if (ok == true) {
+                                      try {
+                                        await ref.read(safGameProjectServiceProvider).deleteRenpyApkWorkspace(item.directory);
+                                        workspaces = await ref.read(safGameProjectServiceProvider).listRenpyApkWorkspaces();
+                                        refresh(() {});
+                                        if (mounted) ScaffoldMessenger.of(this.context).showSnackBar(const SnackBar(content: Text('APK 工作区已删除，原始 APK 未受影响。')));
+                                      } catch (error) {
+                                        if (mounted) ScaffoldMessenger.of(this.context).showSnackBar(SnackBar(content: Text('删除失败：$error')));
+                                      }
+                                    }
+                                  } else if (action == 'details') {
+                                    final files = <File>[];
+                                    await for (final entity in item.directory.list(recursive: true, followLinks: false)) {
+                                      if (entity is File) files.add(entity);
+                                    }
+                                    if (!context.mounted) return;
+                                    await showDialog<void>(
+                                      context: context,
+                                      builder: (dialogContext) => AlertDialog(
+                                        title: const Text('工作区文件'),
+                                        content: SizedBox(
+                                          width: double.maxFinite,
+                                          child: files.isEmpty
+                                            ? const Text('工作区为空。')
+                                            : ListView(
+                                                shrinkWrap: true,
+                                                children: files.map((file) => FutureBuilder<int>(
+                                                  future: file.length(),
+                                                  builder: (context, snapshot) => ListTile(
+                                                    dense: true,
+                                                    leading: Icon(file.path.toLowerCase().endsWith('.apk') ? Icons.android : Icons.insert_drive_file_outlined),
+                                                    title: Text(file.path.substring(item.directory.path.length + 1), maxLines: 2, overflow: TextOverflow.ellipsis),
+                                                    subtitle: Text(snapshot.hasData ? _formatBytes(snapshot.data!) : '读取大小…'),
+                                                  ),
+                                                )).toList(),
+                                              ),
+                                        ),
+                                        actions: [TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('关闭'))],
+                                      ),
+                                    );
+                                  }
+                                },
+                                itemBuilder: (_) => const [
+                                  PopupMenuItem(value: 'details', child: Text('查看文件')),
+                                  PopupMenuItem(value: 'delete', child: Text('删除工作区')),
+                                ],
+                              ),
+                            );
+                          },
+                        ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
   }
 
   Future<void> _extractRenpyApk() async {
@@ -459,14 +543,10 @@ class _ProjectsPageState extends ConsumerState<ProjectsPage> {
           const Text('选择 Ren’Py 游戏 APK，扫描并提取脚本；支持解包 RPA、从 .rpyc 编译脚本生成对白/选项翻译模板。处理过程在本机离线运行，原 APK 不会被修改。仅处理可信来源的游戏文件。'),
           const SizedBox(height: 12),
           SizedBox(width: double.infinity, child: OutlinedButton.icon(
-            onPressed: busy ? null : _inspectApkManually,
-            icon: const Icon(Icons.info_outline),
-            label: const Text('手动选择并查看 APK 安装包信息'),
+            onPressed: busy ? null : _showApkWorkspaceManager,
+            icon: const Icon(Icons.folder_managed_outlined),
+            label: const Text('APK 工作区：查看、管理与删除'),
           )),
-          if (manualApkReport != null) Padding(
-            padding: const EdgeInsets.only(top: 8),
-            child: SelectableText(manualApkReport!, style: Theme.of(context).textTheme.bodySmall),
-          ),
           const SizedBox(height: 12),
           SizedBox(width: double.infinity, child: FilledButton.tonalIcon(
             onPressed: busy ? null : _extractRenpyApk,
