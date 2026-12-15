@@ -10,6 +10,7 @@ class TranslatedFilesPage extends StatefulWidget {
 class _TranslatedFilesPageState extends State<TranslatedFilesPage> {
   static const MethodChannel _channel = MethodChannel('game_translator_ai/files');
   late Future<List<Map<String, dynamic>>> _filesFuture;
+  bool _refreshing = false;
 
   @override
   void initState() {
@@ -23,9 +24,19 @@ class _TranslatedFilesPageState extends State<TranslatedFilesPage> {
   }
 
   Future<void> _refresh() async {
-    final future = _loadFiles();
-    setState(() => _filesFuture = future);
-    await future;
+    if (_refreshing || !mounted) return;
+    setState(() {
+      _refreshing = true;
+      _filesFuture = _loadFiles();
+    });
+    try {
+      await _filesFuture;
+    } catch (_) {
+      // FutureBuilder displays the error and retry action. Do not let the
+      // refresh button leak an unhandled asynchronous exception.
+    } finally {
+      if (mounted) setState(() => _refreshing = false);
+    }
   }
 
   String _formatSize(dynamic value) {
@@ -69,7 +80,7 @@ class _TranslatedFilesPageState extends State<TranslatedFilesPage> {
     appBar: AppBar(
       title: const Text('已翻译文件'),
       actions: [
-        IconButton(tooltip: '刷新', onPressed: _refresh, icon: const Icon(Icons.refresh)),
+        IconButton(tooltip: '刷新', onPressed: _refreshing ? null : _refresh, icon: _refreshing ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.refresh)),
         IconButton(tooltip: '打开下载目录', onPressed: _openFolder, icon: const Icon(Icons.folder_open)),
       ],
     ),
