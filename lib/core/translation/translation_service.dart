@@ -28,6 +28,18 @@ abstract interface class TranslationCacheWritePolicy {
   Future<bool> canWrite();
 }
 
+/// Optional bulk-write capability to reduce per-row SQLite overhead.
+abstract interface class BatchTranslationCache {
+  Future<void> saveMany(List<TranslationCacheWrite> entries, {required String sourceLanguage, required String targetLanguage, required String model});
+}
+
+class TranslationCacheWrite {
+  const TranslationCacheWrite({required this.source, required this.target, required this.locked});
+  final String source;
+  final String target;
+  final bool locked;
+}
+
 class TranslationTextNormalizer {
   static String normalize(String input) => input
       .replaceAll('\r\n', '\n')
@@ -301,6 +313,7 @@ class TranslationService {
             requestGate: requestGate,
           );
 
+          final cacheWritesForBatch = <TranslationCacheWrite>[];
           for (var i = 0; i < indexes.length; i++) {
             final representative = indexes[i];
             final normalized = TranslationTextNormalizer.normalize(output[representative].source);
@@ -310,11 +323,15 @@ class TranslationService {
             final glossaryWasApplied = usedTerms.isNotEmpty && usedTerms.every(
               (term) => translated[i].toLowerCase().contains(term.value.toLowerCase()),
             );
-            await persistCache(
-              source: normalized,
-              target: translated[i],
-              locked: glossaryWasApplied,
-            );
+            if (await writesEnabled()) {
+              cacheWritesForBatch.add(TranslationCacheWrite(
+                source: normalized,
+                target: translated[i],
+                locked: glossaryWasApplied,
+              ));
+            } else if (_cache != null) {
+              cacheWriteSkipped++;
+            }
             final group = duplicateGroups[duplicateKeys[representative]] ?? [representative];
             for (final index in group) {
               output[index] = output[index].copyWith(
@@ -324,6 +341,36 @@ class TranslationService {
               completed++;
             }
           }
+          if (cacheWritesForBatch.isNotEmpty && _cache != null) {
+            try {
+              if (_cache is BatchTranslationCache) {
+                await (_cache as BatchTranslationCache).saveMany(
+                  cacheWritesForBatch,
+                  sourceLanguage: sourceLanguage,
+                  targetLanguage: targetLanguage,
+                  model: client.config.model,
+                );
+              } else {
+                for (final item in cacheWritesForBatch) {
+                  if (item.locked && _cache is GlossaryAwareTranslationCache) {
+                    await (_cache as GlossaryAwareTranslationCache).saveLocked(
+                      item.source, item.target, sourceLanguage, targetLanguage, client.config.model,
+                    );
+                  } else {
+                    await _cache.save(
+                      item.source, item.target, sourceLanguage, targetLanguage, client.config.model,
+                    );
+                  }
+                }
+              }
+              cacheWrites += cacheWritesForBatch.length;
+            } catch (error) {
+              cacheWriteFailures += cacheWritesForBatch.length;
+              cacheWriteError = error.toString();
+            }
+            publishStats();
+          }
+          if (cacheWriteSkipped > 0) publishStats();
 
           onProgress?.call(completed, output.length);
           final snapshot = List<TranslationEntry>.unmodifiable(output);
