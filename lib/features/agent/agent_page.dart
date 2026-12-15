@@ -34,6 +34,8 @@ class _AgentPageState extends ConsumerState<AgentPage> {
   AgentRunControl? _activeRunControl;
   String? _activeToolLabel;
   bool _hasPendingCheckpoint = false;
+  int _activeTaskStep = 0;
+  final List<_AgentTaskEvent> _taskEvents = [];
   final Map<String, TranslationEntry> _agentUndoEntries = {};
 
   @override
@@ -581,8 +583,31 @@ class _AgentPageState extends ConsumerState<AgentPage> {
         control:control,
         executeTool:_executeAgentTool,
         onProgress:(tool,step){
-          if(mounted) setState(()=>_activeToolLabel='第 $step 步 · 正在调用：$tool');
+          if(mounted) setState(() {
+            _activeTaskStep = step;
+            _activeToolLabel = '第 $step 步 · 正在调用：$tool';
+            _taskEvents.add(_AgentTaskEvent(step: step, tool: tool, status: '执行中', detail: '正在等待工具结果'));
+            if (_taskEvents.length > 20) _taskEvents.removeAt(0);
+          });
           unawaited(_recordAgentEvent('agent_tool_call','第 $step 步调用工具：$tool'));
+        },
+        onToolResult:(tool,step,result,error){
+          final summary = error != null
+              ? error.toString()
+              : (result == null ? '完成' : jsonEncode(result));
+          if(mounted) setState(() {
+            final event = _taskEvents.lastWhere(
+              (item) => item.step == step && item.tool == tool && item.status == '执行中',
+              orElse: () => _AgentTaskEvent(step: step, tool: tool, status: '执行中', detail: ''),
+            );
+            event.status = error == null ? '已完成' : '失败';
+            event.detail = summary.length > 260 ? '${summary.substring(0, 260)}…' : summary;
+            _activeToolLabel = error == null ? '第 $step 步 · $tool 已完成' : '第 $step 步 · $tool 执行失败';
+          });
+          unawaited(_recordAgentEvent(
+            error == null ? 'agent_tool_result' : 'agent_tool_error',
+            '第 $step 步 · $tool · ${error == null ? '完成' : '失败'}：${summary.length > 500 ? summary.substring(0, 500) : summary}',
+          ));
         },
         onCheckpoint:(step,checkpointMessages) async {
           final activeProject=ref.read(projectSessionProvider).project;
@@ -872,6 +897,74 @@ class _AgentPageState extends ConsumerState<AgentPage> {
   }
 
 
+  Widget _buildTaskWorkbench(ThemeData theme) {
+    final completed = _taskEvents.where((item) => item.status == '已完成').length;
+    final failed = _taskEvents.where((item) => item.status == '失败').length;
+    final recent = _taskEvents.reversed.take(4).toList();
+    return Card(
+      margin: const EdgeInsets.fromLTRB(12, 0, 12, 4),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(children: [
+              Icon(Icons.account_tree_outlined, color: theme.colorScheme.primary, size: 19),
+              const SizedBox(width: 8),
+              Expanded(child: Text('Agent 任务工作台', style: theme.textTheme.titleSmall)),
+              Text('步骤 $_activeTaskStep / 10', style: theme.textTheme.labelSmall),
+              if (_sending) ...[
+                const SizedBox(width: 8),
+                IconButton(
+                  tooltip: '中断任务',
+                  visualDensity: VisualDensity.compact,
+                  onPressed: _stopAgentRun,
+                  icon: const Icon(Icons.stop_circle_outlined),
+                ),
+              ],
+            ]),
+            Row(children: [
+              Text('工具完成 $completed', style: theme.textTheme.labelSmall),
+              const SizedBox(width: 12),
+              Text('失败 $failed', style: theme.textTheme.labelSmall?.copyWith(
+                color: failed > 0 ? theme.colorScheme.error : null,
+              )),
+              const Spacer(),
+              Text(_sending ? (_activeToolLabel ?? '执行中') : '最近一次执行记录', style: theme.textTheme.labelSmall),
+            ]),
+            const SizedBox(height: 6),
+            for (final item in recent)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 3),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Icon(
+                      item.status == '执行中' ? Icons.pending_outlined
+                        : item.status == '失败' ? Icons.error_outline : Icons.check_circle_outline,
+                      size: 17,
+                      color: item.status == '失败' ? theme.colorScheme.error
+                        : item.status == '已完成' ? theme.colorScheme.primary
+                        : theme.colorScheme.onSurfaceVariant,
+                    ),
+                    const SizedBox(width: 7),
+                    Expanded(child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text('第 ${item.step} 步 · ${item.tool} · ${item.status}', style: theme.textTheme.bodySmall?.copyWith(fontWeight: FontWeight.w600)),
+                        if (item.detail.isNotEmpty)
+                          Text(item.detail, maxLines: 2, overflow: TextOverflow.ellipsis, style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
+                      ],
+                    )),
+                  ],
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -993,6 +1086,8 @@ class _AgentPageState extends ConsumerState<AgentPage> {
               ),
             ),
           ),
+          if (_taskEvents.isNotEmpty)
+            _buildTaskWorkbench(theme),
           const Divider(height: 12),
           Expanded(
             child: _messages.isEmpty
@@ -1116,6 +1211,14 @@ class _AgentPageState extends ConsumerState<AgentPage> {
       ),
     );
   }
+}
+
+class _AgentTaskEvent {
+  _AgentTaskEvent({required this.step, required this.tool, required this.status, required this.detail});
+  final int step;
+  final String tool;
+  String status;
+  String detail;
 }
 
 class _AgentMessage {
