@@ -237,6 +237,7 @@ class TranslationService {
     ];
     var nextBatch = 0;
     var stopped = false;
+    final requestGate = _AdaptiveConcurrencyGate(maxConcurrentBatches.clamp(1, 10).toInt());
     Future<void> saveQueue = Future<void>.value();
 
     Future<void> worker() async {
@@ -291,6 +292,7 @@ class TranslationService {
             glossary: const {},
             maxRetries: maxRetries,
             onRequest: () { apiRequests++; publishStats(); },
+            requestGate: requestGate,
           );
 
           for (var i = 0; i < indexes.length; i++) {
@@ -347,9 +349,11 @@ class TranslationService {
     required Map<String, String> glossary,
     required int maxRetries,
     void Function()? onRequest,
+    required _AdaptiveConcurrencyGate requestGate,
   }) async {
     Object? lastError;
     for (var attempt = 0; attempt <= maxRetries; attempt++) {
+      await requestGate.acquire();
       try {
         onRequest?.call();
         final translated = await client.translateBatch(
@@ -364,13 +368,16 @@ class TranslationService {
             '模型返回 ${translated.length} 条，当前批次需要 ${payload.length} 条。',
           );
         }
-
+        requestGate.onSuccess();
         return [
           for (var i = 0; i < translated.length; i++)
             _guard.restore(translated[i], protected[i]),
         ];
       } catch (error) {
         lastError = error;
+        if (error is DioException && error.response?.statusCode == 429) {
+          requestGate.onRateLimited();
+        }
 
         if (error is DioException &&
             const {400, 401, 403, 404}.contains(error.response?.statusCode)) {
@@ -404,6 +411,8 @@ class TranslationService {
         if (attempt < maxRetries) {
           await Future<void>.delayed(_retryDelay(error, attempt));
         }
+      } finally {
+        requestGate.release();
       }
     }
 
@@ -457,6 +466,60 @@ class TranslationService {
         message.contains('too many tokens') ||
         message.contains('response was truncated') ||
         message.contains('incomplete response');
+  }
+}
+
+/// Per-task adaptive request gate. It backs off quickly on HTTP 429 and
+/// cautiously increases concurrency again after a sustained success streak.
+class _AdaptiveConcurrencyGate {
+  _AdaptiveConcurrencyGate(this.maximum)
+      : _limit = maximum.clamp(1, 10).toInt();
+
+  final int maximum;
+  int _limit;
+  int _active = 0;
+  int _successStreak = 0;
+  final List<Completer<void>> _waiters = [];
+
+  int get limit => _limit;
+
+  Future<void> acquire() async {
+    if (_active < _limit) {
+      _active++;
+      return;
+    }
+    final waiter = Completer<void>();
+    _waiters.add(waiter);
+    await waiter.future;
+  }
+
+  void release() {
+    if (_active > 0) _active--;
+    _drain();
+  }
+
+  void onRateLimited() {
+    _successStreak = 0;
+    _limit = (_limit ~/ 2).clamp(1, maximum).toInt();
+    _drain();
+  }
+
+  void onSuccess() {
+    _successStreak++;
+    if (_successStreak >= _limit * 3 && _limit < maximum) {
+      _limit++;
+      _successStreak = 0;
+      _drain();
+    }
+  }
+
+  void _drain() {
+    while (_active < _limit && _waiters.isNotEmpty) {
+      final waiter = _waiters.removeAt(0);
+      if (waiter.isCompleted) continue;
+      _active++;
+      waiter.complete();
+    }
   }
 }
 
