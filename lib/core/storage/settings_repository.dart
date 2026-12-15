@@ -109,6 +109,26 @@ class SettingsRepository {
   static const _regionKey = 'translation_region';
   static const _agentModelKey = 'agent_model_settings_v1';
   static const _agentConversationsKey = 'agent_conversations_v1';
+  static const _agentDailyUsageKey = 'agent_daily_usage_v1';
+
+  Future<int> loadAgentDailyCalls() async {
+    final raw = await _storage.read(key: _agentDailyUsageKey);
+    if (raw == null || raw.isEmpty) return 0;
+    final decoded = jsonDecode(raw);
+    if (decoded is! Map) return 0;
+    final today = DateTime.now();
+    final date = '${today.year.toString().padLeft(4,'0')}-${today.month.toString().padLeft(2,'0')}-${today.day.toString().padLeft(2,'0')}';
+    if (decoded['date'] != date) return 0;
+    return (decoded['calls'] as num?)?.toInt() ?? 0;
+  }
+
+  Future<int> recordAgentDailyCall() async {
+    final calls = await loadAgentDailyCalls() + 1;
+    final now = DateTime.now();
+    final date = '${now.year.toString().padLeft(4,'0')}-${now.month.toString().padLeft(2,'0')}-${now.day.toString().padLeft(2,'0')}';
+    await _storage.write(key: _agentDailyUsageKey, value: jsonEncode({'date':date,'calls':calls}));
+    return calls;
+  }
 
   Future<List<AgentConversation>> loadAgentConversations() async {
     final raw = await _storage.read(key: _agentConversationsKey);
