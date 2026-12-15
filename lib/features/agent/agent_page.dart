@@ -1,0 +1,342 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../core/agent/game_translation_agent.dart';
+import '../../core/storage/storage_providers.dart';
+import '../../core/translation/llm_client.dart';
+import '../projects/project_session.dart';
+
+class AgentPage extends ConsumerStatefulWidget {
+  const AgentPage({super.key});
+
+  @override
+  ConsumerState<AgentPage> createState() => _AgentPageState();
+}
+
+class _AgentPageState extends ConsumerState<AgentPage> {
+  final _controller = TextEditingController();
+  final _scrollController = ScrollController();
+  final List<_AgentMessage> _messages = [];
+  AgentMode _mode = AgentMode.assisted;
+  bool _sending = false;
+  int _callsThisSession = 0;
+  String _modelLabel = '读取模型配置中…';
+
+  @override
+  void initState() {
+    super.initState();
+    _loadModelLabel();
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    _scrollController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _loadModelLabel() async {
+    try {
+      final settings = await ref.read(settingsRepositoryProvider).load();
+      if (!mounted) return;
+      setState(() => _modelLabel = '${settings.model} · ${settings.provider}');
+    } catch (_) {
+      if (mounted) setState(() => _modelLabel = '模型配置不可用');
+    }
+  }
+
+  AgentProjectContext _context() {
+    final session = ref.read(projectSessionProvider);
+    final glossary = ref.read(glossaryRepositoryProvider);
+    return AgentProjectContext(
+      projectName: session.project?.name,
+      engineName: session.project?.engineName,
+      entries: session.entries,
+      glossary: const [],
+    );
+  }
+
+  Future<AgentProjectContext> _loadContext() async {
+    final session = ref.read(projectSessionProvider);
+    final glossaryRepository = ref.read(glossaryRepositoryProvider);
+    await glossaryRepository.ensureBuiltInTerms();
+    return AgentProjectContext(
+      projectName: session.project?.name,
+      engineName: session.project?.engineName,
+      entries: session.entries,
+      glossary: await glossaryRepository.load(),
+    );
+  }
+
+  void _addMessage(String text, {required bool user, bool error = false}) {
+    setState(() => _messages.add(_AgentMessage(text: text, user: user, error: error)));
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (_scrollController.hasClients) {
+        _scrollController.animateTo(
+          _scrollController.position.maxScrollExtent,
+          duration: const Duration(milliseconds: 220),
+          curve: Curves.easeOut,
+        );
+      }
+    });
+  }
+
+  Future<void> _send() async {
+    final message = _controller.text.trim();
+    if (message.isEmpty || _sending) return;
+    if (_callsThisSession >= 30) {
+      _addMessage('本次 Agent 会话已达到 30 次模型调用上限。请新建会话或稍后继续，避免意外消耗额度。', user: false, error: true);
+      return;
+    }
+    _controller.clear();
+    _addMessage(message, user: true);
+    setState(() => _sending = true);
+    try {
+      final settingsRepository = ref.read(settingsRepositoryProvider);
+      final settings = await settingsRepository.load();
+      if (settings.apiKeys.isEmpty) throw StateError('请先到「设置」配置 AI 模型 API Key。');
+      if (settings.provider == 'google_translate' || settings.provider == 'bing_translate') {
+        throw StateError('当前选择的是免费直译接口，不支持 Agent 对话。请切换到 DeepSeek、Gemini、Qwen 等 AI 模型配置。');
+      }
+      final profiles = await settingsRepository.loadProfiles();
+      final fallback = profiles
+          .where((profile) =>
+              profile.settings.apiKeys.isNotEmpty &&
+              (profile.settings.provider == 'ai' || profile.settings.provider == 'custom') &&
+              (profile.settings.baseUrl != settings.baseUrl ||
+                  profile.settings.model != settings.model ||
+                  profile.settings.apiKeys.join() != settings.apiKeys.join()))
+          .map((profile) => LlmClient(profile.settings.toLlmConfig()))
+          .toList();
+      final context = await _loadContext();
+      final agent = GameTranslationAgent(LlmClient(settings.toLlmConfig(), fallbackClients: fallback));
+      final response = await agent.respond(message: message, context: context, mode: _mode);
+      _callsThisSession++;
+      _addMessage(response, user: false);
+    } catch (error) {
+      _addMessage('Agent 调用失败：$error', user: false, error: true);
+    } finally {
+      if (mounted) setState(() => _sending = false);
+    }
+  }
+
+  Future<void> _runLocalAudit() async {
+    if (_sending) return;
+    setState(() => _sending = true);
+    try {
+      final context = await _loadContext();
+      _addMessage('本地术语检查\n${context.glossaryAudit()}', user: false);
+    } catch (error) {
+      _addMessage('本地检查失败：$error', user: false, error: true);
+    } finally {
+      if (mounted) setState(() => _sending = false);
+    }
+  }
+
+  void _newChat() {
+    setState(() {
+      _messages.clear();
+      _callsThisSession = 0;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final session = ref.watch(projectSessionProvider);
+    return Scaffold(
+      appBar: AppBar(
+        title: const Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('GameTranslator Agent'),
+            Text('游戏翻译智能助手', style: TextStyle(fontSize: 11, fontWeight: FontWeight.normal)),
+          ],
+        ),
+        actions: [
+          IconButton(
+            tooltip: '新会话',
+            onPressed: _sending ? null : _newChat,
+            icon: const Icon(Icons.add_comment_outlined),
+          ),
+        ],
+      ),
+      body: Column(
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 4, 12, 8),
+            child: Card(
+              child: Padding(
+                padding: const EdgeInsets.all(12),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        CircleAvatar(
+                          backgroundColor: theme.colorScheme.primaryContainer,
+                          child: Icon(Icons.smart_toy_outlined, color: theme.colorScheme.onPrimaryContainer),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              const Text('游戏翻译助手', style: TextStyle(fontWeight: FontWeight.w700)),
+                              Text(_modelLabel, maxLines: 1, overflow: TextOverflow.ellipsis,
+                                  style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
+                            ],
+                          ),
+                        ),
+                        Chip(label: Text('$_callsThisSession / 30 次')),
+                      ],
+                    ),
+                    const SizedBox(height: 10),
+                    Text(
+                      session.project == null
+                          ? '尚未选择游戏项目。你仍然可以询问翻译、引擎和术语相关问题。'
+                          : '${session.project!.name} · ${session.project!.engineName} · ${session.entries.length} 条文本',
+                      style: theme.textTheme.bodySmall,
+                    ),
+                    const SizedBox(height: 10),
+                    SegmentedButton<AgentMode>(
+                      segments: const [
+                        ButtonSegment(value: AgentMode.fast, label: Text('极速')),
+                        ButtonSegment(value: AgentMode.assisted, label: Text('辅助')),
+                        ButtonSegment(value: AgentMode.deep, label: Text('深度')),
+                      ],
+                      selected: {_mode},
+                      onSelectionChanged: _sending ? null : (value) => setState(() => _mode = value.first),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            child: Wrap(
+              spacing: 8,
+              runSpacing: 4,
+              children: [
+                ActionChip(
+                  avatar: const Icon(Icons.folder_search_outlined, size: 17),
+                  label: const Text('分析当前项目'),
+                  onPressed: _sending ? null : () {
+                    final s = ref.read(projectSessionProvider);
+                    final entries = s.entries;
+                    _addMessage('请分析当前项目的引擎、文本数量、翻译进度和潜在风险。', user: true);
+                    _controller.text = '请分析当前项目的引擎、文本数量、翻译进度和潜在风险。';
+                    _send();
+                  },
+                ),
+                ActionChip(
+                  avatar: const Icon(Icons.spellcheck, size: 17),
+                  label: const Text('本地术语检查'),
+                  onPressed: _sending ? null : _runLocalAudit,
+                ),
+                ActionChip(
+                  avatar: const Icon(Icons.rule_folder_outlined, size: 17),
+                  label: const Text('翻译质量建议'),
+                  onPressed: _sending ? null : () {
+                    _controller.text = '请根据当前项目样例，检查译文质量、语气、漏译和控制符风险，并给出优先级建议。';
+                    _send();
+                  },
+                ),
+              ],
+            ),
+          ),
+          const Divider(height: 12),
+          Expanded(
+            child: _messages.isEmpty
+                ? Center(
+                    child: Padding(
+                      padding: const EdgeInsets.all(28),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(Icons.smart_toy_outlined, size: 52, color: theme.colorScheme.primary),
+                          const SizedBox(height: 12),
+                          Text('让 Agent 帮你处理游戏翻译', style: theme.textTheme.titleMedium),
+                          const SizedBox(height: 8),
+                          Text('可以分析项目、解释错误、检查术语和评估译文。当前版本不会擅自修改游戏文件。',
+                              textAlign: TextAlign.center, style: theme.textTheme.bodySmall),
+                        ],
+                      ),
+                    ),
+                  )
+                : ListView.builder(
+                    controller: _scrollController,
+                    padding: const EdgeInsets.fromLTRB(12, 8, 12, 16),
+                    itemCount: _messages.length + (_sending ? 1 : 0),
+                    itemBuilder: (context, index) {
+                      if (_sending && index == _messages.length) {
+                        return const Padding(
+                          padding: EdgeInsets.all(12),
+                          child: Row(children: [SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2)), SizedBox(width: 10), Text('Agent 正在分析…')]),
+                        );
+                      }
+                      final item = _messages[index];
+                      return Align(
+                        alignment: item.user ? Alignment.centerRight : Alignment.centerLeft,
+                        child: Container(
+                          constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width * .88),
+                          margin: const EdgeInsets.symmetric(vertical: 5),
+                          padding: const EdgeInsets.all(12),
+                          decoration: BoxDecoration(
+                            color: item.user
+                                ? theme.colorScheme.primaryContainer
+                                : item.error ? theme.colorScheme.errorContainer : theme.colorScheme.surfaceContainerHighest,
+                            borderRadius: BorderRadius.circular(16),
+                          ),
+                          child: SelectableText(item.text),
+                        ),
+                      );
+                    },
+                  ),
+          ),
+          SafeArea(
+            top: false,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(12, 6, 12, 10),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  Expanded(
+                    child: TextField(
+                      controller: _controller,
+                      minLines: 1,
+                      maxLines: 5,
+                      textInputAction: TextInputAction.send,
+                      onSubmitted: (_) => _send(),
+                      decoration: const InputDecoration(
+                        hintText: '让 Agent 做什么…',
+                        border: OutlineInputBorder(),
+                        contentPadding: EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  IconButton.filled(
+                    onPressed: _sending ? null : _send,
+                    icon: _sending
+                        ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2))
+                        : const Icon(Icons.send),
+                    iconSize: 24,
+                    style: IconButton.styleFrom(padding: const EdgeInsets.all(16)),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _AgentMessage {
+  const _AgentMessage({required this.text, required this.user, this.error = false});
+  final String text;
+  final bool user;
+  final bool error;
+}
