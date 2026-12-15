@@ -348,8 +348,6 @@ class TranslationPageState extends ConsumerState<TranslationPage> {
       return;
     }
     final control = translation.TranslationTaskControl();
-    final repository = ref.read(entryRepositoryProvider);
-    final projectId = repository.projectIdFor(project.rootUri);
     final taskId = DateTime.now().microsecondsSinceEpoch.toString();
     _activeTaskId = taskId;
     _activeProjectId = projectId;
