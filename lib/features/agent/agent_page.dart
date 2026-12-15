@@ -445,7 +445,24 @@ class _AgentPageState extends ConsumerState<AgentPage> {
         executeTool: _executeAgentTool,
         startStep: savedStep + 1,
         onProgress: (tool, step) {
-          if (mounted) setState(() => _activeToolLabel = '恢复 · 第 $step 步 · 正在调用：$tool');
+          if (mounted) setState(() {
+            _activeTaskStep = step;
+            _activeToolLabel = '恢复 · 第 $step 步 · 正在调用：$tool';
+            _taskEvents.add(_AgentTaskEvent(step: step, tool: tool, status: '执行中', detail: '恢复任务中'));
+            if (_taskEvents.length > 20) _taskEvents.removeAt(0);
+          });
+        },
+        onToolResult: (tool, step, result, error) {
+          final summary = error != null ? error.toString() : (result == null ? '完成' : jsonEncode(result));
+          if (mounted) setState(() {
+            final event = _taskEvents.lastWhere(
+              (item) => item.step == step && item.tool == tool && item.status == '执行中',
+              orElse: () => _AgentTaskEvent(step: step, tool: tool, status: '执行中', detail: ''),
+            );
+            event.status = error == null ? '已完成' : '失败';
+            event.detail = summary.length > 260 ? '${summary.substring(0, 260)}…' : summary;
+            _activeToolLabel = '恢复 · 第 $step 步 · $tool ${error == null ? '已完成' : '失败'}';
+          });
         },
         onCheckpoint: (step, messages) => repository.saveAgentTaskCheckpoint(_conversationId, {
           ...checkpoint,
@@ -542,7 +559,12 @@ class _AgentPageState extends ConsumerState<AgentPage> {
     }
     _controller.clear();
     _addMessage(message, user: true);
-    setState(() => _sending = true);
+    setState(() {
+      _sending = true;
+      _activeTaskStep = 0;
+      _taskEvents.clear();
+      _activeToolLabel = '正在准备 Agent 任务…';
+    });
     try {
       final settingsRepository = ref.read(settingsRepositoryProvider);
       final settings = await settingsRepository.loadAgentModel();
