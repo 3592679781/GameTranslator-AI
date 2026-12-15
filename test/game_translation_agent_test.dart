@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:game_translator_ai/core/agent/game_translation_agent.dart';
+import 'package:game_translator_ai/core/agent/agent_tool_protocol.dart';
 import 'package:game_translator_ai/core/models/entry.dart';
 import 'package:game_translator_ai/core/storage/glossary_repository.dart';
 
@@ -95,4 +96,56 @@ void main() {
       expect(context.glossaryAudit(), contains('未发现明显不一致'));
     });
   });
+  group('Agent Function Calling protocol', () {
+    test('publishes all six tools using standard OpenAI function schema', () {
+      final tools = AgentToolProtocol.openAiTools;
+      expect(tools.length, 6);
+      expect(tools.map((tool) => (tool['function'] as Map)['name']),
+          containsAll(['read_project_info','read_text_entry','search_glossary','compare_translation','save_translation','export_file']));
+      expect(tools.every((tool) => tool['type'] == 'function'), isTrue);
+    });
+
+    test('validates required arguments and rejects unknown keys', () {
+      const validator = AgentToolArgumentValidator();
+      final definition = AgentToolProtocol.byName['read_text_entry']!;
+      expect(
+        () => validator.decodeAndValidate(definition, '{}'),
+        throwsA(isA<FormatException>()),
+      );
+      expect(
+        () => validator.decodeAndValidate(definition, '{"entry_id":"abc","path":"../../game.exe"}'),
+        throwsA(isA<FormatException>()),
+      );
+      expect(
+        validator.decodeAndValidate(definition, '{"entry_id":"entry-1"}')['entry_id'],
+        'entry-1',
+      );
+    });
+
+    test('requires confirmation metadata for write tools', () {
+      expect(AgentToolProtocol.byName['save_translation']!.requiresConfirmation, isTrue);
+      expect(AgentToolProtocol.byName['export_file']!.requiresConfirmation, isTrue);
+      expect(AgentToolProtocol.byName['read_project_info']!.requiresConfirmation, isFalse);
+    });
+
+    test('parses standard tool_calls response', () {
+      final parsed = AgentToolCallResponse.fromChatCompletion({
+        'choices': [{
+          'message': {
+            'role': 'assistant',
+            'content': null,
+            'tool_calls': [{
+              'id': 'call-1',
+              'type': 'function',
+              'function': {'name':'read_project_info','arguments':'{}'},
+            }],
+          },
+          'finish_reason': 'tool_calls',
+        }],
+      });
+      expect(parsed.hasToolCalls, isTrue);
+      expect(parsed.toolCalls.single.name, 'read_project_info');
+    });
+  });
+
 }
