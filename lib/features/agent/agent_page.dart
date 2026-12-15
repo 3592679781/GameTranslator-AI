@@ -197,14 +197,14 @@ class _AgentPageState extends ConsumerState<AgentPage> {
       final projectContext = await _loadContext();
       final findings = await projectContext.qualityCandidates(limit: 20, scanLimit: 5000);
       if (findings.isEmpty) {
-        _addMessage('本地规则没有筛出明显风险文本。可以先运行本地术语检查；没有命中不代表所有译文都完美。', user: false);
+        _addMessage('本地规则没有筛出明显风险文本。没有命中不代表所有译文都完美。', user: false);
         return;
       }
       final approved = await showDialog<bool>(
         context: context,
         builder: (dialogContext) => AlertDialog(
           title: const Text('确认 AI 抽查校对'),
-          content: Text('本地规则从最多 5000 条已翻译文本中筛出 ${findings.length} 条可疑译文（最多 20 条）。将只把这些条目的原文、译文和必要上下文发送给当前 AI 模型，不会上传整个项目，也不会自动修改译文。\n\n是否继续？'),
+          content: Text('本地规则从最多 5000 条已翻译文本中筛出 ${findings.length} 条可疑译文。只会发送这些条目的原文、译文和必要上下文，不会上传整个项目。AI 建议会先预览，不会自动修改。\n\n是否继续？'),
           actions: [
             TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('取消')),
             FilledButton(onPressed: () => Navigator.pop(dialogContext, true), child: const Text('开始校对')),
@@ -229,10 +229,103 @@ class _AgentPageState extends ConsumerState<AgentPage> {
           .map((profile) => LlmClient(profile.settings.toLlmConfig()))
           .toList();
       final agent = GameTranslationAgent(LlmClient(settings.toLlmConfig(), fallbackClients: fallback));
-      final report = await agent.proofread(findings: findings, mode: _mode);
+      final suggestions = await agent.proofread(findings: findings, mode: _mode);
       _callsThisSession++;
-      await _recordAgentEvent('agent_ai_proofread', 'AI 抽查校对完成；抽查条数：${findings.length}；模型：${settings.model}。');
-      _addMessage('AI 抽查校对结果（仅报告，未修改原文）：\n$report', user: false);
+      await _recordAgentEvent('agent_ai_proofread', 'AI 抽查校对完成；候选：${findings.length}；有效建议：${suggestions.length}；模型：${settings.model}。');
+      if (suggestions.isEmpty) {
+        _addMessage('AI 校对完成，没有返回通过安全检查的修改建议。没有改动任何译文。', user: false);
+        return;
+      }
+      final selectedIds = suggestions.map((item) => item.entry.id).toSet();
+      final selected = await showDialog<Set<String>>(
+        context: context,
+        builder: (dialogContext) {
+          var checked = Set<String>.from(selectedIds);
+          return StatefulBuilder(
+            builder: (dialogContext, setDialogState) => AlertDialog(
+              title: Text('校对建议（${suggestions.length} 条）'),
+              content: SizedBox(
+                width: double.maxFinite,
+                height: MediaQuery.sizeOf(dialogContext).height * 0.58,
+                child: ListView(
+                  children: [
+                    const Text('逐条检查建议。未勾选的条目不会应用。应用后只更新应用内译文记录，不会直接覆盖游戏文件。'),
+                    const SizedBox(height: 8),
+                    for (final suggestion in suggestions)
+                      Card(
+                        child: CheckboxListTile(
+                          value: checked.contains(suggestion.entry.id),
+                          onChanged: (value) => setDialogState(() {
+                            if (value == true) {
+                              checked.add(suggestion.entry.id);
+                            } else {
+                              checked.remove(suggestion.entry.id);
+                            }
+                          }),
+                          controlAffinity: ListTileControlAffinity.leading,
+                          title: Text('${suggestion.issue} · ${suggestion.entry.file}'),
+                          subtitle: Padding(
+                            padding: const EdgeInsets.only(top: 6),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text('原文：${suggestion.entry.source}'),
+                                Text('当前：${suggestion.entry.target ?? ''}'),
+                                Text('建议：${suggestion.suggestedTranslation}', style: const TextStyle(fontWeight: FontWeight.w600)),
+                                if (suggestion.explanation.isNotEmpty) Text('原因：${suggestion.explanation}'),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+              actions: [
+                TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('取消')),
+                FilledButton(
+                  onPressed: checked.isEmpty ? null : () => Navigator.pop(dialogContext, checked),
+                  child: Text('应用选中（${checked.length}）'),
+                ),
+              ],
+            ),
+          );
+        },
+      );
+      if (selected == null || selected.isEmpty || !mounted) {
+        _addMessage('已取消应用校对建议，没有修改译文。', user: false);
+        return;
+      }
+      final session = ref.read(projectSessionProvider);
+      final project = session.project;
+      if (project == null) throw StateError('当前项目已切换，无法应用这批建议。');
+      final suggestionById = {for (final item in suggestions) item.entry.id: item};
+      final updates = <TranslationEntry>[];
+      final updatedSessionEntries = session.entries.map((entry) {
+        if (!selected.contains(entry.id)) return entry;
+        final suggestion = suggestionById[entry.id];
+        if (suggestion == null ||
+            entry.source != suggestion.entry.source ||
+            entry.target != suggestion.entry.target) {
+          return entry;
+        }
+        final updated = entry.copyWith(
+          target: suggestion.suggestedTranslation,
+          status: EntryStatus.edited,
+        );
+        updates.add(updated);
+        return updated;
+      }).toList();
+      if (updates.isEmpty) {
+        _addMessage('项目内容在校对期间发生变化，未应用过期建议。请重新运行校对。', user: false, error: true);
+        return;
+      }
+      final repository = ref.read(entryRepositoryProvider);
+      final projectId = repository.projectIdFor(project.rootUri);
+      await repository.saveEntries(projectId, updates);
+      ref.read(projectSessionProvider.notifier).updateEntries(updatedSessionEntries);
+      await _recordAgentEvent('agent_proofread_applied', '用户确认应用 AI 校对建议；已更新 ${updates.length} 条应用内译文记录。');
+      _addMessage('已应用 ${updates.length} 条校对建议到应用内译文记录。游戏原文件没有被覆盖；如需生成游戏文件，请到翻译/导出流程继续操作。', user: false);
     } catch (error) {
       await _recordAgentEvent('agent_ai_proofread_error', 'AI 抽查校对失败：$error');
       _addMessage('AI 抽查校对失败：$error', user: false, error: true);
