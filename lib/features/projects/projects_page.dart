@@ -89,13 +89,11 @@ class _ProjectsPageState extends ConsumerState<ProjectsPage> {
   Future<void> _inspectApkManually() async {
     if (busy) return;
     try {
-      final picked = await FilePicker.platform.pickFiles(
+      final picked = await FilePicker.pickFile(
         type: FileType.custom,
         allowedExtensions: ['apk'],
-        allowMultiple: false,
-        withData: false,
       );
-      final path = picked?.files.single.path;
+      final path = picked?.path;
       if (path == null) return;
       setState(() { busy = true; manualApkReport = '正在读取安装包信息…'; });
       const channel = MethodChannel('game_translator_ai/apk_signing');
@@ -105,7 +103,7 @@ class _ProjectsPageState extends ConsumerState<ProjectsPage> {
         manualApkReport = report == null
             ? '无法读取 APK 包信息。'
             : [
-                '文件：${picked!.files.single.name}',
+                '文件：${picked.name}',
                 '大小：${(File(path).lengthSync() / (1024 * 1024)).toStringAsFixed(1)} MB',
                 '应用名称：${report['label'] ?? '未知'}',
                 '包名：${report['packageName'] ?? '未知'}',
