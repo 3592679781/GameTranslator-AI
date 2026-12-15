@@ -1,12 +1,29 @@
 import 'dart:async';
 import 'package:flutter_foreground_task/flutter_foreground_task.dart';
+import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 
 /// Keeps the Android process in foreground while the UI isolate translates.
 /// Translation progress and completed batches are persisted in SQLite.
 class ForegroundTranslationService {
   ForegroundTranslationService._();
 
-  static void initialize() {
+  static final FlutterLocalNotificationsPlugin _localNotifications =
+      FlutterLocalNotificationsPlugin();
+  static const AndroidNotificationDetails _resultDetails =
+      AndroidNotificationDetails(
+    'translation_results',
+    '翻译任务结果',
+    channelDescription: '翻译任务完成、失败或停止后的提醒',
+    importance: Importance.high,
+    priority: Priority.high,
+    ticker: '翻译任务状态',
+  );
+
+  static Future<void> initialize() async {
+    const settings = InitializationSettings(
+      android: AndroidInitializationSettings('@mipmap/ic_launcher'),
+    );
+    await _localNotifications.initialize(settings);
     FlutterForegroundTask.init(
       androidNotificationOptions: AndroidNotificationOptions(
         channelId: 'game_translator_translation',
@@ -47,6 +64,21 @@ class ForegroundTranslationService {
     );
     if (result is ServiceRequestFailure) {
       throw StateError('后台服务启动失败：${result.error}');
+    }
+  }
+
+  /// A separate notification survives stopping the foreground service.
+  /// Permission is requested by the foreground-task flow before translation starts.
+  static Future<void> showResult(String title, String body) async {
+    try {
+      await _localNotifications.show(
+        261,
+        title,
+        body,
+        const NotificationDetails(android: _resultDetails),
+      );
+    } catch (_) {
+      // Notifications are best-effort; never turn a successful translation into a failure.
     }
   }
 
