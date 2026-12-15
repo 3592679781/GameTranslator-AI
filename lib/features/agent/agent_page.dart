@@ -118,7 +118,8 @@ class _AgentPageState extends ConsumerState<AgentPage> {
           .toList();
       final context = await _loadContext();
       final agent = GameTranslationAgent(LlmClient(settings.toLlmConfig(), fallbackClients: fallback));
-      final history = _messages.take(_messages.length - 1).toList().take(8).map((item) {
+      final previousMessages = _messages.take(_messages.length - 1).toList();
+      final history = previousMessages.skip((previousMessages.length - 8).clamp(0, previousMessages.length)).map((item) {
         final clipped = item.text.length > 1500 ? '${item.text.substring(0, 1500)}…' : item.text;
         return '${item.user ? '用户' : 'Agent'}：$clipped';
       }).toList();
