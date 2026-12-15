@@ -160,6 +160,57 @@ class _AgentPageState extends ConsumerState<AgentPage> {
     await widget.onStartTranslation?.call();
   }
 
+  Future<void> _runAiProofread() async {
+    if (_sending) return;
+    try {
+      final context = await _loadContext();
+      final findings = context.qualityCandidates(limit: 20);
+      if (findings.isEmpty) {
+        _addMessage('本地规则没有筛出明显风险文本。可以先运行本地术语检查；没有命中不代表所有译文都完美。', user: false);
+        return;
+      }
+      final approved = await showDialog<bool>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: const Text('确认 AI 抽查校对'),
+          content: Text('本地规则筛出 ${findings.length} 条可疑译文（最多 20 条）。将只把这些条目的原文、译文和必要上下文发送给当前 AI 模型，不会上传整个项目，也不会自动修改译文。\n\n是否继续？'),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('取消')),
+            FilledButton(onPressed: () => Navigator.pop(dialogContext, true), child: const Text('开始校对')),
+          ],
+        ),
+      );
+      if (approved != true || !mounted) return;
+      setState(() => _sending = true);
+      final settingsRepository = ref.read(settingsRepositoryProvider);
+      final settings = await settingsRepository.load();
+      if (settings.apiKeys.isEmpty) throw StateError('请先配置 AI 模型 API Key。');
+      if (settings.provider == 'google_translate' || settings.provider == 'bing_translate') {
+        throw StateError('当前免费直译接口不支持 AI 校对，请切换到 AI 模型。');
+      }
+      final profiles = await settingsRepository.loadProfiles();
+      final fallback = profiles
+          .where((profile) =>
+              profile.settings.apiKeys.isNotEmpty &&
+              (profile.settings.provider == 'ai' || profile.settings.provider == 'custom') &&
+              (profile.settings.baseUrl != settings.baseUrl ||
+                  profile.settings.model != settings.model ||
+                  profile.settings.apiKeys.join() != settings.apiKeys.join()))
+          .map((profile) => LlmClient(profile.settings.toLlmConfig()))
+          .toList();
+      final agent = GameTranslationAgent(LlmClient(settings.toLlmConfig(), fallbackClients: fallback));
+      final report = await agent.proofread(findings: findings, mode: _mode);
+      _callsThisSession++;
+      await _recordAgentEvent('agent_ai_proofread', 'AI 抽查校对完成；抽查条数：${findings.length}；模型：${settings.model}。');
+      _addMessage('AI 抽查校对结果（仅报告，未修改原文）：\n$report', user: false);
+    } catch (error) {
+      await _recordAgentEvent('agent_ai_proofread_error', 'AI 抽查校对失败：$error');
+      _addMessage('AI 抽查校对失败：$error', user: false, error: true);
+    } finally {
+      if (mounted) setState(() => _sending = false);
+    }
+  }
+
   Future<void> _runLocalAudit() async {
     if (_sending) return;
     setState(() => _sending = true);
@@ -273,6 +324,11 @@ class _AgentPageState extends ConsumerState<AgentPage> {
                   avatar: const Icon(Icons.play_circle_outline, size: 17),
                   label: const Text('开始翻译当前项目'),
                   onPressed: _sending ? null : _requestTranslation,
+                ),
+                ActionChip(
+                  avatar: const Icon(Icons.fact_check_outlined, size: 17),
+                  label: const Text('AI 抽查校对'),
+                  onPressed: _sending ? null : _runAiProofread,
                 ),
                 ActionChip(
                   avatar: const Icon(Icons.spellcheck, size: 17),
