@@ -32,6 +32,7 @@ class _AgentPageState extends ConsumerState<AgentPage> {
   Future<void> _persistQueue = Future<void>.value();
   AgentRunControl? _activeRunControl;
   String? _activeToolLabel;
+  bool _hasPendingCheckpoint = false;
   final Map<String, TranslationEntry> _agentUndoEntries = {};
 
   @override
@@ -79,6 +80,8 @@ class _AgentPageState extends ConsumerState<AgentPage> {
             error: item['error'] == true,
           )));
       });
+      final checkpoint = await ref.read(settingsRepositoryProvider).loadAgentTaskCheckpoint(latest.id);
+      if (mounted) setState(() => _hasPendingCheckpoint = checkpoint != null);
     } catch (_) {
       // A damaged history must not prevent Agent from opening.
     }
@@ -395,6 +398,74 @@ class _AgentPageState extends ConsumerState<AgentPage> {
   Future<void> _stopAgentRun() async {
     _activeRunControl?.cancel();
     if(mounted) setState(()=>_activeToolLabel='正在停止…');
+  }
+
+  Future<void> _resumeAgentTask() async {
+    if (_sending) return;
+    final repository = ref.read(settingsRepositoryProvider);
+    final checkpoint = await repository.loadAgentTaskCheckpoint(_conversationId);
+    if (checkpoint == null) {
+      if (mounted) setState(() => _hasPendingCheckpoint = false);
+      return;
+    }
+    final project = ref.read(projectSessionProvider).project;
+    final projectId = project == null ? null : ref.read(entryRepositoryProvider).projectIdFor(project.rootUri);
+    if (checkpoint['projectId'] != projectId) {
+      if (mounted) _addMessage('检测到上次任务属于其他项目。为避免跨项目操作，已阻止恢复。', user: false, error: true);
+      return;
+    }
+    final rawMessages = checkpoint['messages'];
+    if (rawMessages is! List) {
+      if (mounted) _addMessage('任务检查点格式无效，无法恢复。', user: false, error: true);
+      return;
+    }
+    final transcript = rawMessages.whereType<Map>().map((item) => Map<String, dynamic>.from(item)).toList();
+    final settings = await repository.loadAgentModel();
+    if (settings.apiKey.trim().isEmpty) {
+      if (mounted) _addMessage('请先配置 Agent API Key，再恢复任务。', user: false, error: true);
+      return;
+    }
+    setState(() {
+      _sending = true;
+      _activeToolLabel = '正在恢复上次 Agent 任务…';
+    });
+    final control = AgentRunControl();
+    _activeRunControl = control;
+    try {
+      final client = LlmClient(settings.toLlmConfig());
+      final loop = AgentToolLoop(client, maxSteps: 10, maxInvalidArgumentRetries: 3);
+      final savedStep = (checkpoint['step'] as num?)?.toInt() ?? 0;
+      final result = await loop.run(
+        messages: transcript,
+        control: control,
+        executeTool: _executeAgentTool,
+        startStep: savedStep + 1,
+        onProgress: (tool, step) {
+          if (mounted) setState(() => _activeToolLabel = '恢复 · 第 $step 步 · 正在调用：$tool');
+        },
+        onCheckpoint: (step, messages) => repository.saveAgentTaskCheckpoint(_conversationId, {
+          ...checkpoint,
+          'step': step,
+          'messages': messages,
+          'updatedAt': DateTime.now().millisecondsSinceEpoch,
+          'status': 'checkpointed',
+        }),
+      );
+      await repository.clearAgentTaskCheckpoint(_conversationId);
+      if (mounted) {
+        setState(() => _hasPendingCheckpoint = false);
+        _addMessage(result.text.isEmpty ? 'Agent 已恢复并完成剩余步骤。' : result.text, user: false);
+      }
+    } catch (error) {
+      if (mounted) _addMessage('恢复 Agent 任务失败：$error', user: false, error: true);
+    } finally {
+      _activeRunControl = null;
+      if (mounted) setState(() {
+        _sending = false;
+        _activeToolLabel = null;
+        _hasPendingCheckpoint = false;
+      });
+    }
   }
 
   Future<void> _testAgentTools() async {
@@ -797,6 +868,12 @@ class _AgentPageState extends ConsumerState<AgentPage> {
           ],
         ),
         actions: [
+          if (_hasPendingCheckpoint)
+            IconButton(
+              tooltip: '恢复上次 Agent 任务',
+              onPressed: _sending ? null : _resumeAgentTask,
+              icon: const Icon(Icons.restore),
+            ),
           IconButton(
             tooltip: '测试 Agent',
             onPressed: _sending ? null : _testAgentTools,
