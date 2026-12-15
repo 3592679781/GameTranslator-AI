@@ -44,6 +44,9 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
   final agentModel = TextEditingController(text: 'openrouter/free');
   final agentKey = TextEditingController();
   String agentProvider = 'ai';
+  bool fetchingAgentModels = false;
+  List<RemoteModel> agentRemoteModels = [];
+  String agentModelQuery = '';
   final profileName = TextEditingController(text: '默认配置');
   List<TranslationProfile> profiles = [];
   String? activeProfileId;
@@ -130,6 +133,38 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
   AppSettings _current() => AppSettings(baseUrl: base.text.trim(), model: model.text.trim(), apiKeys: _parseKeys(), apiKeyNotes: keyNotes.text.split('\n').map((e) => e.trim()).toList(), activeApiKeyIndex: activeApiKeyIndex, provider: provider, region: region.text.trim(), batchSize: batchSize, maxConcurrentBatches: maxConcurrentBatches, maxRetries: maxRetries, filterGlossaryPerBatch: filterGlossaryPerBatch, apiKeyEnabled: List.generate(_parseKeys().length, (i) => i < keyEnabled.length ? keyEnabled[i] : true), apiKeyConcurrencyLimits: List.generate(_parseKeys().length, (i) => i < keyConcurrencyLimits.length ? keyConcurrencyLimits[i] : 2));
 
 
+
+  Future<void> _fetchAgentModels() async {
+    if (agentProvider != 'ai' && agentProvider != 'custom') return;
+    if (agentBase.text.trim().isEmpty || agentKey.text.trim().isEmpty) {
+      setState(() { status = '请先填写 Agent Base URL 和独立 API Key，再拉取模型。'; statusOk = false; });
+      return;
+    }
+    setState(() { fetchingAgentModels = true; status = '正在拉取 Agent 远端模型…'; statusOk = null; });
+    try {
+      final config = AgentModelSettings(
+        provider: agentProvider,
+        baseUrl: agentBase.text.trim(),
+        model: agentModel.text.trim(),
+        apiKey: agentKey.text.trim(),
+      );
+      final models = await LlmClient(config.toLlmConfig()).fetchModels();
+      if (!mounted) return;
+      setState(() {
+        agentRemoteModels = models;
+        agentModelQuery = '';
+        status = 'Agent 已获取 ${models.length} 个模型。列表仅代表接口可见，不保证账号有免费额度或工具调用能力。';
+        statusOk = true;
+      });
+    } on DioException catch (error) {
+      final detail = ApiErrorFormatter.format(error, modelId: 'Agent GET /models');
+      if (mounted) setState(() { status = 'Agent 模型拉取失败：$detail。部分服务商不开放模型列表，可手动填写模型 ID。'; statusOk = false; });
+    } catch (error) {
+      if (mounted) setState(() { status = 'Agent 模型拉取失败：$error'; statusOk = false; });
+    } finally {
+      if (mounted) setState(() => fetchingAgentModels = false);
+    }
+  }
 
   Future<void> _saveAgentModel() async {
     setState(() { saving = true; status = null; });
@@ -640,12 +675,62 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
       const SizedBox(height: 10),
       TextField(controller: agentBase, enabled: !loading && !saving, decoration: const InputDecoration(labelText: 'Agent Base URL')),
       const SizedBox(height: 10),
-      TextField(controller: agentModel, enabled: !loading && !saving, decoration: const InputDecoration(labelText: 'Agent 模型名称')),
+      TextField(controller: agentKey, enabled: !loading && !saving && !fetchingAgentModels, obscureText: true, decoration: const InputDecoration(labelText: 'Agent API Key', hintText: '单独填写，不与翻译 Key 共用')),
       const SizedBox(height: 10),
-      TextField(controller: agentKey, enabled: !loading && !saving, obscureText: true, decoration: const InputDecoration(labelText: 'Agent API Key', hintText: '单独填写，不与翻译 Key 共用')),
+      Row(children: [
+        Expanded(child: TextField(controller: agentModel, enabled: !loading && !saving && !fetchingAgentModels, decoration: const InputDecoration(labelText: 'Agent 模型 ID', hintText: '例如 gemini-3.5-flash-lite'))),
+        const SizedBox(width: 8),
+        FilledButton.tonalIcon(
+          onPressed: loading || saving || fetchingAgentModels ? null : _fetchAgentModels,
+          icon: fetchingAgentModels ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.cloud_download_outlined),
+          label: Text(fetchingAgentModels ? '拉取中' : '拉取模型'),
+        ),
+      ]),
+      if (agentRemoteModels.isNotEmpty) ...[
+        const SizedBox(height: 10),
+        TextField(
+          enabled: !loading && !saving,
+          decoration: InputDecoration(
+            labelText: '搜索 Agent 模型',
+            hintText: '搜索 gemini、qwen、deepseek、free…',
+            prefixIcon: const Icon(Icons.search),
+            suffixIcon: agentModelQuery.isEmpty ? null : IconButton(
+              onPressed: () => setState(() => agentModelQuery = ''),
+              icon: const Icon(Icons.close),
+            ),
+          ),
+          onChanged: (value) => setState(() => agentModelQuery = value),
+        ),
+        const SizedBox(height: 8),
+        Builder(builder: (context) {
+          final query = agentModelQuery.trim().toLowerCase();
+          final filtered = agentRemoteModels.where((item) =>
+            query.isEmpty || '${item.id} ${item.name} ${item.ownedBy}'.toLowerCase().contains(query)
+          ).toList();
+          return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text('已获取 ${agentRemoteModels.length} 个 · 匹配 ${filtered.length} 个', style: Theme.of(context).textTheme.bodySmall),
+            const SizedBox(height: 4),
+            if (filtered.isEmpty)
+              const Text('没有匹配模型，请更换关键词。')
+            else
+              DropdownButtonFormField<String>(
+                isExpanded: true,
+                value: filtered.any((item) => item.id == agentModel.text.trim()) ? agentModel.text.trim() : null,
+                decoration: const InputDecoration(labelText: '选择 Agent 模型'),
+                items: filtered.map((item) => DropdownMenuItem(
+                  value: item.id,
+                  child: Text(item.displayName, maxLines: 1, overflow: TextOverflow.ellipsis),
+                )).toList(),
+                onChanged: loading || saving ? null : (value) {
+                  if (value != null) setState(() => agentModel.text = value);
+                },
+              ),
+          ]);
+        }),
+      ],
       const SizedBox(height: 10),
       SizedBox(width: double.infinity, child: OutlinedButton.icon(
-        onPressed: loading || saving ? null : _saveAgentModel,
+        onPressed: loading || saving || fetchingAgentModels ? null : _saveAgentModel,
         icon: const Icon(Icons.save_outlined),
         label: const Text('保存 Agent 模型'),
       )),
