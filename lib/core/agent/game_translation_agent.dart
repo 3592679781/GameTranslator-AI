@@ -80,6 +80,7 @@ class GameTranslationAgent {
     required String message,
     required AgentProjectContext context,
     required AgentMode mode,
+    List<String> conversationHistory = const [],
   }) {
     final modeInstruction = switch (mode) {
       AgentMode.fast => '回答简洁，优先本地规则和直接结论；避免不必要的长篇分析。',
@@ -99,7 +100,10 @@ ${context.entries.where((e) => e.target?.isNotEmpty == true).take(30).map((e) =>
 当前术语表（最多 150 条）：
 ${context.glossary.where((t) => t.enabled).take(150).map((t) => '${t.source} = ${t.target}（${t.category}）').join('\n')}
 
-用户请求：
+最近对话记录（按时间从旧到新，可能为空）：
+${conversationHistory.take(8).join('\n---\n')}
+
+最新用户请求：
 $message
 ''';
     return client.complete(
