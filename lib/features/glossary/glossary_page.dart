@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:async';
+import 'dart:isolate';
 import 'dart:typed_data';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
@@ -27,6 +28,7 @@ class _GlossaryPageState extends ConsumerState<GlossaryPage> with SingleTickerPr
   final Set<int> selected = {};
   bool loading = true;
   bool cacheLoading = true;
+  bool _cacheImporting = false;
   bool _builtInsEnsured = false;
   String category = '全部';
   int cacheTotal = 0;
@@ -266,8 +268,38 @@ class _GlossaryPageState extends ConsumerState<GlossaryPage> with SingleTickerPr
     controller.dispose();
   }
 
+  Future<void> _runCacheImport(String content) async {
+    if (_cacheImporting) return;
+    setState(() => _cacheImporting = true);
+    try {
+      final repo = ref.read(translationMemoryRepositoryProvider);
+      final preview = await repo.previewImport(content);
+      if (!mounted) return;
+      final mode = await showDialog<String>(context: context, builder: (ctx) => AlertDialog(
+        title: const Text('缓存导入预览'),
+        content: Text('新增 ${preview.added} 条、更新 ${preview.updated} 条冲突、相同 ${preview.unchanged} 条。\\n\\n合并会保留本机冲突译文；覆盖会用导入文件更新冲突项（本机锁定译文仍受保护）。'),
+        actions: [TextButton(onPressed: () => Navigator.pop(ctx, 'cancel'), child: const Text('取消')),
+          TextButton(onPressed: () => Navigator.pop(ctx, 'merge'), child: const Text('合并')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, 'replace'), child: const Text('覆盖'))],
+      ));
+      if (mode == 'merge' || mode == 'replace') {
+        final changed = await repo.applyImport(preview, overwrite: mode == 'replace');
+        await _loadCache(reset: true);
+        _snack('缓存导入完成：变更 $changed 条');
+      }
+    } catch (e) {
+      _snack('缓存导入失败：$e');
+    } finally {
+      if (mounted) setState(() => _cacheImporting = false);
+    }
+  }
+
   Future<void> _importCache({String? initialText}) async {
-    final controller = TextEditingController(text: initialText ?? '');
+    if (initialText != null) {
+      await _runCacheImport(initialText);
+      return;
+    }
+    final controller = TextEditingController();
     final ok = await showDialog<bool>(context: context, builder: (ctx) => AlertDialog(
       title: const Text('导入翻译缓存'),
       content: SizedBox(width: double.maxFinite, child: TextField(controller: controller, minLines: 6, maxLines: 12,
@@ -275,33 +307,16 @@ class _GlossaryPageState extends ConsumerState<GlossaryPage> with SingleTickerPr
       actions: [TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('取消')),
         FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('预览'))],
     ));
-    if (ok == true) {
-      try {
-        final repo = ref.read(translationMemoryRepositoryProvider);
-        final preview = await repo.previewImport(controller.text);
-        if (!mounted) return;
-        final mode = await showDialog<String>(context: context, builder: (ctx) => AlertDialog(
-          title: const Text('缓存导入预览'),
-          content: Text('新增 ${preview.added} 条、更新 ${preview.updated} 条冲突、相同 ${preview.unchanged} 条。\n\n合并会保留本机冲突译文；覆盖会用导入文件更新冲突项。'),
-          actions: [TextButton(onPressed: () => Navigator.pop(ctx, 'cancel'), child: const Text('取消')),
-            TextButton(onPressed: () => Navigator.pop(ctx, 'merge'), child: const Text('合并')),
-            FilledButton(onPressed: () => Navigator.pop(ctx, 'replace'), child: const Text('覆盖'))],
-        ));
-        if (mode == 'merge' || mode == 'replace') {
-          final changed = await repo.applyImport(preview, overwrite: mode == 'replace');
-          await _loadCache(reset: true);
-          _snack('缓存导入完成：变更 $changed 条');
-        }
-      } catch (e) { _snack('缓存导入失败：$e'); }
-    }
+    if (ok == true) await _runCacheImport(controller.text);
     controller.dispose();
   }
 
   Future<void> _pickImport(bool cache) async {
     final file = await FilePicker.pickFile(type: FileType.custom, allowedExtensions: ['json']);
     if (file == null) return;
-    final text = utf8.decode(await file.readAsBytes());
-    if (cache) { await _importCache(initialText: text); }
+    final bytes = await file.readAsBytes();
+    final text = await Isolate.run(() => utf8.decode(bytes));
+    if (cache) { await _runCacheImport(text); }
     else { await _importTerms(initialText: text); }
   }
 
