@@ -153,7 +153,7 @@ class TranslationService {
             source, target, sourceLanguage, targetLanguage, client.config.model,
           );
         } else {
-          await _cache!.save(source, target, sourceLanguage, targetLanguage, client.config.model);
+          await _cache.save(source, target, sourceLanguage, targetLanguage, client.config.model);
         }
         cacheWrites++;
       } catch (error) {
