@@ -40,6 +40,10 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
   int maxRetries = 1;
   bool filterGlossaryPerBatch = true;
   final region = TextEditingController();
+  final agentBase = TextEditingController(text: 'https://openrouter.ai/api/v1');
+  final agentModel = TextEditingController(text: 'openrouter/free');
+  final agentKey = TextEditingController();
+  String agentProvider = 'ai';
   final profileName = TextEditingController(text: '默认配置');
   List<TranslationProfile> profiles = [];
   String? activeProfileId;
@@ -55,8 +59,13 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
       final selectedId = await repository.activeProfileId();
       final selected = loadedProfiles.firstWhere((item) => item.id == selectedId, orElse: () => loadedProfiles.first);
       final settings = selected.settings;
+      final agentSettings = await repository.loadAgentModel();
       if (!mounted) return;
       setState(() {
+        agentBase.text = agentSettings.baseUrl;
+        agentModel.text = agentSettings.model;
+        agentKey.text = agentSettings.apiKey;
+        agentProvider = agentSettings.provider;
         profiles = loadedProfiles;
         activeProfileId = selected.id;
         profileName.text = selected.name;
@@ -121,6 +130,24 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
   AppSettings _current() => AppSettings(baseUrl: base.text.trim(), model: model.text.trim(), apiKeys: _parseKeys(), apiKeyNotes: keyNotes.text.split('\n').map((e) => e.trim()).toList(), activeApiKeyIndex: activeApiKeyIndex, provider: provider, region: region.text.trim(), batchSize: batchSize, maxConcurrentBatches: maxConcurrentBatches, maxRetries: maxRetries, filterGlossaryPerBatch: filterGlossaryPerBatch, apiKeyEnabled: List.generate(_parseKeys().length, (i) => i < keyEnabled.length ? keyEnabled[i] : true), apiKeyConcurrencyLimits: List.generate(_parseKeys().length, (i) => i < keyConcurrencyLimits.length ? keyConcurrencyLimits[i] : 2));
 
 
+
+  Future<void> _saveAgentModel() async {
+    setState(() { saving = true; status = null; });
+    try {
+      await ref.read(settingsRepositoryProvider).saveAgentModel(AgentModelSettings(
+        provider: agentProvider,
+        model: agentModel.text.trim(),
+        apiKey: agentKey.text.trim(),
+        baseUrl: agentBase.text.trim(),
+      ));
+      if (!mounted) return;
+      setState(() { status = 'Agent 模型配置已独立保存，不会影响翻译模型。'; statusOk = true; });
+    } catch (error) {
+      if (mounted) setState(() { status = '保存 Agent 模型失败：$error'; statusOk = false; });
+    } finally {
+      if (mounted) setState(() => saving = false);
+    }
+  }
 
   Future<void> _selectProfile(String? id) async {
     if (id == null || id == activeProfileId) return;
@@ -596,6 +623,34 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
       onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const StorageManagerPage())),
     )),
     const SizedBox(height: 12),
+    Text('Agent 模型', style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
+    const SizedBox(height: 8),
+    Card(child: Padding(padding: const EdgeInsets.all(14), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      const Text('Agent 使用独立的模型和 API Key。翻译任务继续使用上方翻译配置；Agent 可单独选择更强的模型处理分析和校对。', style: TextStyle(fontSize: 12)),
+      const SizedBox(height: 10),
+      DropdownButtonFormField<String>(
+        value: agentProvider,
+        decoration: const InputDecoration(labelText: 'Agent 服务商类型'),
+        items: const [
+          DropdownMenuItem(value: 'ai', child: Text('OpenAI 兼容 AI 接口')),
+          DropdownMenuItem(value: 'custom', child: Text('自定义 OpenAI 兼容接口')),
+        ],
+        onChanged: loading || saving ? null : (value) => setState(() => agentProvider = value ?? 'ai'),
+      ),
+      const SizedBox(height: 10),
+      TextField(controller: agentBase, enabled: !loading && !saving, decoration: const InputDecoration(labelText: 'Agent Base URL')),
+      const SizedBox(height: 10),
+      TextField(controller: agentModel, enabled: !loading && !saving, decoration: const InputDecoration(labelText: 'Agent 模型名称')),
+      const SizedBox(height: 10),
+      TextField(controller: agentKey, enabled: !loading && !saving, obscureText: true, decoration: const InputDecoration(labelText: 'Agent API Key', hintText: '单独填写，不与翻译 Key 共用')),
+      const SizedBox(height: 10),
+      SizedBox(width: double.infinity, child: OutlinedButton.icon(
+        onPressed: loading || saving ? null : _saveAgentModel,
+        icon: const Icon(Icons.save_outlined),
+        label: const Text('保存 Agent 模型'),
+      )),
+    ]))),
+    const SizedBox(height: 18),
     Text('模型接口', style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
     const SizedBox(height: 12),
     Card(child: Padding(padding: const EdgeInsets.all(14), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
