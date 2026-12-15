@@ -173,8 +173,11 @@ class GameTranslationAgent {
     );
     var normalized = response.trim();
     if (normalized.startsWith('```')) {
-      normalized = normalized.replaceFirst(RegExp(r'^\`\`\`(?:json)?\s*'), '');
-      normalized = normalized.replaceFirst(RegExp(r'\s*\`\`\`$'), '');
+      final firstLineBreak = normalized.indexOf('\n');
+      if (firstLineBreak >= 0) normalized = normalized.substring(firstLineBreak + 1);
+      if (normalized.trimRight().endsWith('```')) {
+        normalized = normalized.trimRight().substring(0, normalized.trimRight().length - 3);
+      }
     }
     final decoded = jsonDecode(normalized);
     final rawSuggestions = decoded is Map ? decoded['suggestions'] : decoded;
