@@ -15,6 +15,7 @@ import java.security.KeyPairGenerator
 import java.security.KeyStore
 import java.security.MessageDigest
 import java.security.PrivateKey
+import java.security.Signature
 import java.security.spec.AlgorithmParameterSpec
 import java.security.cert.X509Certificate
 import java.util.Date
@@ -81,7 +82,30 @@ class ApkSigningBridge(private val activity: Activity) {
         val stage: String,
         val code: String,
         cause: Throwable
-    ) : Exception("阶段[$stage]失败：${cause.message ?: cause.javaClass.simpleName}", cause)
+    ) : Exception(
+        "阶段[$stage]失败：${cause.message ?: cause.javaClass.simpleName}；根因：${generateSequence(cause) { it.cause }.last().let { "${it.javaClass.simpleName}: ${it.message ?: "无详细信息"}" }}",
+        cause
+    )
+
+    /** Confirms that the Android Keystore private key really matches its X.509 certificate. */
+    private fun verifySigningIdentity(privateKey: PrivateKey, certificate: X509Certificate) {
+        if (!privateKey.algorithm.equals(certificate.publicKey.algorithm, ignoreCase = true)) {
+            throw IllegalStateException(
+                "私钥算法 ${privateKey.algorithm} 与证书公钥算法 ${certificate.publicKey.algorithm} 不一致"
+            )
+        }
+        val challenge = "GameTranslatorAI APK signing preflight".toByteArray(Charsets.UTF_8)
+        val signer = Signature.getInstance("SHA256withRSA")
+        signer.initSign(privateKey)
+        signer.update(challenge)
+        val signed = signer.sign()
+        val verifier = Signature.getInstance("SHA256withRSA")
+        verifier.initVerify(certificate.publicKey)
+        verifier.update(challenge)
+        if (!verifier.verify(signed)) {
+            throw IllegalStateException("签名私钥与证书公钥不匹配")
+        }
+    }
 
     private fun signAndVerifyInternal(input: File, output: File): Map<String, Any> {
         var stage = "检查输入 APK"
@@ -101,6 +125,9 @@ class ApkSigningBridge(private val activity: Activity) {
             stage = "读取 Android Keystore 签名身份"
             stageCode = "KEYSTORE_FAILED"
             val (privateKey, certificate) = signingIdentity()
+            stage = "验证签名密钥与证书"
+            stageCode = "SIGNING_KEY_INVALID"
+            verifySigningIdentity(privateKey, certificate)
 
             stage = "执行 APK V1/V2 签名"
             stageCode = "SIGN_FAILED"
