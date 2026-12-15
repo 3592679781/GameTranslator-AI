@@ -151,11 +151,13 @@ class ApkSigningBridge(private val activity: Activity) {
         appInfo.sourceDir = apk.absolutePath
         appInfo.publicSourceDir = apk.absolutePath
         val label = activity.packageManager.getApplicationLabel(appInfo).toString()
+        @Suppress("DEPRECATION")
+        val versionCode = if (Build.VERSION.SDK_INT >= 28) info.longVersionCode else info.versionCode.toLong()
         return mapOf(
             "label" to label,
             "packageName" to info.packageName,
             "versionName" to info.versionName,
-            "versionCode" to if (Build.VERSION.SDK_INT >= 28) info.longVersionCode else @Suppress("DEPRECATION") info.versionCode.toLong(),
+            "versionCode" to versionCode,
             "minSdk" to if (Build.VERSION.SDK_INT >= 24) appInfo.minSdkVersion else null,
             "targetSdk" to appInfo.targetSdkVersion
         )
