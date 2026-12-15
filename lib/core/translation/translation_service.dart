@@ -21,6 +21,12 @@ abstract interface class GlossaryAwareTranslationCache {
   Future<void> saveLocked(String source, String target, String sourceLanguage, String targetLanguage, String model);
 }
 
+/// Optional capability implemented by caches that can explain whether writes
+/// are currently enabled (for example, the user's "do not save" policy).
+abstract interface class TranslationCacheWritePolicy {
+  Future<bool> canWrite();
+}
+
 class TranslationTextNormalizer {
   static String normalize(String input) => input
       .replaceAll('\r\n', '\n')
@@ -34,10 +40,22 @@ class TranslationTextNormalizer {
 }
 
 class TranslationStats {
-  const TranslationStats({required this.glossaryHits, required this.cacheHits, required this.apiRequests});
+  const TranslationStats({
+    required this.glossaryHits,
+    required this.cacheHits,
+    required this.apiRequests,
+    this.cacheWrites = 0,
+    this.cacheWriteFailures = 0,
+    this.cacheWriteSkipped = 0,
+    this.cacheWriteError,
+  });
   final int glossaryHits;
   final int cacheHits;
   final int apiRequests;
+  final int cacheWrites;
+  final int cacheWriteFailures;
+  final int cacheWriteSkipped;
+  final String? cacheWriteError;
 }
 
 typedef TranslationStatsCallback = void Function(TranslationStats stats);
@@ -97,7 +115,53 @@ class TranslationService {
     var glossaryHits = 0;
     var cacheHits = 0;
     var apiRequests = 0;
-    void publishStats() => onStats?.call(TranslationStats(glossaryHits: glossaryHits, cacheHits: cacheHits, apiRequests: apiRequests));
+    var cacheWrites = 0;
+    var cacheWriteFailures = 0;
+    var cacheWriteSkipped = 0;
+    String? cacheWriteError;
+    bool? cacheWriteEnabled;
+    Future<bool> writesEnabled() async {
+      if (_cache == null) return false;
+      cacheWriteEnabled ??= _cache is TranslationCacheWritePolicy
+          ? await (_cache as TranslationCacheWritePolicy).canWrite()
+          : true;
+      return cacheWriteEnabled!;
+    }
+    Future<void> persistCache({
+      required String source,
+      required String target,
+      required bool locked,
+    }) async {
+      if (_cache == null) return;
+      if (!await writesEnabled()) {
+        cacheWriteSkipped++;
+        publishStats();
+        return;
+      }
+      try {
+        if (locked && _cache is GlossaryAwareTranslationCache) {
+          await (_cache as GlossaryAwareTranslationCache).saveLocked(
+            source, target, sourceLanguage, targetLanguage, client.config.model,
+          );
+        } else {
+          await _cache!.save(source, target, sourceLanguage, targetLanguage, client.config.model);
+        }
+        cacheWrites++;
+      } catch (error) {
+        cacheWriteFailures++;
+        cacheWriteError = error.toString();
+      }
+      publishStats();
+    }
+    void publishStats() => onStats?.call(TranslationStats(
+      glossaryHits: glossaryHits,
+      cacheHits: cacheHits,
+      apiRequests: apiRequests,
+      cacheWrites: cacheWrites,
+      cacheWriteFailures: cacheWriteFailures,
+      cacheWriteSkipped: cacheWriteSkipped,
+      cacheWriteError: cacheWriteError,
+    ));
     final allUntranslated = output.where((entry) => entry.target?.isNotEmpty != true)
         .map((entry) => TranslationTextNormalizer.normalize(entry.source)).where((source) => source.isNotEmpty).toSet().toList();
     final lockedTranslations = _cache is LockAwareTranslationCache
@@ -121,13 +185,7 @@ class TranslationService {
       final fixed = normalizedGlossary[normalized];
       if (fixed != null) {
         glossaryHits++;
-        if (_cache is GlossaryAwareTranslationCache) {
-          try {
-            await (_cache as GlossaryAwareTranslationCache).saveLocked(normalized, fixed, sourceLanguage, targetLanguage, client.config.model);
-          } catch (_) {
-            // A cache write failure must not discard a valid glossary translation.
-          }
-        }
+        await persistCache(source: normalized, target: fixed, locked: true);
         output[i] = entry.copyWith(target: fixed, status: EntryStatus.translated);
         continue;
       }
@@ -237,23 +295,17 @@ class TranslationService {
           for (var i = 0; i < indexes.length; i++) {
             final representative = indexes[i];
             final normalized = TranslationTextNormalizer.normalize(output[representative].source);
-            try {
-              final usedTerms = glossary.entries
-                  .where((term) => _containsGlossaryTerm(output[representative].source, term.key))
-                  .toList();
-              final glossaryWasApplied = usedTerms.isNotEmpty && usedTerms.every(
-                (term) => translated[i].toLowerCase().contains(term.value.toLowerCase()),
-              );
-              if (glossaryWasApplied && _cache is GlossaryAwareTranslationCache) {
-                await (_cache as GlossaryAwareTranslationCache).saveLocked(
-                  normalized, translated[i], sourceLanguage, targetLanguage, client.config.model,
-                );
-              } else {
-                await _cache?.save(normalized, translated[i], sourceLanguage, targetLanguage, client.config.model);
-              }
-            } catch (_) {
-              // Cache persistence is best-effort; it must not discard a valid translation.
-            }
+            final usedTerms = glossary.entries
+                .where((term) => _containsGlossaryTerm(output[representative].source, term.key))
+                .toList();
+            final glossaryWasApplied = usedTerms.isNotEmpty && usedTerms.every(
+              (term) => translated[i].toLowerCase().contains(term.value.toLowerCase()),
+            );
+            await persistCache(
+              source: normalized,
+              target: translated[i],
+              locked: glossaryWasApplied,
+            );
             final group = duplicateGroups[duplicateKeys[representative]] ?? [representative];
             for (final index in group) {
               output[index] = output[index].copyWith(
