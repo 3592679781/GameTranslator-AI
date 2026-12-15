@@ -28,6 +28,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
   bool benchmarkingConcurrency = false;
   String? concurrencyReport;
   List<RemoteModel> remoteModels = [];
+  String remoteModelQuery = '';
   String? status;
   bool? statusOk;
   String? suggestedModelId;
@@ -661,23 +662,51 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
       ]),
       if (remoteModels.isNotEmpty) ...[
         const SizedBox(height: 10),
-        DropdownButtonFormField<String>(
-          value: remoteModels.any((item) => item.id == model.text.trim()) ? model.text.trim() : null,
-          isExpanded: true,
-          decoration: const InputDecoration(labelText: '已发现的远端模型'),
-          items: remoteModels.map((item) => DropdownMenuItem<String>(
-            value: item.id,
-            child: Row(children: [
-            Expanded(child: Text(item.displayName, overflow: TextOverflow.ellipsis)),
-            const SizedBox(width: 8),
-            Text(_modelCostHint(item), style: TextStyle(fontSize: 11, color: _modelCostColor(_modelCostHint(item), Theme.of(context).colorScheme))),
-          ]),
-          )).toList(),
-          onChanged: loading || saving ? null : (value) {
-            if (value == null) return;
-            setState(() { model.text = value; });
-          },
+        TextField(
+          enabled: !loading && !saving,
+          decoration: InputDecoration(
+            labelText: '搜索模型名称或 ID',
+            hintText: '输入 gemini、qwen、deepseek、free…',
+            prefixIcon: const Icon(Icons.search),
+            suffixIcon: remoteModelQuery.isEmpty ? null : IconButton(
+              tooltip: '清除搜索',
+              onPressed: () => setState(() => remoteModelQuery = ''),
+              icon: const Icon(Icons.close),
+            ),
+          ),
+          onChanged: (value) => setState(() => remoteModelQuery = value),
         ),
+        const SizedBox(height: 8),
+        Builder(builder: (context) {
+          final query = remoteModelQuery.trim().toLowerCase();
+          final filtered = remoteModels.where((item) =>
+            query.isEmpty || '${item.id} ${item.name} ${item.ownedBy}'.toLowerCase().contains(query)
+          ).toList();
+          return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text('已发现 ${remoteModels.length} 个模型 · 当前显示 ${filtered.length} 个', style: Theme.of(context).textTheme.bodySmall),
+            const SizedBox(height: 4),
+            if (filtered.isEmpty)
+              const Padding(padding: EdgeInsets.all(12), child: Text('没有匹配的模型，请更换关键词。'))
+            else
+              DropdownButtonFormField<String>(
+                value: filtered.any((item) => item.id == model.text.trim()) ? model.text.trim() : null,
+                isExpanded: true,
+                decoration: const InputDecoration(labelText: '选择远端模型'),
+                items: filtered.map((item) => DropdownMenuItem<String>(
+                  value: item.id,
+                  child: Row(children: [
+                    Expanded(child: Text(item.displayName, overflow: TextOverflow.ellipsis)),
+                    const SizedBox(width: 8),
+                    Flexible(child: Text(_modelCostHint(item), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 11, color: _modelCostColor(_modelCostHint(item), Theme.of(context).colorScheme)))),
+                  ]),
+                )).toList(),
+                onChanged: loading || saving ? null : (value) {
+                  if (value == null) return;
+                  setState(() { model.text = value; });
+                },
+              ),
+          ]);
+        }),
       ],
       const SizedBox(height: 6),
       const Text('模型列表只代表服务商返回了该模型 ID，不代表当前账号有调用权限或免费额度。OpenRouter :free 是免费路由标记；Gemini、Groq、SambaNova 的免费资格需按账号、地区、配额和服务商控制台确认。自建中转不继承上游免费资格。', style: TextStyle(fontSize: 12)),
