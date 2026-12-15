@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:isolate';
 import 'dart:typed_data';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
@@ -478,7 +479,15 @@ class SafGameProjectService {
 
   EngineAdapter adapterFor(GameProjectWorkspace project) => _adapters.firstWhere((a) => a.id == project.engineId);
 
-  Future<List<TranslationEntry>> extract(GameProjectWorkspace project) => adapterFor(project).extract(project.localPath);
+  /// Parsing large game projects can involve tens of thousands of regular-expression
+  /// and JSON operations. Keep that CPU work off Flutter's UI isolate so scrolling,
+  /// progress indicators and pause/cancel controls remain responsive.
+  Future<List<TranslationEntry>> extract(GameProjectWorkspace project) {
+    return Isolate.run(() => _extractProjectInBackground(
+      project.engineId,
+      project.localPath,
+    ));
+  }
 
   Future<void> writeBack(GameProjectWorkspace project, List<TranslationEntry> entries, {String? targetLanguage}) async {
     if (project.rootUri.startsWith('renpy-apk://')) {
@@ -574,4 +583,26 @@ class RenpyRpaBatchItem {
   final File archive;
   final Directory directory;
   final RenpyRpaExtractionResult extraction;
+}
+
+
+/// Top-level isolate entry point. Only primitive arguments cross the isolate
+/// boundary; adapters and their parser state are created inside the worker.
+Future<List<TranslationEntry>> _extractProjectInBackground(
+  String engineId,
+  String localPath,
+) async {
+  final EngineAdapter adapter = switch (engineId) {
+    'rpgmaker' => RpgMakerAdapter(),
+    'renpy' => RenpyAdapter(),
+    'xunity' => XUnityAdapter(),
+    'godot' => GodotAdapter(),
+    'visionaire' => VisionaireAdapter(),
+    'tyrano' => TyranoScriptAdapter(),
+    'kirikiri' => KirikiriAdapter(),
+    'saki' => SakiEngineAdapter(),
+    'wolfrpg' => WolfRpgAdapter(),
+    _ => throw FormatException('不支持的游戏引擎：$engineId'),
+  };
+  return adapter.extract(localPath);
 }
