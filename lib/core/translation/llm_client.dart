@@ -127,20 +127,14 @@ Map<String, dynamic> decodeOpenAiChatResponse(
     }
     if (decoded['usage'] is Map) usage = Map<String, dynamic>.from(decoded['usage'] as Map);
   }
+  final orderedCalls = calls.entries.toList()
+    ..sort((a, b) => a.key.compareTo(b.key));
   final message = <String, dynamic>{
     'role': 'assistant',
     'content': content.toString(),
-    if (calls.isNotEmpty)
-      'tool_calls': calls.entries.toList()
-        ..sort((a, b) => a.key.compareTo(b.key)),
+    if (orderedCalls.isNotEmpty)
+      'tool_calls': orderedCalls.map((entry) => entry.value).toList(),
   };
-  if (calls.isNotEmpty) {
-    message['tool_calls'] = calls.entries.toList()
-      ..sort((a, b) => a.key.compareTo(b.key));
-    message['tool_calls'] = (message['tool_calls'] as List)
-      .map((entry) => (entry as MapEntry<int, Map<String, dynamic>>).value)
-      .toList();
-  }
   return {
     'choices': [
       {'index': 0, 'message': message, 'finish_reason': finishReason},
@@ -430,22 +424,26 @@ class LlmClient {
     try {
       final response = await _dio.post<dynamic>(
         '$_openAiBaseUrl/chat/completions',
-        options: Options(headers: {
-          'Authorization': 'Bearer ${config.apiKeys[keyIndex]}',
-          'Content-Type': 'application/json',
-          'Accept': 'application/json',
-        }),
+        options: Options(
+          responseType: ResponseType.plain,
+          headers: {
+            'Authorization': 'Bearer ${config.apiKeys[keyIndex]}',
+            'Content-Type': 'application/json',
+            'Accept': 'text/event-stream',
+          },
+        ),
         data: {
           'model': config.model,
           'messages': [
             {'role': 'system', 'content': systemPrompt},
             {'role': 'user', 'content': userPrompt},
           ],
+          'stream': true,
           'temperature': temperature,
           'max_tokens': maxTokens,
         },
       );
-      final payload = decodeOpenAiResponseObject(response.data, operation: 'Agent 对话接口');
+      final payload = decodeOpenAiChatResponse(response.data, operation: 'Agent 对话接口');
       final choices = payload['choices'];
       final message = choices is List && choices.isNotEmpty && choices.first is Map
           ? (choices.first as Map)['message']
