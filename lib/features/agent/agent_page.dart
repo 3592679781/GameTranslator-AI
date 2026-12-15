@@ -553,7 +553,7 @@ class _AgentPageState extends ConsumerState<AgentPage> {
       }).toList();
       const contextWindow = AgentContextWindow();
       final history = contextWindow.compactHistory(rawHistory);
-      final historyText = history.join('\\n---\\n');
+      final historyText = history.join('\n---\n');
       await _recordAgentEvent(
         'agent_context_compacted',
         '对话历史：${previousMessages.length} 条；压缩后：${history.length} 段；估算 Token：${contextWindow.estimateTokens(historyText)}。',
@@ -561,7 +561,7 @@ class _AgentPageState extends ConsumerState<AgentPage> {
       final control=AgentRunControl();
       _activeRunControl=control;
       final transcript=<Map<String,dynamic>>[
-        {'role':'system','content':GameTranslationAgent.systemPrompt+'\\n你可以调用工具读取当前项目数据。所有写入工具都会要求用户确认。'},
+        {'role':'system','content':GameTranslationAgent.systemPrompt+'\n你可以调用工具读取当前项目数据。所有写入工具都会要求用户确认。'},
         ...history.map((line)=>{'role':'user','content':line}),
         {'role':'user','content':message},
       ];
