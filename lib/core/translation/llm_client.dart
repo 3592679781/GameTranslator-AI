@@ -116,7 +116,7 @@ Map<String, dynamic> decodeOpenAiChatResponse(
             final fn = value['function'];
             if (fn is Map) {
               final target = call['function'] as Map<String, dynamic>;
-              if (fn['name'] is String) target['name'] = fn['name'];
+              if (fn['name'] is String) target['name'] = '${target['name']}${fn['name']}';
               if (fn['arguments'] is String) {
                 target['arguments'] = '${target['arguments']}${fn['arguments']}';
               }
