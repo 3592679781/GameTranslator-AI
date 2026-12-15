@@ -43,7 +43,7 @@ class AgentContextWindow {
       var remaining = (maxCharacters * 0.2).floor();
       for (final message in older.reversed) {
         if (remaining <= 0) break;
-        final normalized = message.replaceAll(RegExp(r'\\s+'), ' ').trim();
+        final normalized = message.replaceAll(RegExp(r'\s+'), ' ').trim();
         if (normalized.isEmpty) continue;
         final excerpt = normalized.length > olderExcerptCharacters
             ? '${normalized.substring(0, olderExcerptCharacters)}…'
