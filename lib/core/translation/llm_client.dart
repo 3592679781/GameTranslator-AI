@@ -153,13 +153,11 @@ class LlmClient {
           userPrompt: userPrompt,
           temperature: temperature,
           maxTokens: maxTokens,
-          cancelToken: cancelToken,
         );
         lastAttemptedRoutes = List.unmodifiable(attempted);
         lastSuccessfulRoute = attempted.last;
         return result;
       } catch (error) {
-        if (cancelToken?.isCancelled == true) rethrow;
         lastError = error;
         lastRouteFailure = error.toString();
         lastAttemptedRoutes = List.unmodifiable(attempted);
