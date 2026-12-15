@@ -39,7 +39,7 @@ class _AgentPageState extends ConsumerState<AgentPage> {
 
   Future<void> _loadModelLabel() async {
     try {
-      final settings = await ref.read(settingsRepositoryProvider).load();
+      final settings = await ref.read(settingsRepositoryProvider).loadAgentModel();
       if (!mounted) return;
       setState(() => _modelLabel = '${settings.model} · ${settings.provider}');
     } catch (_) {
@@ -117,23 +117,10 @@ class _AgentPageState extends ConsumerState<AgentPage> {
     setState(() => _sending = true);
     try {
       final settingsRepository = ref.read(settingsRepositoryProvider);
-      final settings = await settingsRepository.load();
-      if (settings.apiKeys.isEmpty) throw StateError('请先到「设置」配置 AI 模型 API Key。');
-      if (settings.provider == 'google_translate' || settings.provider == 'bing_translate') {
-        throw StateError('当前选择的是免费直译接口，不支持 Agent 对话。请切换到 AI 模型配置。');
-      }
-      final profiles = await settingsRepository.loadProfiles();
-      final fallback = profiles
-          .where((profile) =>
-              profile.settings.apiKeys.isNotEmpty &&
-              (profile.settings.provider == 'ai' || profile.settings.provider == 'custom') &&
-              (profile.settings.baseUrl != settings.baseUrl ||
-                  profile.settings.model != settings.model ||
-                  profile.settings.apiKeys.join() != settings.apiKeys.join()))
-          .map((profile) => LlmClient(profile.settings.toLlmConfig()))
-          .toList();
+      final settings = await settingsRepository.loadAgentModel();
+      if (settings.apiKey.trim().isEmpty) throw StateError('请先到「设置 → Agent 模型」单独配置 Agent API Key。');
       final projectContext = await _loadContext();
-      final llmClient = LlmClient(settings.toLlmConfig(), fallbackClients: fallback);
+      final llmClient = LlmClient(settings.toLlmConfig());
       final agent = GameTranslationAgent(llmClient);
       final previousMessages = _messages.take(_messages.length - 1).toList();
       final history = previousMessages
@@ -213,23 +200,9 @@ class _AgentPageState extends ConsumerState<AgentPage> {
         ),
       );
       if (approved != true || !mounted) return;
-      final settingsRepository = ref.read(settingsRepositoryProvider);
-      final settings = await settingsRepository.load();
-      if (settings.apiKeys.isEmpty) throw StateError('请先配置 AI 模型 API Key。');
-      if (settings.provider == 'google_translate' || settings.provider == 'bing_translate') {
-        throw StateError('当前免费直译接口不支持 AI 校对，请切换到 AI 模型。');
-      }
-      final profiles = await settingsRepository.loadProfiles();
-      final fallback = profiles
-          .where((profile) =>
-              profile.settings.apiKeys.isNotEmpty &&
-              (profile.settings.provider == 'ai' || profile.settings.provider == 'custom') &&
-              (profile.settings.baseUrl != settings.baseUrl ||
-                  profile.settings.model != settings.model ||
-                  profile.settings.apiKeys.join() != settings.apiKeys.join()))
-          .map((profile) => LlmClient(profile.settings.toLlmConfig()))
-          .toList();
-      final llmClient = LlmClient(settings.toLlmConfig(), fallbackClients: fallback);
+      final settings = await ref.read(settingsRepositoryProvider).loadAgentModel();
+      if (settings.apiKey.trim().isEmpty) throw StateError('请先到「设置 → Agent 模型」配置独立 API Key。');
+      final llmClient = LlmClient(settings.toLlmConfig());
       final agent = GameTranslationAgent(llmClient);
       final suggestions = await agent.proofread(findings: findings, mode: _mode);
       _callsThisSession++;
