@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/agent/game_translation_agent.dart';
 import '../../core/models/entry.dart';
 import '../../core/storage/storage_providers.dart';
+import '../../core/storage/settings_repository.dart';
 import '../../core/translation/llm_client.dart';
 import '../projects/project_session.dart';
 
@@ -362,7 +363,6 @@ class _AgentPageState extends ConsumerState<AgentPage> {
       final llmClient = LlmClient(settings.toLlmConfig());
       final agent = GameTranslationAgent(llmClient);
       final suggestions = await agent.proofread(findings: findings, mode: _mode);
-      _callsThisSession++;
       final route = llmClient.lastSuccessfulRoute ?? '${settings.provider} · ${settings.model}';
       if (mounted) setState(() => _modelLabel = '实际使用：$route');
       await _recordAgentEvent('agent_ai_proofread', 'AI 抽查校对完成；候选：${findings.length}；有效建议：${suggestions.length}；实际线路：$route；尝试线路：${llmClient.lastAttemptedRoutes.join(' → ')}。');
@@ -611,7 +611,7 @@ class _AgentPageState extends ConsumerState<AgentPage> {
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              const Text(_conversationTitle == '新对话' ? '游戏翻译助手' : _conversationTitle, style: TextStyle(fontWeight: FontWeight.w700)),
+                              Text(_conversationTitle == '新对话' ? '游戏翻译助手' : _conversationTitle, style: TextStyle(fontWeight: FontWeight.w700)),
                               Text(_modelLabel, maxLines: 1, overflow: TextOverflow.ellipsis,
                                   style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
                             ],
