@@ -137,7 +137,8 @@ class _AgentPageState extends ConsumerState<AgentPage> {
           .map((profile) => LlmClient(profile.settings.toLlmConfig()))
           .toList();
       final projectContext = await _loadContext();
-      final agent = GameTranslationAgent(LlmClient(settings.toLlmConfig(), fallbackClients: fallback));
+      final llmClient = LlmClient(settings.toLlmConfig(), fallbackClients: fallback);
+      final agent = GameTranslationAgent(llmClient);
       final previousMessages = _messages.take(_messages.length - 1).toList();
       final history = previousMessages
           .skip((previousMessages.length - 8).clamp(0, previousMessages.length))
@@ -152,7 +153,9 @@ class _AgentPageState extends ConsumerState<AgentPage> {
         conversationHistory: history,
       );
       _callsThisSession++;
-      await _recordAgentEvent('agent_chat', 'Agent 对话完成；模式：${_mode.label}；模型：${settings.model}。');
+      final route = llmClient.lastSuccessfulRoute ?? '${settings.provider} · ${settings.model}';
+      if (mounted) setState(() => _modelLabel = '实际使用：$route');
+      await _recordAgentEvent('agent_chat', 'Agent 对话完成；模式：${_mode.label}；实际线路：$route；尝试线路：${llmClient.lastAttemptedRoutes.join(' → ')}。');
       _addMessage(response, user: false);
     } catch (error) {
       await _recordAgentEvent('agent_error', 'Agent 调用失败：$error');
@@ -234,10 +237,13 @@ class _AgentPageState extends ConsumerState<AgentPage> {
                   profile.settings.apiKeys.join() != settings.apiKeys.join()))
           .map((profile) => LlmClient(profile.settings.toLlmConfig()))
           .toList();
-      final agent = GameTranslationAgent(LlmClient(settings.toLlmConfig(), fallbackClients: fallback));
+      final llmClient = LlmClient(settings.toLlmConfig(), fallbackClients: fallback);
+      final agent = GameTranslationAgent(llmClient);
       final suggestions = await agent.proofread(findings: findings, mode: _mode);
       _callsThisSession++;
-      await _recordAgentEvent('agent_ai_proofread', 'AI 抽查校对完成；候选：${findings.length}；有效建议：${suggestions.length}；模型：${settings.model}。');
+      final route = llmClient.lastSuccessfulRoute ?? '${settings.provider} · ${settings.model}';
+      if (mounted) setState(() => _modelLabel = '实际使用：$route');
+      await _recordAgentEvent('agent_ai_proofread', 'AI 抽查校对完成；候选：${findings.length}；有效建议：${suggestions.length}；实际线路：$route；尝试线路：${llmClient.lastAttemptedRoutes.join(' → ')}。');
       if (suggestions.isEmpty) {
         _addMessage('AI 校对完成，没有返回通过安全检查的修改建议。没有改动任何译文。', user: false);
         return;
