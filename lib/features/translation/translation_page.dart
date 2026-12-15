@@ -301,11 +301,21 @@ class TranslationPageState extends ConsumerState<TranslationPage> {
       return;
     }
     final entryIndexes = retryOnly == null
-        ? List<int>.generate(session.entries.length, (index) => index)
+        ? [
+            for (var index = 0; index < session.entries.length; index++)
+              if (session.entries[index].target?.trim().isNotEmpty != true &&
+                  session.entries[index].source.trim().isNotEmpty)
+                index,
+          ]
         : retryOnly.where((index) => index >= 0 && index < session.entries.length).toList()..sort();
     final entriesToTranslate = entryIndexes.map((index) => session.entries[index]).toList();
     if (entriesToTranslate.isEmpty) {
-      setState(() { message = '没有可重新翻译的失败条目。'; messageOk = false; });
+      setState(() {
+        message = retryOnly == null
+            ? '当前项目没有待翻译条目，已完成的译文不会重复发送 API。'
+            : '没有可重新翻译的失败条目。';
+        messageOk = true;
+      });
       return;
     }
     final control = translation.TranslationTaskControl();
