@@ -37,9 +37,10 @@ class ApkSigningBridge(private val activity: Activity) {
                 val report = signAndVerifyInternal(File(inputPath), File(outputPath))
                 activity.runOnUiThread { result.success(report) }
             } catch (error: Throwable) {
+                val stageError = error as? ApkSigningStageException
                 val message = error.message ?: error.javaClass.simpleName
                 activity.runOnUiThread {
-                    result.error("APK_SIGNING_FAILED", message, error.stackTraceToString())
+                    result.error(stageError?.code ?: "APK_SIGNING_FAILED", message, error.stackTraceToString())
                 }
             }
         }
@@ -76,17 +77,33 @@ class ApkSigningBridge(private val activity: Activity) {
         return Pair(privateKey, certificate)
     }
 
+    private class ApkSigningStageException(
+        val stage: String,
+        val code: String,
+        cause: Throwable
+    ) : Exception("阶段[$stage]失败：${cause.message ?: cause.javaClass.simpleName}", cause)
+
     private fun signAndVerifyInternal(input: File, output: File): Map<String, Any> {
-        if (!input.isFile || input.length() < 22L) {
-            throw IllegalArgumentException("待签名 APK 不存在或文件不完整")
-        }
-        if (input.canonicalFile == output.canonicalFile) {
-            throw IllegalArgumentException("签名输出不能覆盖输入 APK")
-        }
-        output.parentFile?.mkdirs()
-        if (output.exists()) output.delete()
-        val (privateKey, certificate) = signingIdentity()
+        var stage = "检查输入 APK"
+        var stageCode = "INPUT_INVALID"
         try {
+            if (!input.isFile || input.length() < 22L) {
+                throw IllegalArgumentException("待签名 APK 不存在或文件不完整")
+            }
+            if (input.canonicalFile == output.canonicalFile) {
+                throw IllegalArgumentException("签名输出不能覆盖输入 APK")
+            }
+            output.parentFile?.mkdirs()
+            if (output.exists() && !output.delete()) {
+                throw IllegalStateException("无法清理旧的签名输出文件")
+            }
+
+            stage = "读取 Android Keystore 签名身份"
+            stageCode = "KEYSTORE_FAILED"
+            val (privateKey, certificate) = signingIdentity()
+
+            stage = "执行 APK V1/V2 签名"
+            stageCode = "SIGN_FAILED"
             val signer = ApkSigner.SignerConfig.Builder(
                 "GameTranslatorAI",
                 privateKey,
@@ -97,8 +114,6 @@ class ApkSigningBridge(private val activity: Activity) {
                 .setOutputApk(output)
                 .setV1SigningEnabled(true)
                 .setV2SigningEnabled(true)
-                // V2 is sufficient for Android 7+; avoid V3 block encoding on devices
-                // whose AndroidKeyStore provider cannot encode the combined scheme block.
                 .setV3SigningEnabled(false)
                 .setV4SigningEnabled(false)
                 .setOtherSignersSignaturesPreserved(false)
@@ -107,16 +122,24 @@ class ApkSigningBridge(private val activity: Activity) {
                 .build()
                 .sign()
 
+            stage = "验证 APK 签名结构"
+            stageCode = "VERIFY_FAILED"
             val verification = ApkVerifier.Builder(output).build().verify()
             if (!verification.isVerified) {
                 val details = verification.errors.joinToString("; ") { it.toString() }
-                throw IllegalStateException("APK 签名验证失败：$details")
+                throw IllegalStateException("APK 签名验证器报告错误：$details")
             }
+
+            stage = "核对签名证书"
+            stageCode = "CERTIFICATE_MISMATCH"
             val verifiedCertificate = verification.signerCertificates.firstOrNull()
                 ?: throw IllegalStateException("签名验证通过，但 APK 中没有签名证书")
             if (!MessageDigest.isEqual(certificate.encoded, verifiedCertificate.encoded)) {
                 throw IllegalStateException("签名验证证书与本机签名身份不一致")
             }
+
+            stage = "检查签名输出文件"
+            stageCode = "OUTPUT_INVALID"
             if (!output.isFile || output.length() < 22L) {
                 throw IllegalStateException("签名后的 APK 文件不存在或不完整")
             }
@@ -134,7 +157,7 @@ class ApkSigningBridge(private val activity: Activity) {
             )
         } catch (error: Throwable) {
             if (output.exists()) output.delete()
-            throw error
+            throw ApkSigningStageException(stage, stageCode, error)
         }
     }
 
