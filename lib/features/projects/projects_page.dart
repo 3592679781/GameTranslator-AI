@@ -103,7 +103,7 @@ class _ProjectsPageState extends ConsumerState<ProjectsPage> {
         manualApkReport = report == null
             ? '无法读取 APK 包信息。'
             : [
-                '文件：${picked.name}',
+                '文件：${picked?.name ?? File(path).uri.pathSegments.last}',
                 '大小：${(File(path).lengthSync() / (1024 * 1024)).toStringAsFixed(1)} MB',
                 '应用名称：${report['label'] ?? '未知'}',
                 '包名：${report['packageName'] ?? '未知'}',
