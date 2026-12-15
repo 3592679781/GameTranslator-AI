@@ -154,6 +154,33 @@ class SettingsRepository {
     await _storage.write(key: _agentConversationsKey, value: jsonEncode(items.map((e)=>e.toJson()).toList()));
   }
 
+  static const _agentUndoKey = 'agent_undo_snapshots_v1';
+
+  Future<Map<String, dynamic>> loadAgentUndoSnapshots() async {
+    final raw = await _storage.read(key: _agentUndoKey);
+    if (raw == null || raw.isEmpty) return <String, dynamic>{};
+    final decoded = jsonDecode(raw);
+    if (decoded is! Map) return <String, dynamic>{};
+    return Map<String, dynamic>.from(decoded);
+  }
+
+  Future<void> saveAgentUndoSnapshot(String entryId, Map<String, dynamic> snapshot) async {
+    final snapshots = await loadAgentUndoSnapshots();
+    snapshots[entryId] = snapshot;
+    // Keep a bounded recovery journal; newest snapshots are retained.
+    while (snapshots.length > 100) {
+      snapshots.remove(snapshots.keys.first);
+    }
+    await _storage.write(key: _agentUndoKey, value: jsonEncode(snapshots));
+  }
+
+  Future<Map<String, dynamic>?> takeAgentUndoSnapshot(String entryId) async {
+    final snapshots = await loadAgentUndoSnapshots();
+    final raw = snapshots.remove(entryId);
+    await _storage.write(key: _agentUndoKey, value: jsonEncode(snapshots));
+    return raw is Map ? Map<String, dynamic>.from(raw) : null;
+  }
+
   Future<AgentModelSettings> loadAgentModel() async {
     final raw = await _storage.read(key: _agentModelKey);
     if (raw == null || raw.isEmpty) {
