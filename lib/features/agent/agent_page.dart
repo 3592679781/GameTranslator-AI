@@ -793,9 +793,9 @@ class _AgentPageState extends ConsumerState<AgentPage> {
                     itemCount: _messages.length + (_sending ? 1 : 0),
                     itemBuilder: (context, index) {
                       if (_sending && index == _messages.length) {
-                        return const Padding(
-                          padding: EdgeInsets.all(12),
-                          child: Row(children: [SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2)), SizedBox(width: 10), Text(_activeToolLabel ?? 'Agent 正在分析…')]),
+                        return Padding(
+                          padding: const EdgeInsets.all(12),
+                          child: Row(children: [const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2)), const SizedBox(width: 10), Text(_activeToolLabel ?? 'Agent 正在分析…')]),
                         );
                       }
                       final item = _messages[index];
