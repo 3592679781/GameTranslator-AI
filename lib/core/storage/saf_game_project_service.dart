@@ -439,7 +439,16 @@ class SafGameProjectService {
 
   Future<void> writeBack(GameProjectWorkspace project, List<TranslationEntry> entries, {String? targetLanguage}) async {
     if (project.rootUri.startsWith('renpy-apk://')) {
-      throw UnsupportedError('Ren’Py APK 项目暂不支持直接写回或重建 APK；请先导出翻译文本，APK 重建与签名功能尚未实现。');
+      // A Ren'Py APK is an app-private extraction workspace, not a SAF game
+      // folder. Stage translated .rpy files locally; the Projects page then
+      // repacks and signs the original APK through the dedicated action.
+      await adapterFor(project).apply(
+        project.localPath,
+        entries,
+        createBackup: false,
+        targetLanguage: targetLanguage,
+      );
+      return;
     }
     final changedFiles = entries.where((e) => e.target?.isNotEmpty == true).map((e) => e.file).toSet();
     if (changedFiles.isEmpty) return;
