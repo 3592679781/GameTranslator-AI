@@ -318,7 +318,7 @@ class LlmClient {
       final body = error.response?.data;
       final detail = body is Map
           ? (body['error'] is Map ? (body['error'] as Map)['message'] : body['message'])
-          : body is String ? body.trim().take(500).toString() : null;
+          : body is String ? (body.trim().length > 500 ? '${body.trim().substring(0, 500)}…' : body.trim()) : null;
       if (status == 400 || status == 404 || status == 422) {
         throw StateError('当前模型/服务商可能不支持标准 tools/tool_calls（HTTP $status）：${detail ?? error.message ?? '未提供原因'}。请更换支持 Function Calling 的模型。');
       }
