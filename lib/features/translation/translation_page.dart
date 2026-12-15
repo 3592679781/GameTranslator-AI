@@ -66,6 +66,10 @@ class _TranslationPageState extends ConsumerState<TranslationPage> {
   int _glossaryHits = 0;
   int _cacheHits = 0;
   int _requestBatches = 0;
+  int _cacheWrites = 0;
+  int _cacheWriteFailures = 0;
+  int _cacheWriteSkipped = 0;
+  String? _cacheWriteError;
   String? message;
   bool? messageOk;
   String? _activeTaskId;
@@ -265,7 +269,7 @@ class _TranslationPageState extends ConsumerState<TranslationPage> {
     _activeProjectName = project.name;
     var foregroundStarted = false;
     _control = control;
-    setState(() { running = true; paused = false; completed = session.entries.where((e) => e.target?.isNotEmpty == true).length; total = session.entries.length; _glossaryHits = 0; _cacheHits = 0; _requestBatches = 0; message = '正在准备翻译…'; messageOk = null; });
+    setState(() { running = true; paused = false; completed = session.entries.where((e) => e.target?.isNotEmpty == true).length; total = session.entries.length; _glossaryHits = 0; _cacheHits = 0; _requestBatches = 0; _cacheWrites = 0; _cacheWriteFailures = 0; _cacheWriteSkipped = 0; _cacheWriteError = null; message = '正在准备翻译…'; messageOk = null; });
     try {
       await _recordTaskEvent(
         taskId: taskId,
@@ -319,6 +323,10 @@ class _TranslationPageState extends ConsumerState<TranslationPage> {
             _glossaryHits = stats.glossaryHits;
             _cacheHits = stats.cacheHits;
             _requestBatches = stats.apiRequests;
+            _cacheWrites = stats.cacheWrites;
+            _cacheWriteFailures = stats.cacheWriteFailures;
+            _cacheWriteSkipped = stats.cacheWriteSkipped;
+            _cacheWriteError = stats.cacheWriteError;
           });
         },
         onProgress: (done, count) {
@@ -530,7 +538,17 @@ class _TranslationPageState extends ConsumerState<TranslationPage> {
           Text('术语命中 $_glossaryHits', style: Theme.of(context).textTheme.bodySmall),
           Text('缓存命中 $_cacheHits', style: Theme.of(context).textTheme.bodySmall),
           Text('实际 API 请求 $_requestBatches', style: Theme.of(context).textTheme.bodySmall),
+          Text('缓存写入 $_cacheWrites', style: Theme.of(context).textTheme.bodySmall),
+          if (_cacheWriteFailures > 0)
+            Text('缓存失败 $_cacheWriteFailures', style: Theme.of(context).textTheme.bodySmall?.copyWith(color: Theme.of(context).colorScheme.error)),
+          if (_cacheWriteSkipped > 0)
+            Text('缓存跳过 $_cacheWriteSkipped（当前模式不保存）', style: Theme.of(context).textTheme.bodySmall),
         ]),
+        if (_cacheWriteError != null)
+          Padding(
+            padding: const EdgeInsets.only(top: 4),
+            child: Text('最近一次缓存错误：$_cacheWriteError', style: Theme.of(context).textTheme.bodySmall?.copyWith(color: Theme.of(context).colorScheme.error)),
+          ),
         const SizedBox(height: 14), SizedBox(width: double.infinity, child: FilledButton.icon(onPressed: running || writingBack ? null : _start, icon: Icon(running ? Icons.hourglass_top : Icons.play_arrow), label: Text(running ? '翻译进行中…' : translated > 0 ? '继续 / 翻译剩余条目' : '开始 AI 翻译'))),
         if (running) ...[
           const SizedBox(height: 8),
