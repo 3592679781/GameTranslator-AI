@@ -5,6 +5,7 @@ import '../../core/agent/game_translation_agent.dart';
 import '../../core/models/entry.dart';
 import '../../core/storage/storage_providers.dart';
 import '../../core/storage/settings_repository.dart';
+import '../../core/storage/translation_export_service.dart';
 import '../../core/translation/llm_client.dart';
 import '../projects/project_session.dart';
 
@@ -28,6 +29,9 @@ class _AgentPageState extends ConsumerState<AgentPage> {
   String _conversationId = 'agent-${DateTime.now().microsecondsSinceEpoch}';
   String _conversationTitle = '新对话';
   Future<void> _persistQueue = Future<void>.value();
+  AgentRunControl? _activeRunControl;
+  String? _activeToolLabel;
+  final Map<String, TranslationEntry> _agentUndoEntries = {};
 
   @override
   void initState() {
@@ -248,6 +252,107 @@ class _AgentPageState extends ConsumerState<AgentPage> {
     }
   }
 
+  Future<Map<String,dynamic>> _executeAgentTool(String name, Map<String,dynamic> args) async {
+    final session=ref.read(projectSessionProvider);
+    final project=session.project;
+    final entries=session.entries;
+    switch(name) {
+      case 'read_project_info':
+        if(project==null) return {'selected':false,'message':'尚未选择项目'};
+        final translated=entries.where((e)=>e.target?.trim().isNotEmpty==true).length;
+        return {'selected':true,'name':project.name,'engine':project.engineName,'engineId':project.engineId,
+          'fileCount':project.fileCount,'entryCount':entries.length,'translated':translated,'pending':entries.length-translated};
+      case 'read_text_entry':
+      case 'compare_translation':
+        if(project==null) throw StateError('请先选择项目');
+        final id=args['entry_id'] as String;
+        final entry=entries.where((e)=>e.id==id).firstOrNull;
+        if(entry==null) throw StateError('找不到条目 ID：$id');
+        final result=<String,dynamic>{'id':entry.id,'file':entry.file,'locator':entry.locator,'speaker':entry.speaker,
+          'source':entry.source,'translation':entry.target,'context':entry.context};
+        if(name=='compare_translation') {
+          final tokens=RegExp(r'\\{[^{}]+\\}|%[A-Za-z0-9_]+%|<[^>]+>|\\\\[A-Za-z_]+');
+          final numbers=RegExp(r'\\d+(?:[.,]\\d+)?');
+          result['sourceTokens']=tokens.allMatches(entry.source).map((m)=>m.group(0)).toList();
+          result['targetTokens']=tokens.allMatches(entry.target??'').map((m)=>m.group(0)).toList();
+          result['sourceNumbers']=numbers.allMatches(entry.source).map((m)=>m.group(0)).toList();
+          result['targetNumbers']=numbers.allMatches(entry.target??'').map((m)=>m.group(0)).toList();
+          result['identical']=entry.source==entry.target;
+        }
+        return result;
+      case 'search_glossary':
+        final query=(args['query'] as String).trim().toLowerCase();
+        final limit=(args['limit'] as int?)??15;
+        final terms=await ref.read(glossaryRepositoryProvider).load();
+        final matches=terms.where((term)=>term.enabled &&
+          (term.source.toLowerCase().contains(query)||term.target.toLowerCase().contains(query)|| (term.note??'').toLowerCase().contains(query)))
+          .take(limit).map((term)=>{'source':term.source,'target':term.target,'category':term.category,'note':term.note,'protected':term.protect}).toList();
+        return {'query':query,'count':matches.length,'terms':matches};
+      case 'save_translation':
+        if(project==null) throw StateError('请先选择项目');
+        final id=args['entry_id'] as String;
+        final translation=args['translation'] as String;
+        final entry=entries.where((e)=>e.id==id).firstOrNull;
+        if(entry==null) throw StateError('找不到条目 ID：$id');
+        final approved=await showDialog<bool>(
+          context:context,
+          builder:(dialogContext)=>AlertDialog(
+            title:const Text('确认保存 Agent 译文'),
+            content:Text('文件：${entry.file}\n位置：${entry.locator}\n\n原文：${entry.source}\n\n当前译文：${entry.target??'（空）'}\n\n新译文：$translation\n\n只保存到 App 内译文数据库，不修改游戏原文件。'),
+            actions:[TextButton(onPressed:()=>Navigator.pop(dialogContext,false),child:const Text('取消')),
+              FilledButton(onPressed:()=>Navigator.pop(dialogContext,true),child:const Text('确认保存'))],
+          ),
+        );
+        if(approved!=true) return {'saved':false,'cancelled':true,'message':'用户取消了保存'};
+        _agentUndoEntries[id]=entry;
+        final updated=entry.copyWith(target:translation,status:EntryStatus.edited);
+        final projectId=ref.read(entryRepositoryProvider).projectIdFor(project.rootUri);
+        await ref.read(entryRepositoryProvider).saveEntries(projectId,[updated]);
+        ref.read(projectSessionProvider.notifier).updateEntries(entries.map((e)=>e.id==id?updated:e).toList());
+        if(mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content:const Text('译文已保存到 App 数据库'),
+          action:SnackBarAction(label:'撤销',onPressed:()=>_undoAgentTranslation(id)),
+        ));
+        return {'saved':true,'entryId':id,'backupTranslation':entry.target,'message':'译文已保存；游戏原文件未修改，可使用撤销恢复旧译文'};
+      case 'export_file':
+        if(project==null) throw StateError('请先选择项目');
+        final approved=await showDialog<bool>(
+          context:context,
+          builder:(dialogContext)=>AlertDialog(
+            title:const Text('确认导出译文'),
+            content:Text('将导出项目「${project.name}」的 App 内译文数据为独立 JSON 文件。不会覆盖游戏原文件。'),
+            actions:[TextButton(onPressed:()=>Navigator.pop(dialogContext,false),child:const Text('取消')),
+              FilledButton(onPressed:()=>Navigator.pop(dialogContext,true),child:const Text('确认导出'))],
+          ),
+        );
+        if(approved!=true) return {'exported':false,'cancelled':true};
+        final result=await TranslationExportService().save(
+          projectName:project.name,engineId:project.engineId,engineName:project.engineName,
+          sourceLanguage:'auto',targetLanguage:'zh-CN',entries:entries,
+        );
+        return {'exported':true,'directory':result.directoryPath,'resultFile':result.resultFilePath,
+          'guideFile':result.guideFilePath,'translatedCount':result.translatedCount};
+      default:
+        throw StateError('未实现的 Agent 工具：$name');
+    }
+  }
+
+  Future<void> _undoAgentTranslation(String id) async {
+    final previous=_agentUndoEntries.remove(id);
+    final project=ref.read(projectSessionProvider).project;
+    if(previous==null||project==null) return;
+    final projectId=ref.read(entryRepositoryProvider).projectIdFor(project.rootUri);
+    await ref.read(entryRepositoryProvider).saveEntries(projectId,[previous]);
+    final current=ref.read(projectSessionProvider);
+    ref.read(projectSessionProvider.notifier).updateEntries(current.entries.map((e)=>e.id==id?previous:e).toList());
+    if(mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('已撤销 Agent 译文保存')));
+  }
+
+  Future<void> _stopAgentRun() async {
+    _activeRunControl?.cancel();
+    if(mounted) setState(()=>_activeToolLabel='正在停止…');
+  }
+
   Future<void> _send() async {
     final message = _controller.text.trim();
     if (message.isEmpty || _sending) return;
@@ -287,22 +392,34 @@ class _AgentPageState extends ConsumerState<AgentPage> {
         final clipped = item.text.length > 1500 ? '${item.text.substring(0, 1500)}…' : item.text;
         return '${item.user ? '用户' : 'Agent'}：$clipped';
       }).toList();
-      final response = await agent.respond(
-        message: message,
-        context: projectContext,
-        mode: _mode,
-        conversationHistory: history,
+      final control=AgentRunControl();
+      _activeRunControl=control;
+      final transcript=<Map<String,dynamic>>[
+        {'role':'system','content':GameTranslationAgent.systemPrompt+'\\n你可以调用工具读取当前项目数据。所有写入工具都会要求用户确认。'},
+        ...history.map((line)=>{'role':'user','content':line}),
+        {'role':'user','content':message},
+      ];
+      final loop=AgentToolLoop(llmClient,maxSteps:10,maxInvalidArgumentRetries:3);
+      final result=await loop.run(
+        messages:transcript,
+        control:control,
+        executeTool:_executeAgentTool,
+        onProgress:(tool,step){
+          if(mounted) setState(()=>_activeToolLabel='第 $step 步 · 正在调用：$tool');
+          unawaited(_recordAgentEvent('agent_tool_call','第 $step 步调用工具：$tool'));
+        },
       );
       await _recordDailyUsage();
-      final route = llmClient.lastSuccessfulRoute ?? '${settings.provider} · ${settings.model}';
-      if (mounted) setState(() => _modelLabel = '实际使用：$route');
-      await _recordAgentEvent('agent_chat', 'Agent 对话完成；模式：${_mode.label}；实际线路：$route；尝试线路：${llmClient.lastAttemptedRoutes.join(' → ')}。');
-      _addMessage(response, user: false);
+      final route=llmClient.lastSuccessfulRoute ?? '${settings.provider} · ${settings.model}';
+      if(mounted) setState(()=>_modelLabel='实际使用：$route');
+      await _recordAgentEvent('agent_tool_loop','Agent 工具循环结束；步骤：${result.steps}；工具调用：${result.toolCalls}；线路：$route');
+      _addMessage(result.text.isEmpty?'Agent 已完成工具处理。':result.text,user:false);
     } catch (error) {
       await _recordAgentEvent('agent_error', 'Agent 调用失败：$error');
       _addMessage('Agent 调用失败：$error', user: false, error: true);
     } finally {
-      if (mounted) setState(() => _sending = false);
+      _activeRunControl=null;
+      if (mounted) setState(() { _sending = false; _activeToolLabel=null; });
     }
   }
 
@@ -673,7 +790,7 @@ class _AgentPageState extends ConsumerState<AgentPage> {
                       if (_sending && index == _messages.length) {
                         return const Padding(
                           padding: EdgeInsets.all(12),
-                          child: Row(children: [SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2)), SizedBox(width: 10), Text('Agent 正在分析…')]),
+                          child: Row(children: [SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2)), SizedBox(width: 10), Text(_activeToolLabel ?? 'Agent 正在分析…')]),
                         );
                       }
                       final item = _messages[index];
@@ -723,10 +840,10 @@ class _AgentPageState extends ConsumerState<AgentPage> {
                   ),
                   const SizedBox(width: 8),
                   IconButton.filled(
-                    onPressed: _sending ? null : _send,
+                    onPressed: _sending ? _stopAgentRun : _send,
                     icon: _sending
                         ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2))
-                        : const Icon(Icons.send),
+                        : Icon(_sending ? Icons.stop : Icons.send),
                     iconSize: 24,
                     style: IconButton.styleFrom(padding: const EdgeInsets.all(16)),
                   ),
