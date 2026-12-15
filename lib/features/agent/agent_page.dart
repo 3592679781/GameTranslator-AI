@@ -547,12 +547,17 @@ class _AgentPageState extends ConsumerState<AgentPage> {
       if (settings.apiKey.trim().isEmpty) throw StateError('请先到「设置 → Agent 模型」单独配置 Agent API Key。');
       final llmClient = LlmClient(settings.toLlmConfig());
       final previousMessages = _messages.take(_messages.length - 1).toList();
-      final history = previousMessages
-          .skip((previousMessages.length - 8).clamp(0, previousMessages.length))
-          .map((item) {
-        final clipped = item.text.length > 1500 ? '${item.text.substring(0, 1500)}…' : item.text;
+      final rawHistory = previousMessages.map((item) {
+        final clipped = item.text.length > 6000 ? '${item.text.substring(0, 6000)}…' : item.text;
         return '${item.user ? '用户' : 'Agent'}：$clipped';
       }).toList();
+      const contextWindow = AgentContextWindow();
+      final history = contextWindow.compactHistory(rawHistory);
+      final historyText = history.join('\\n---\\n');
+      await _recordAgentEvent(
+        'agent_context_compacted',
+        '对话历史：${previousMessages.length} 条；压缩后：${history.length} 段；估算 Token：${contextWindow.estimateTokens(historyText)}。',
+      );
       final control=AgentRunControl();
       _activeRunControl=control;
       final transcript=<Map<String,dynamic>>[
