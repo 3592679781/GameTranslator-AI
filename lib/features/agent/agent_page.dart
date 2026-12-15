@@ -23,11 +23,14 @@ class _AgentPageState extends ConsumerState<AgentPage> {
   int _callsThisSession = 0;
   final String _agentTaskId = 'agent-${DateTime.now().microsecondsSinceEpoch}';
   String _modelLabel = '读取模型配置中…';
+  String _conversationId = 'agent-${DateTime.now().microsecondsSinceEpoch}';
+  String _conversationTitle = '新对话';
 
   @override
   void initState() {
     super.initState();
     _loadModelLabel();
+    _restoreLatestConversation();
   }
 
   @override
@@ -35,6 +38,134 @@ class _AgentPageState extends ConsumerState<AgentPage> {
     _controller.dispose();
     _scrollController.dispose();
     super.dispose();
+  }
+
+  Future<void> _restoreLatestConversation() async {
+    try {
+      final items = await ref.read(settingsRepositoryProvider).loadAgentConversations();
+      if (!mounted || items.isEmpty) return;
+      final latest = items.first;
+      setState(() {
+        _conversationId = latest.id;
+        _conversationTitle = latest.title;
+        _messages
+          ..clear()
+          ..addAll(latest.messages.map((item) => _AgentMessage(
+            text: item['text'] as String? ?? '',
+            user: item['user'] == true,
+            error: item['error'] == true,
+          )));
+      });
+    } catch (_) {
+      // A damaged history must not prevent Agent from opening.
+    }
+  }
+
+  Future<void> _persistConversation() async {
+    try {
+      await ref.read(settingsRepositoryProvider).saveAgentConversation(AgentConversation(
+        id: _conversationId,
+        title: _conversationTitle,
+        messages: _messages.map((item) => {'text':item.text,'user':item.user,'error':item.error}).toList(),
+        updatedAt: DateTime.now().millisecondsSinceEpoch,
+      ));
+    } catch (_) {
+      if (mounted) _addMessage('对话保存失败，请检查应用存储空间。', user: false, error: true);
+    }
+  }
+
+  Future<void> _showConversationHistory() async {
+    var items = await ref.read(settingsRepositoryProvider).loadAgentConversations();
+    if (!mounted) return;
+    await showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      isScrollControlled: true,
+      builder: (sheetContext) => StatefulBuilder(
+        builder: (sheetContext, refreshSheet) => SafeArea(
+          child: SizedBox(
+            height: MediaQuery.sizeOf(sheetContext).height * .72,
+            child: Column(children: [
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                child: Row(children: [
+                  Expanded(child: Text('历史对话', style: Theme.of(sheetContext).textTheme.titleLarge)),
+                  TextButton.icon(
+                    onPressed: () {
+                      Navigator.pop(sheetContext);
+                      _newChat();
+                    },
+                    icon: const Icon(Icons.add),
+                    label: const Text('新建'),
+                  ),
+                ]),
+              ),
+              Expanded(child: items.isEmpty
+                ? const Center(child: Text('还没有保存的对话'))
+                : ListView.builder(
+                    itemCount: items.length,
+                    itemBuilder: (context, index) {
+                      final item = items[index];
+                      return ListTile(
+                        leading: Icon(item.id == _conversationId ? Icons.chat : Icons.chat_bubble_outline),
+                        title: Text(item.title, maxLines: 1, overflow: TextOverflow.ellipsis),
+                        subtitle: Text(item.messages.isEmpty ? '空对话' : (item.messages.last['text'] as String? ?? ''), maxLines: 1, overflow: TextOverflow.ellipsis),
+                        onTap: () {
+                          setState(() {
+                            _conversationId = item.id;
+                            _conversationTitle = item.title;
+                            _messages
+                              ..clear()
+                              ..addAll(item.messages.map((message) => _AgentMessage(
+                                text: message['text'] as String? ?? '',
+                                user: message['user'] == true,
+                                error: message['error'] == true,
+                              )));
+                          });
+                          Navigator.pop(sheetContext);
+                        },
+                        trailing: PopupMenuButton<String>(
+                          onSelected: (action) async {
+                            if (action == 'rename') {
+                              final controller = TextEditingController(text: item.title);
+                              final name = await showDialog<String>(
+                                context: context,
+                                builder: (dialogContext) => AlertDialog(
+                                  title: const Text('重命名对话'),
+                                  content: TextField(controller: controller, autofocus: true, decoration: const InputDecoration(labelText: '对话名称')),
+                                  actions: [
+                                    TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('取消')),
+                                    FilledButton(onPressed: () => Navigator.pop(dialogContext, controller.text.trim()), child: const Text('保存')),
+                                  ],
+                                ),
+                              );
+                              if (name != null && name.isNotEmpty) {
+                                final updated = AgentConversation(id:item.id,title:name,messages:item.messages,updatedAt:DateTime.now().millisecondsSinceEpoch);
+                                await ref.read(settingsRepositoryProvider).saveAgentConversation(updated);
+                                if (item.id == _conversationId) setState(() => _conversationTitle = name);
+                                items = await ref.read(settingsRepositoryProvider).loadAgentConversations();
+                                refreshSheet(() {});
+                              }
+                            } else if (action == 'delete') {
+                              await ref.read(settingsRepositoryProvider).deleteAgentConversation(item.id);
+                              if (item.id == _conversationId) _newChat();
+                              items = await ref.read(settingsRepositoryProvider).loadAgentConversations();
+                              refreshSheet(() {});
+                            }
+                          },
+                          itemBuilder: (_) => const [
+                            PopupMenuItem(value: 'rename', child: Text('重命名')),
+                            PopupMenuItem(value: 'delete', child: Text('删除')),
+                          ],
+                        ),
+                      );
+                    },
+                  )),
+            ]),
+          ),
+        ),
+      ),
+    );
   }
 
   Future<void> _loadModelLabel() async {
@@ -61,6 +192,7 @@ class _AgentPageState extends ConsumerState<AgentPage> {
 
   void _addMessage(String text, {required bool user, bool error = false}) {
     setState(() => _messages.add(_AgentMessage(text: text, user: user, error: error)));
+    unawaited(_persistConversation());
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (_scrollController.hasClients) {
         _scrollController.animateTo(
@@ -330,6 +462,8 @@ class _AgentPageState extends ConsumerState<AgentPage> {
     setState(() {
       _messages.clear();
       _callsThisSession = 0;
+      _conversationId = 'agent-${DateTime.now().microsecondsSinceEpoch}';
+      _conversationTitle = '新对话';
     });
   }
 
@@ -453,7 +587,7 @@ class _AgentPageState extends ConsumerState<AgentPage> {
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              const Text('游戏翻译助手', style: TextStyle(fontWeight: FontWeight.w700)),
+                              const Text(_conversationTitle == '新对话' ? '游戏翻译助手' : _conversationTitle, style: TextStyle(fontWeight: FontWeight.w700)),
                               Text(_modelLabel, maxLines: 1, overflow: TextOverflow.ellipsis,
                                   style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
                             ],
