@@ -728,9 +728,6 @@ class _AgentPageState extends ConsumerState<AgentPage> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final session = ref.watch(projectSessionProvider);
-    final projectId = session.project == null
-        ? null
-        : ref.read(entryRepositoryProvider).projectIdFor(session.project!.rootUri);
     return Scaffold(
       appBar: AppBar(
         title: const Column(
@@ -741,6 +738,11 @@ class _AgentPageState extends ConsumerState<AgentPage> {
           ],
         ),
         actions: [
+          IconButton(
+            tooltip: '历史对话',
+            onPressed: _sending ? null : _showConversationHistory,
+            icon: const Icon(Icons.history),
+          ),
           IconButton(
             tooltip: '新会话',
             onPressed: _sending ? null : _newChat,
