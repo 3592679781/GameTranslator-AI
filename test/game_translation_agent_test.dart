@@ -3,8 +3,46 @@ import 'package:game_translator_ai/core/agent/game_translation_agent.dart';
 import 'package:game_translator_ai/core/agent/agent_tool_protocol.dart';
 import 'package:game_translator_ai/core/models/entry.dart';
 import 'package:game_translator_ai/core/storage/glossary_repository.dart';
+import 'package:game_translator_ai/core/translation/llm_client.dart';
 
 void main() {
+
+  group('OpenAI relay response normalization', () {
+    test('accepts an already decoded JSON object', () {
+      expect(
+        decodeOpenAiResponseObject({'choices': []}, operation: 'test')['choices'],
+        isEmpty,
+      );
+    });
+
+    test('decodes JSON returned as a string by a relay', () {
+      final decoded = decodeOpenAiResponseObject(
+        '{"choices":[{"message":{"content":"ok"}}]}',
+        operation: 'Agent',
+      );
+      expect((decoded['choices'] as List).length, 1);
+    });
+
+    test('decodes a JSON string nested inside a string response', () {
+      final decoded = decodeOpenAiResponseObject(
+        '"{\\"choices\\":[]}"',
+        operation: 'Agent',
+      );
+      expect(decoded['choices'], isEmpty);
+    });
+
+    test('returns a readable format error for plain text relay errors', () {
+      expect(
+        () => decodeOpenAiResponseObject('upstream unavailable', operation: 'Agent'),
+        throwsA(isA<FormatException>().having(
+          (error) => error.message,
+          'message',
+          contains('upstream unavailable'),
+        )),
+      );
+    });
+  });
+
   group('AgentProjectContext', () {
     test('summarizes project and translation progress', () {
       final context = AgentProjectContext(
