@@ -320,6 +320,7 @@ class _TranslationPageState extends ConsumerState<TranslationPage> {
           .toList();
       await ForegroundTranslationService.start();
       foregroundStarted = true;
+      await ForegroundTranslationService.updateStatus('GameTranslator AI 正在翻译', '任务已启动，已完成批次会自动保存');
       final glossaryRepository = ref.read(glossaryRepositoryProvider);
       await glossaryRepository.ensureBuiltInTerms();
       final glossaryTerms = await glossaryRepository.load();
@@ -357,7 +358,7 @@ class _TranslationPageState extends ConsumerState<TranslationPage> {
         },
         onProgress: (done, count) {
           if (mounted) setState(() { completed = done; total = count; });
-          unawaited(ForegroundTranslationService.updateProgress(done, count));
+          unawaited(ForegroundTranslationService.updateProgress(done, count).catchError((_) {}));
         },
         onBatchCompleted: (updated) async {
           final merged = [...ref.read(projectSessionProvider).entries];
@@ -402,6 +403,9 @@ class _TranslationPageState extends ConsumerState<TranslationPage> {
         completed: mergedResult.where((entry) => entry.target?.isNotEmpty == true).length,
         total: mergedResult.length,
       );
+      if (foregroundStarted) {
+        try { await ForegroundTranslationService.updateStatus('GameTranslator AI 翻译完成', '已完成 ${mergedResult.where((e) => e.target?.isNotEmpty == true).length} / ${mergedResult.length} 条，结果已保存'); } catch (_) {}
+      }
       if (mounted) setState(() { message = '翻译完成：${mergedResult.where((e) => e.target?.isNotEmpty == true).length} / ${mergedResult.length} 条；结果已导出'; messageOk = true; });
       if (mounted && export.translatedCount > 0) {
         final shouldReplace = await showDialog<bool>(
@@ -428,6 +432,14 @@ class _TranslationPageState extends ConsumerState<TranslationPage> {
       final diagnostic = cause is DioException
           ? ApiErrorFormatter.format(cause, modelId: '当前翻译接口')
           : error.toString();
+      if (foregroundStarted) {
+        try {
+          await ForegroundTranslationService.updateStatus(
+            wasCancelled ? 'GameTranslator AI 已停止' : 'GameTranslator AI 翻译失败',
+            wasCancelled ? '已保存已完成批次，可稍后继续。' : '任务中断：$diagnostic',
+          );
+        } catch (_) {}
+      }
       await _recordTaskEvent(
         taskId: taskId,
         projectId: projectId,
@@ -610,10 +622,12 @@ class _TranslationPageState extends ConsumerState<TranslationPage> {
               setState(() {
                 if (paused) {
                   _control!.resume();
+                  unawaited(ForegroundTranslationService.updateStatus('GameTranslator AI 正在翻译', '任务已恢复，当前进度 $completed / $total').catchError((_) {}));
                   paused = false;
                   _recordActiveTaskEvent(event: 'resumed', message: '用户继续了翻译任务。');
                 } else {
                   _control!.pause();
+                  unawaited(ForegroundTranslationService.updateStatus('GameTranslator AI 已暂停', '已完成 $completed / $total 条；等待你继续').catchError((_) {}));
                   paused = true;
                   _recordActiveTaskEvent(event: 'paused', message: '用户请求暂停；当前批次结束后暂停。');
                 }
@@ -626,6 +640,7 @@ class _TranslationPageState extends ConsumerState<TranslationPage> {
           SizedBox(width: double.infinity, child: OutlinedButton.icon(
             onPressed: _control == null ? null : () {
               _control!.cancel();
+              unawaited(ForegroundTranslationService.updateStatus('GameTranslator AI 正在停止', '正在保存当前批次，请稍候…').catchError((_) {}));
               _recordActiveTaskEvent(event: 'stop_requested', message: '用户请求安全停止，当前批次结束后退出。');
               setState(() { paused = false; message = '正在停止任务，当前批次结束后会安全退出…'; messageOk = null; });
             },
