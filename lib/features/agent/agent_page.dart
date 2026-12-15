@@ -215,10 +215,16 @@ class _AgentPageState extends ConsumerState<AgentPage> {
     final session = ref.read(projectSessionProvider);
     final glossaryRepository = ref.read(glossaryRepositoryProvider);
     await glossaryRepository.ensureBuiltInTerms();
+    final project = session.project;
+    final entries = session.entries.isNotEmpty || project == null
+        ? session.entries
+        : await ref.read(entryRepositoryProvider).loadEntries(
+            ref.read(entryRepositoryProvider).projectIdFor(project.rootUri),
+          );
     return AgentProjectContext(
-      projectName: session.project?.name,
-      engineName: session.project?.engineName,
-      entries: session.entries,
+      projectName: project?.name,
+      engineName: project?.engineName,
+      entries: entries,
       glossary: await glossaryRepository.load(),
     );
   }
@@ -269,7 +275,11 @@ class _AgentPageState extends ConsumerState<AgentPage> {
   Future<Map<String,dynamic>> _executeAgentTool(String name, Map<String,dynamic> args) async {
     final session=ref.read(projectSessionProvider);
     final project=session.project;
-    final entries=session.entries;
+    final entries=session.entries.isNotEmpty || project==null
+        ? session.entries
+        : await ref.read(entryRepositoryProvider).loadEntries(
+            ref.read(entryRepositoryProvider).projectIdFor(project.rootUri),
+          );
     switch(name) {
       case 'read_project_info':
         if(project==null) return {'selected':false,'message':'尚未选择项目'};
