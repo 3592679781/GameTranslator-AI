@@ -201,6 +201,7 @@ class LlmClient {
         lastRouteFailure = null;
         return response;
       } catch (error) {
+        if (cancelToken?.isCancelled == true) rethrow;
         lastError = error;
         lastRouteFailure = error.toString();
         lastAttemptedRoutes = List.unmodifiable(attempted);
