@@ -51,11 +51,27 @@ class ForegroundTranslationService {
   }
 
   static Future<void> updateProgress(int completed, int total) async {
-    if (!await FlutterForegroundTask.isRunningService) return;
-    await FlutterForegroundTask.updateService(
-      notificationText: '翻译进度：$completed / $total 条',
-    );
+    await updateStatus('GameTranslator AI 正在翻译', '翻译进度：$completed / $total 条');
   }
+
+  static Future<void> updateStatus(String title, String text) async {
+    if (!await FlutterForegroundTask.isRunningService) return;
+    final result = await FlutterForegroundTask.updateService(
+      notificationTitle: title,
+      notificationText: text,
+    );
+    if (result is ServiceRequestFailure) {
+      throw StateError('后台通知更新失败：${result.error}');
+    }
+  }
+
+  /// Opens Android's battery-optimization settings only after an explicit tap.
+  /// The app never silently requests an exemption or changes system settings.
+  static Future<bool> isBatteryOptimizationIgnored() async =>
+      FlutterForegroundTask.isIgnoringBatteryOptimizations;
+
+  static Future<bool> openBatteryOptimizationSettings() async =>
+      FlutterForegroundTask.openIgnoreBatteryOptimizationSettings();
 
   static Future<void> stop() async {
     if (!await FlutterForegroundTask.isRunningService) return;
