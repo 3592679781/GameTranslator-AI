@@ -68,7 +68,7 @@ void main() {
         ],
       );
 
-      final findings = context.qualityCandidates();
+      final findings = await context.qualityCandidates();
       expect(findings.length, 1);
       expect(findings.single.entry.id, '1');
       expect(findings.single.reasons.join(' '), contains('占位符'));
