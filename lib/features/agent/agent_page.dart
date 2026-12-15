@@ -188,6 +188,11 @@ class _AgentPageState extends ConsumerState<AgentPage> {
 
   Future<void> _runAiProofread() async {
     if (_sending) return;
+    if (_callsThisSession >= 30) {
+      _addMessage('本次 Agent 会话已达到 30 次模型调用上限。请新建会话后再进行 AI 校对。', user: false, error: true);
+      return;
+    }
+    setState(() => _sending = true);
     try {
       final projectContext = await _loadContext();
       final findings = await projectContext.qualityCandidates(limit: 20, scanLimit: 5000);
@@ -207,7 +212,6 @@ class _AgentPageState extends ConsumerState<AgentPage> {
         ),
       );
       if (approved != true || !mounted) return;
-      setState(() => _sending = true);
       final settingsRepository = ref.read(settingsRepositoryProvider);
       final settings = await settingsRepository.load();
       if (settings.apiKeys.isEmpty) throw StateError('请先配置 AI 模型 API Key。');
