@@ -292,6 +292,7 @@ class _TranslationPageState extends ConsumerState<TranslationPage> {
     var foregroundStarted = false;
     _control = control;
     _translationStartedAt = DateTime.now();
+    if (retryOnly == null) _failedEntryIndexes = [];
     setState(() { running = true; paused = false; completed = 0; total = entriesToTranslate.length; _glossaryHits = 0; _cacheHits = 0; _requestBatches = 0; _cacheWrites = 0; _cacheWriteFailures = 0; _cacheWriteSkipped = 0; _cacheWriteError = null; message = retryOnly == null ? '正在准备翻译…' : '正在重新翻译 ${entriesToTranslate.length} 条失败文本…'; messageOk = null; });
     try {
       await _recordTaskEvent(
@@ -396,8 +397,8 @@ class _TranslationPageState extends ConsumerState<TranslationPage> {
         projectName: project.name,
         event: 'completed',
         message: '翻译完成：${mergedResult.where((entry) => entry.target?.isNotEmpty == true).length} / ${mergedResult.length} 条。',
-        completed: result.where((entry) => entry.target?.isNotEmpty == true).length,
-        total: result.length,
+        completed: mergedResult.where((entry) => entry.target?.isNotEmpty == true).length,
+        total: mergedResult.length,
       );
       if (mounted) setState(() { message = '翻译完成：${mergedResult.where((e) => e.target?.isNotEmpty == true).length} / ${mergedResult.length} 条；结果已导出'; messageOk = true; });
       if (mounted && export.translatedCount > 0) {
@@ -583,6 +584,8 @@ class _TranslationPageState extends ConsumerState<TranslationPage> {
           if (_cacheWriteSkipped > 0)
             Text('缓存跳过 $_cacheWriteSkipped（当前模式不保存）', style: Theme.of(context).textTheme.bodySmall),
         ]),
+        if (!running && _cacheHits == 0 && _cacheWrites > 0)
+          Padding(padding: const EdgeInsets.only(top: 4), child: Text('提示：本次没有复用到任务开始前已存在的缓存；本次新翻译已写入缓存，后续重复翻译时才会计入缓存命中。术语命中单独统计。', style: Theme.of(context).textTheme.bodySmall)),
         if (_cacheWriteError != null)
           Padding(
             padding: const EdgeInsets.only(top: 4),
