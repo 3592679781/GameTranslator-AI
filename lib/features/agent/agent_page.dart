@@ -22,6 +22,7 @@ class _AgentPageState extends ConsumerState<AgentPage> {
   AgentMode _mode = AgentMode.assisted;
   bool _sending = false;
   int _callsThisSession = 0;
+  int _callsToday = 0;
   final String _agentTaskId = 'agent-${DateTime.now().microsecondsSinceEpoch}';
   String _modelLabel = '读取模型配置中…';
   String _conversationId = 'agent-${DateTime.now().microsecondsSinceEpoch}';
@@ -33,6 +34,7 @@ class _AgentPageState extends ConsumerState<AgentPage> {
     super.initState();
     _loadModelLabel();
     _restoreLatestConversation();
+    _loadDailyUsage();
   }
 
   @override
@@ -40,6 +42,20 @@ class _AgentPageState extends ConsumerState<AgentPage> {
     _controller.dispose();
     _scrollController.dispose();
     super.dispose();
+  }
+
+  Future<void> _loadDailyUsage() async {
+    try {
+      final count = await ref.read(settingsRepositoryProvider).loadAgentDailyCalls();
+      if (mounted) setState(() => _callsToday = count);
+    } catch (_) {}
+  }
+
+  Future<void> _recordDailyUsage() async {
+    try {
+      final count = await ref.read(settingsRepositoryProvider).recordAgentDailyCall();
+      if (mounted) setState(() => _callsToday = count);
+    } catch (_) {}
   }
 
   Future<void> _restoreLatestConversation() async {
@@ -278,6 +294,7 @@ class _AgentPageState extends ConsumerState<AgentPage> {
         conversationHistory: history,
       );
       _callsThisSession++;
+      await _recordDailyUsage();
       final route = llmClient.lastSuccessfulRoute ?? '${settings.provider} · ${settings.model}';
       if (mounted) setState(() => _modelLabel = '实际使用：$route');
       await _recordAgentEvent('agent_chat', 'Agent 对话完成；模式：${_mode.label}；实际线路：$route；尝试线路：${llmClient.lastAttemptedRoutes.join(' → ')}。');
@@ -603,7 +620,7 @@ class _AgentPageState extends ConsumerState<AgentPage> {
                             ],
                           ),
                         ),
-                        Chip(label: Text('本会话已用 $_callsThisSession 次')),
+                        Chip(label: Text('今日已调用 $_callsToday 次 · 自备 Key 不限次')),
                       ],
                     ),
                     const SizedBox(height: 10),
