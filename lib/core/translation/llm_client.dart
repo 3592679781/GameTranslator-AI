@@ -153,6 +153,7 @@ class LlmClient {
           userPrompt: userPrompt,
           temperature: temperature,
           maxTokens: maxTokens,
+          cancelToken: cancelToken,
         );
         lastAttemptedRoutes = List.unmodifiable(attempted);
         lastSuccessfulRoute = attempted.last;
@@ -177,6 +178,7 @@ class LlmClient {
     required List<Map<String, dynamic>> tools,
     double temperature = 0.2,
     int maxTokens = 2400,
+    CancelToken? cancelToken,
   }) async {
     if (config.apiKeys.isEmpty) throw StateError('请先配置 Agent API Key');
     if (config.provider == 'google_translate' || config.provider == 'bing_translate') {
@@ -213,6 +215,7 @@ class LlmClient {
     required List<Map<String, dynamic>> tools,
     required double temperature,
     required int maxTokens,
+    CancelToken? cancelToken,
   }) async {
     const maxRetries = 3;
     for (var attempt = 0; ; attempt++) {
@@ -222,6 +225,7 @@ class LlmClient {
           tools: tools,
           temperature: temperature,
           maxTokens: maxTokens,
+          cancelToken: cancelToken,
         );
       } on DioException catch (error) {
         final status = error.response?.statusCode;
@@ -251,6 +255,7 @@ class LlmClient {
     required List<Map<String, dynamic>> tools,
     required double temperature,
     required int maxTokens,
+    CancelToken? cancelToken,
   }) async {
     if (config.apiKeys.isEmpty) throw StateError('请先配置 Agent API Key');
     final keyIndex = _keyIndex++ % config.apiKeys.length;
@@ -259,6 +264,7 @@ class LlmClient {
     try {
       final response = await _dio.post<Map<String, dynamic>>(
         '$_openAiBaseUrl/chat/completions',
+        cancelToken: cancelToken,
         options: Options(headers: {
           'Authorization': 'Bearer ${config.apiKeys[keyIndex]}',
           'Content-Type': 'application/json',
