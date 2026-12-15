@@ -97,9 +97,7 @@ class _TranslationForegroundTaskHandler extends TaskHandler {
 
   @override
   void onRepeatEvent(DateTime timestamp) {
-    unawaited(FlutterForegroundTask.updateService(
-      notificationText: '后台翻译服务运行中',
-    ));
+    // Preserve the last meaningful progress / paused status.
   }
 
   @override
