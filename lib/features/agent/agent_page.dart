@@ -44,17 +44,6 @@ class _AgentPageState extends ConsumerState<AgentPage> {
     }
   }
 
-  AgentProjectContext _context() {
-    final session = ref.read(projectSessionProvider);
-    final glossary = ref.read(glossaryRepositoryProvider);
-    return AgentProjectContext(
-      projectName: session.project?.name,
-      engineName: session.project?.engineName,
-      entries: session.entries,
-      glossary: const [],
-    );
-  }
-
   Future<AgentProjectContext> _loadContext() async {
     final session = ref.read(projectSessionProvider);
     final glossaryRepository = ref.read(glossaryRepositoryProvider);
@@ -222,9 +211,6 @@ class _AgentPageState extends ConsumerState<AgentPage> {
                   avatar: const Icon(Icons.folder_search_outlined, size: 17),
                   label: const Text('分析当前项目'),
                   onPressed: _sending ? null : () {
-                    final s = ref.read(projectSessionProvider);
-                    final entries = s.entries;
-                    _addMessage('请分析当前项目的引擎、文本数量、翻译进度和潜在风险。', user: true);
                     _controller.text = '请分析当前项目的引擎、文本数量、翻译进度和潜在风险。';
                     _send();
                   },
