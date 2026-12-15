@@ -40,6 +40,19 @@ class _Memory implements TranslationCache {
   }
 }
 
+class _NoSaveMemory extends _Memory implements TranslationCacheWritePolicy {
+  @override
+  Future<bool> canWrite() async => false;
+}
+
+class _FailingMemory extends _Memory {
+  @override
+  Future<void> save(String source, String target, String sourceLanguage, String targetLanguage, String model) async {
+    saves++;
+    throw StateError('模拟数据库写入失败');
+  }
+}
+
 class _LockedMemory extends _Memory implements LockAwareTranslationCache {
   final Map<String, String> lockedValues = {};
   @override
@@ -174,6 +187,56 @@ void main() {
       expect(result.map((entry) => entry.target).toList(), ['译:Hello  world', '译:Hello  world']);
       expect(cache.saves, 1);
       expect(stats?.apiRequests, 1);
+    });
+    test('reports cache writes skipped by the no-save policy without failing translation', () async {
+      final client = _FakeClient();
+      final cache = _NoSaveMemory();
+      TranslationStats? stats;
+      final result = await TranslationService(client, cache: cache).translate(
+        entries: [_entry('1', 'Hello')],
+        sourceLanguage: 'English',
+        targetLanguage: '简体中文',
+        contextWindow: 0,
+        onStats: (value) => stats = value,
+      );
+      expect(result.single.target, '译:Hello');
+      expect(cache.saves, 0);
+      expect(stats?.cacheWrites, 0);
+      expect(stats?.cacheWriteFailures, 0);
+      expect(stats?.cacheWriteSkipped, 1);
+    });
+    test('reports cache persistence failures but preserves translated text', () async {
+      final client = _FakeClient();
+      final cache = _FailingMemory();
+      TranslationStats? stats;
+      final result = await TranslationService(client, cache: cache).translate(
+        entries: [_entry('1', 'Hello')],
+        sourceLanguage: 'English',
+        targetLanguage: '简体中文',
+        contextWindow: 0,
+        onStats: (value) => stats = value,
+      );
+      expect(result.single.target, '译:Hello');
+      expect(stats?.cacheWrites, 0);
+      expect(stats?.cacheWriteFailures, 1);
+      expect(stats?.cacheWriteError, contains('模拟数据库写入失败'));
+    });
+    test('waits for final batch persistence before returning completed result', () async {
+      final client = _FakeClient();
+      final cache = _Memory();
+      var persisted = false;
+      final result = await TranslationService(client, cache: cache).translate(
+        entries: [_entry('1', 'Hello')],
+        sourceLanguage: 'English',
+        targetLanguage: '简体中文',
+        contextWindow: 0,
+        onBatchCompleted: (entries) async {
+          await Future<void>.delayed(const Duration(milliseconds: 10));
+          persisted = true;
+        },
+      );
+      expect(result.single.target, '译:Hello');
+      expect(persisted, isTrue);
     });
     test('each AI input carries only glossary terms found in that sentence', () async {
       final client = _FakeClient();
