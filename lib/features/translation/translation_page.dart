@@ -268,6 +268,25 @@ class _TranslationPageState extends ConsumerState<TranslationPage> {
     return '预计还需 ${minutes ~/ 60} 小时 ${minutes % 60} 分钟';
   }
 
+  Future<void> _openBackgroundPowerSettings() async {
+    try {
+      final ignored = await ForegroundTranslationService.isBatteryOptimizationIgnored();
+      if (ignored) {
+        if (mounted) setState(() { message = '应用已不受系统电池优化限制；不同手机仍可能有额外的后台管理策略。'; messageOk = true; });
+        return;
+      }
+      final opened = await ForegroundTranslationService.openBatteryOptimizationSettings();
+      if (mounted) setState(() {
+        message = opened
+            ? '已打开系统电池优化设置。可将 GameTranslator AI 设为不受限制；这是可选设置。'
+            : '无法打开电池优化设置，请在系统设置中搜索“电池优化”或“后台耗电管理”。';
+        messageOk = opened;
+      });
+    } catch (error) {
+      if (mounted) setState(() { message = '打开后台保活设置失败：$error'; messageOk = false; });
+    }
+  }
+
   Future<void> _start({Set<int>? retryOnly}) async {
     final session = ref.read(projectSessionProvider);
     final project = session.project;
@@ -606,6 +625,12 @@ class _TranslationPageState extends ConsumerState<TranslationPage> {
             padding: const EdgeInsets.only(top: 4),
             child: Text('最近一次缓存错误：$_cacheWriteError', style: Theme.of(context).textTheme.bodySmall?.copyWith(color: Theme.of(context).colorScheme.error)),
           ),
+        const SizedBox(height: 6),
+        Align(alignment: Alignment.centerLeft, child: TextButton.icon(
+          onPressed: _openBackgroundPowerSettings,
+          icon: const Icon(Icons.battery_saver_outlined),
+          label: const Text('后台保活 / 电池优化设置'),
+        )),
         const SizedBox(height: 14), SizedBox(width: double.infinity, child: FilledButton.icon(onPressed: running || writingBack ? null : _start, icon: Icon(running ? Icons.hourglass_top : Icons.play_arrow), label: Text(running ? '翻译进行中…' : translated > 0 ? '继续 / 翻译剩余条目' : '开始 AI 翻译'))),
         if (!running && !writingBack && _failedEntryIndexes.isNotEmpty) ...[
           const SizedBox(height: 8),
