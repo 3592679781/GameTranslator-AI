@@ -56,17 +56,19 @@ class AgentContextWindow {
       if (excerpts.isNotEmpty) result.add(excerpts.join('\n'));
     }
     var recentBudget = maxCharacters - result.fold<int>(0, (sum, item) => sum + item.length);
-    for (final message in recent) {
+    final retainedRecent = <String>[];
+    for (final message in recent.reversed) {
       if (recentBudget <= 0) break;
       final clipped = message.length > recentMessageCharacters
           ? '${message.substring(0, recentMessageCharacters)}…'
           : message;
       final line = clipped.length > recentBudget
-          ? '${clipped.substring(0, recentBudget)}…'
+          ? '${clipped.substring(clipped.length - recentBudget)}'
           : clipped;
-      result.add(line);
+      retainedRecent.insert(0, line);
       recentBudget -= line.length;
     }
+    result.addAll(retainedRecent);
     return result;
   }
 
