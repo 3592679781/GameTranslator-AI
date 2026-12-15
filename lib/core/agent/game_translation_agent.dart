@@ -16,6 +16,63 @@ extension AgentModeLabel on AgentMode {
   };
 }
 
+class AgentContextWindow {
+  const AgentContextWindow({
+    this.maxCharacters = 14000,
+    this.recentMessageCount = 8,
+    this.recentMessageCharacters = 1800,
+    this.olderExcerptCharacters = 240,
+  });
+
+  final int maxCharacters;
+  final int recentMessageCount;
+  final int recentMessageCharacters;
+  final int olderExcerptCharacters;
+
+  /// Keeps recent turns intact while retaining short, explicitly-labelled
+  /// excerpts from older turns. This is deterministic compression, not an
+  /// AI-generated summary, so it never invents facts.
+  List<String> compactHistory(List<String> messages) {
+    if (messages.isEmpty) return const [];
+    final recentStart = (messages.length - recentMessageCount).clamp(0, messages.length);
+    final older = messages.take(recentStart).toList();
+    final recent = messages.skip(recentStart).toList();
+    final result = <String>[];
+    if (older.isNotEmpty) {
+      final excerpts = <String>[];
+      var remaining = (maxCharacters * 0.2).floor();
+      for (final message in older.reversed) {
+        if (remaining <= 0) break;
+        final normalized = message.replaceAll(RegExp(r'\\s+'), ' ').trim();
+        if (normalized.isEmpty) continue;
+        final excerpt = normalized.length > olderExcerptCharacters
+            ? '${normalized.substring(0, olderExcerptCharacters)}…'
+            : normalized;
+        final line = '历史摘录：$excerpt';
+        if (line.length > remaining) continue;
+        excerpts.insert(0, line);
+        remaining -= line.length;
+      }
+      if (excerpts.isNotEmpty) result.add(excerpts.join('\\n'));
+    }
+    var recentBudget = maxCharacters - result.fold<int>(0, (sum, item) => sum + item.length);
+    for (final message in recent) {
+      if (recentBudget <= 0) break;
+      final clipped = message.length > recentMessageCharacters
+          ? '${message.substring(0, recentMessageCharacters)}…'
+          : message;
+      final line = clipped.length > recentBudget
+          ? '${clipped.substring(0, recentBudget)}…'
+          : clipped;
+      result.add(line);
+      recentBudget -= line.length;
+    }
+    return result;
+  }
+
+  int estimateTokens(String text) => (text.length / 4).ceil();
+}
+
 class AgentProjectContext {
   const AgentProjectContext({
     this.projectName,
