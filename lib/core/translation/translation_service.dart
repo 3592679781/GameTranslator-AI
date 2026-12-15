@@ -354,6 +354,7 @@ class TranslationService {
     Object? lastError;
     for (var attempt = 0; attempt <= maxRetries; attempt++) {
       await requestGate.acquire();
+      var gateHeld = true;
       try {
         onRequest?.call();
         final translated = await client.translateBatch(
@@ -386,6 +387,8 @@ class TranslationService {
         }
 
         if (_shouldSplitBatch(error) && payload.length > 1) {
+          requestGate.release();
+          gateHeld = false;
           final midpoint = payload.length ~/ 2;
           final left = await _translateAdaptive(
             payload.sublist(0, midpoint),
@@ -409,10 +412,12 @@ class TranslationService {
         }
 
         if (attempt < maxRetries) {
+          requestGate.release();
+          gateHeld = false;
           await Future<void>.delayed(_retryDelay(error, attempt));
         }
       } finally {
-        requestGate.release();
+        if (gateHeld) requestGate.release();
       }
     }
 
