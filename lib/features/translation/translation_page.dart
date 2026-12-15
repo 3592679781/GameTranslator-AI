@@ -21,7 +21,7 @@ class TranslationPage extends ConsumerStatefulWidget {
   @override ConsumerState<TranslationPage> createState() => _TranslationPageState();
 }
 
-class _TranslationPageState extends ConsumerState<TranslationPage> {
+class TranslationPageState extends ConsumerState<TranslationPage> {
 
   static const MethodChannel _filesChannel = MethodChannel('game_translator_ai/files');
   static const String _customLanguage = '__custom_language__';
@@ -285,6 +285,12 @@ class _TranslationPageState extends ConsumerState<TranslationPage> {
     } catch (error) {
       if (mounted) setState(() { message = '打开后台保活设置失败：$error'; messageOk = false; });
     }
+  }
+
+  /// Starts the existing translation pipeline after explicit Agent confirmation.
+  Future<void> startFromAgent() async {
+    if (running) return;
+    await _start();
   }
 
   Future<void> _start({Set<int>? retryOnly}) async {
