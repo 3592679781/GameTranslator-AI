@@ -53,7 +53,7 @@ class AgentContextWindow {
         excerpts.insert(0, line);
         remaining -= line.length;
       }
-      if (excerpts.isNotEmpty) result.add(excerpts.join('\\n'));
+      if (excerpts.isNotEmpty) result.add(excerpts.join('\n'));
     }
     var recentBudget = maxCharacters - result.fold<int>(0, (sum, item) => sum + item.length);
     for (final message in recent) {
