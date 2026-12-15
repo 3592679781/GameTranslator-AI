@@ -41,9 +41,9 @@ void main() {
 
     test('keeps multiple parallel tool calls in index order with CRLF events', () {
       final decoded = decodeOpenAiChatResponse(
-        'data: {"choices":[{"index":0,"delta":{"tool_calls":[{"index":1,"id":"call_b","type":"function","function":{"name":"search_glossary","arguments":"{}"}},{"index":0,"id":"call_a","type":"function","function":{"name":"read_project_info","arguments":"{}"}}]},"finish_reason":null}]}\\r\\n'
-        'data: {"choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}]}\\r\\n'
-        'data: [DONE]\\r\\n',
+        'data: {"choices":[{"index":0,"delta":{"tool_calls":[{"index":1,"id":"call_b","type":"function","function":{"name":"search_glossary","arguments":"{}"}},{"index":0,"id":"call_a","type":"function","function":{"name":"read_project_info","arguments":"{}"}}]},"finish_reason":null}]}\r\n'
+        'data: {"choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}]}\r\n'
+        'data: [DONE]\r\n',
         operation: 'Agent',
       );
       final message = ((decoded['choices'] as List).first as Map)['message'] as Map;
