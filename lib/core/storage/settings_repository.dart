@@ -174,11 +174,16 @@ class SettingsRepository {
     await _storage.write(key: _agentUndoKey, value: jsonEncode(snapshots));
   }
 
-  Future<Map<String, dynamic>?> takeAgentUndoSnapshot(String entryId) async {
+  Future<Map<String, dynamic>?> loadAgentUndoSnapshot(String entryId) async {
     final snapshots = await loadAgentUndoSnapshots();
-    final raw = snapshots.remove(entryId);
-    await _storage.write(key: _agentUndoKey, value: jsonEncode(snapshots));
+    final raw = snapshots[entryId];
     return raw is Map ? Map<String, dynamic>.from(raw) : null;
+  }
+
+  Future<void> deleteAgentUndoSnapshot(String entryId) async {
+    final snapshots = await loadAgentUndoSnapshots();
+    snapshots.remove(entryId);
+    await _storage.write(key: _agentUndoKey, value: jsonEncode(snapshots));
   }
 
   Future<AgentModelSettings> loadAgentModel() async {
