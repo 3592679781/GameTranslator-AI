@@ -129,7 +129,7 @@ class ApkSigningBridge(private val activity: Activity) {
             stageCode = "SIGNING_KEY_INVALID"
             verifySigningIdentity(privateKey, certificate)
 
-            stage = "执行 APK V1/V2 签名"
+            stage = "执行 APK V2 签名"
             stageCode = "SIGN_FAILED"
             val signer = ApkSigner.SignerConfig.Builder(
                 "GameTranslatorAI",
