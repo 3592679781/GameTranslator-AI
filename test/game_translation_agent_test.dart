@@ -46,6 +46,35 @@ void main() {
       expect(context.glossaryAudit(), contains('爱丽丝'));
     });
 
+    test('selects only translations with placeholder or number mismatches', () {
+      final context = AgentProjectContext(
+        entries: [
+          const TranslationEntry(
+            id: '1',
+            file: 'script.rpy',
+            locator: 'line 1',
+            source: 'Hello {player}, level 12',
+            target: '你好，等级 13',
+            status: EntryStatus.translated,
+          ),
+          const TranslationEntry(
+            id: '2',
+            file: 'script.rpy',
+            locator: 'line 2',
+            source: 'Good morning',
+            target: '早上好',
+            status: EntryStatus.translated,
+          ),
+        ],
+      );
+
+      final findings = context.qualityCandidates();
+      expect(findings.length, 1);
+      expect(findings.single.entry.id, '1');
+      expect(findings.single.reasons.join(' '), contains('占位符'));
+      expect(findings.single.reasons.join(' '), contains('数字'));
+    });
+
     test('does not flag entries without applicable glossary terms', () {
       final context = AgentProjectContext(
         entries: [
