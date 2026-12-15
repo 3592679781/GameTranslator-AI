@@ -46,7 +46,7 @@ void main() {
       expect(context.glossaryAudit(), contains('爱丽丝'));
     });
 
-    test('selects only translations with placeholder or number mismatches', () {
+    test('selects only translations with placeholder or number mismatches', () async {
       final context = AgentProjectContext(
         entries: [
           const TranslationEntry(
