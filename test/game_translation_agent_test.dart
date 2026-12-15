@@ -25,7 +25,8 @@ void main() {
 
     test('reassembles fragmented streamed tool calls and arguments', () {
       final decoded = decodeOpenAiChatResponse(
-        'data: {"choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"call_1","type":"function","function":{"name":"read_project_info","arguments":"{}"}}]},"finish_reason":null}]}\n'
+        'data: {"choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"call_1","type":"function","function":{"name":"read_project_","arguments":"{"}}]},"finish_reason":null}]}\n'
+        'data: {"choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"function":{"name":"info","arguments":"}"}}]},"finish_reason":null}]}\n'
         'data: {"choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}]}\n'
         'data: [DONE]\n',
         operation: 'Agent',
