@@ -972,7 +972,21 @@ class _AgentPageState extends ConsumerState<AgentPage> {
                     const SizedBox(height: 8),
                     Text(_modeSummary, style: theme.textTheme.bodySmall),
                     const SizedBox(height: 4),
-                    Text(_modeDetails, style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
+                    Theme(
+                      data: theme.copyWith(dividerColor: Colors.transparent),
+                      child: ExpansionTile(
+                        tilePadding: EdgeInsets.zero,
+                        childrenPadding: const EdgeInsets.only(bottom: 4),
+                        dense: true,
+                        title: Text('查看当前模式的执行与确认规则', style: theme.textTheme.bodySmall),
+                        children: [
+                          Align(
+                            alignment: Alignment.centerLeft,
+                            child: Text(_modeDetails, style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
+                          ),
+                        ],
+                      ),
+                    ),
                     ],
                   ),
                 ),
@@ -992,8 +1006,39 @@ class _AgentPageState extends ConsumerState<AgentPage> {
                           const SizedBox(height: 12),
                           Text('让 Agent 帮你处理游戏翻译', style: theme.textTheme.titleMedium),
                           const SizedBox(height: 8),
-                          Text('可以分析项目、解释错误、检查术语和评估译文。当前版本不会擅自修改游戏文件。',
+                          Text('可以分析项目、解释错误、检查术语和评估译文。涉及保存、导出或启动任务时会先征求确认。',
                               textAlign: TextAlign.center, style: theme.textTheme.bodySmall),
+                          const SizedBox(height: 14),
+                          Wrap(
+                            alignment: WrapAlignment.center,
+                            spacing: 8,
+                            runSpacing: 8,
+                            children: [
+                              ActionChip(
+                                avatar: const Icon(Icons.folder_search_outlined, size: 18),
+                                label: const Text('分析当前项目'),
+                                onPressed: _sending ? null : () {
+                                  _controller.text = '请分析当前项目的引擎、文本数量、翻译进度和潜在风险。';
+                                  _send();
+                                },
+                              ),
+                              ActionChip(
+                                avatar: const Icon(Icons.spellcheck, size: 18),
+                                label: const Text('检查术语'),
+                                onPressed: _sending ? null : _runLocalAudit,
+                              ),
+                              ActionChip(
+                                avatar: const Icon(Icons.fact_check_outlined, size: 18),
+                                label: const Text('抽查译文'),
+                                onPressed: _sending ? null : _runAiProofread,
+                              ),
+                              ActionChip(
+                                avatar: const Icon(Icons.build_outlined, size: 18),
+                                label: const Text('全部工具'),
+                                onPressed: _sending ? null : _showTools,
+                              ),
+                            ],
+                          ),
                         ],
                       ),
                     ),
