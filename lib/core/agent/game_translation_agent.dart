@@ -166,7 +166,7 @@ class AgentToolLoop {
     final transcript = messages.map((item) => Map<String,dynamic>.from(item)).toList();
     var totalCalls = 0;
     var invalidRetries = 0;
-    for (var step = startStep.clamp(1, maxSteps + 1); step <= maxSteps; step++) {
+    for (var step = startStep.clamp(1, maxSteps + 1).toInt(); step <= maxSteps; step++) {
       if (control.isCancelled) throw StateError('Agent 任务已由用户中断。');
       final response = await client.completeWithTools(
         messages: transcript,
