@@ -39,6 +39,23 @@ void main() {
       expect(((calls.first as Map)['function'] as Map)['arguments'], '{}');
     });
 
+    test('keeps multiple parallel tool calls in index order with CRLF events', () {
+      final decoded = decodeOpenAiChatResponse(
+        'data: {"choices":[{"index":0,"delta":{"tool_calls":[{"index":1,"id":"call_b","type":"function","function":{"name":"search_glossary","arguments":"{}"}},{"index":0,"id":"call_a","type":"function","function":{"name":"read_project_info","arguments":"{}"}}]},"finish_reason":null}]}\\r\\n'
+        'data: {"choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}]}\\r\\n'
+        'data: [DONE]\\r\\n',
+        operation: 'Agent',
+      );
+      final message = ((decoded['choices'] as List).first as Map)['message'] as Map;
+      final calls = message['tool_calls'] as List;
+      expect(calls, hasLength(2));
+      expect((calls[0] as Map)['id'], 'call_a');
+      expect((calls[1] as Map)['id'], 'call_b');
+      final parsed = AgentToolCallResponse.fromChatCompletion(decoded);
+      expect(parsed.toolCalls.map((call) => call.name).toList(),
+          ['read_project_info', 'search_glossary']);
+    });
+
     test('rejects an invalid non-JSON non-SSE relay body clearly', () {
       expect(
         () => decodeOpenAiChatResponse('upstream unavailable', operation: 'Agent'),
