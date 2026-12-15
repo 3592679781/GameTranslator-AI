@@ -913,32 +913,45 @@ class _AgentPageState extends ConsumerState<AgentPage> {
         children: [
           Padding(
             padding: const EdgeInsets.fromLTRB(12, 4, 12, 8),
-            child: Card(
-              child: Padding(
-                padding: const EdgeInsets.all(12),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        CircleAvatar(
-                          backgroundColor: theme.colorScheme.primaryContainer,
-                          child: Icon(Icons.smart_toy_outlined, color: theme.colorScheme.onPrimaryContainer),
-                        ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(_conversationTitle == '新对话' ? '游戏翻译助手' : _conversationTitle, style: TextStyle(fontWeight: FontWeight.w700)),
-                              Text(_modelLabel, maxLines: 1, overflow: TextOverflow.ellipsis,
-                                  style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
-                            ],
+            child: SizedBox(
+              width: double.infinity,
+              child: Card(
+                child: Padding(
+                  padding: const EdgeInsets.all(12),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Row(
+                        children: [
+                          CircleAvatar(
+                            backgroundColor: theme.colorScheme.primaryContainer,
+                            child: Icon(Icons.smart_toy_outlined, color: theme.colorScheme.onPrimaryContainer),
                           ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(_conversationTitle == '新对话' ? '游戏翻译助手' : _conversationTitle, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w700)),
+                                Text(_modelLabel, maxLines: 1, overflow: TextOverflow.ellipsis,
+                                    style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 8),
+                      Align(
+                        alignment: Alignment.centerLeft,
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                          decoration: BoxDecoration(
+                            color: theme.colorScheme.surfaceContainerHighest,
+                            borderRadius: BorderRadius.circular(20),
+                          ),
+                          child: Text('今日已调用 $_callsToday 次 · 自备 Key 不限次', style: theme.textTheme.labelSmall),
                         ),
-                        Chip(label: Text('今日已调用 $_callsToday 次 · 自备 Key 不限次')),
-                      ],
-                    ),
+                      ),
                     const SizedBox(height: 10),
                     Text(
                       session.project == null
@@ -960,7 +973,8 @@ class _AgentPageState extends ConsumerState<AgentPage> {
                     Text(_modeSummary, style: theme.textTheme.bodySmall),
                     const SizedBox(height: 4),
                     Text(_modeDetails, style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
-                  ],
+                    ],
+                  ),
                 ),
               ),
             ),
