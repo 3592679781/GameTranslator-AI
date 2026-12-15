@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'package:dio/dio.dart';
+import '../agent/agent_tool_protocol.dart';
 
 class LlmConfig {
   const LlmConfig({
@@ -166,6 +167,88 @@ class LlmClient {
       }
     }
     throw StateError('Agent 模型调用失败：$lastError');
+  }
+
+  /// Sends a standard OpenAI-compatible tools/tool_calls chat completion.
+  /// Tool support is intentionally not emulated: unsupported providers receive
+  /// a typed, user-displayable error instead of silently falling back to chat.
+  Future<AgentToolCallResponse> completeWithTools({
+    required List<Map<String, dynamic>> messages,
+    required List<Map<String, dynamic>> tools,
+    double temperature = 0.2,
+    int maxTokens = 2400,
+  }) async {
+    if (config.apiKeys.isEmpty) throw StateError('请先配置 Agent API Key');
+    if (config.provider == 'google_translate' || config.provider == 'bing_translate') {
+      throw StateError('当前翻译接口不支持 Agent Function Calling，请在 Agent 模型设置中选择支持 tools 的模型。');
+    }
+    final clients = [this, ..._fallbackClients];
+    final attempted = <String>[];
+    Object? lastError;
+    for (final client in clients) {
+      attempted.add('${client.config.provider} · ${client.config.model}');
+      try {
+        final response = await client._completeWithToolsOnce(
+          messages: messages,
+          tools: tools,
+          temperature: temperature,
+          maxTokens: maxTokens,
+        );
+        lastAttemptedRoutes = List.unmodifiable(attempted);
+        lastSuccessfulRoute = attempted.last;
+        lastRouteFailure = null;
+        return response;
+      } catch (error) {
+        lastError = error;
+        lastRouteFailure = error.toString();
+        lastAttemptedRoutes = List.unmodifiable(attempted);
+        if (client == clients.last) rethrow;
+      }
+    }
+    throw StateError('Agent Function Calling 请求失败：$lastError');
+  }
+
+  Future<AgentToolCallResponse> _completeWithToolsOnce({
+    required List<Map<String, dynamic>> messages,
+    required List<Map<String, dynamic>> tools,
+    required double temperature,
+    required int maxTokens,
+  }) async {
+    if (config.apiKeys.isEmpty) throw StateError('请先配置 Agent API Key');
+    final keyIndex = _keyIndex++ % config.apiKeys.length;
+    final semaphore = _keySemaphores[keyIndex];
+    await semaphore.acquire();
+    try {
+      final response = await _dio.post<Map<String, dynamic>>(
+        '$_openAiBaseUrl/chat/completions',
+        options: Options(headers: {
+          'Authorization': 'Bearer ${config.apiKeys[keyIndex]}',
+          'Content-Type': 'application/json',
+          'Accept': 'application/json',
+        }),
+        data: {
+          'model': config.model,
+          'messages': messages,
+          'tools': tools,
+          'tool_choice': 'auto',
+          'temperature': temperature,
+          'max_tokens': maxTokens,
+        },
+      );
+      final data = response.data;
+      if (data == null) throw const FormatException('模型工具调用接口返回空响应');
+      return AgentToolCallResponse.fromChatCompletion(data);
+    } on DioException catch (error) {
+      final status = error.response?.statusCode;
+      final body = error.response?.data;
+      final detail = body is Map ? (body['error'] is Map ? (body['error'] as Map)['message'] : body['message']) : null;
+      if (status == 400 || status == 404 || status == 422) {
+        throw StateError('当前模型/服务商可能不支持标准 tools/tool_calls（HTTP $status）：${detail ?? error.message ?? '未提供原因'}。请更换支持 Function Calling 的模型。');
+      }
+      rethrow;
+    } finally {
+      semaphore.release();
+    }
   }
 
   Future<String> _completeOnce({
