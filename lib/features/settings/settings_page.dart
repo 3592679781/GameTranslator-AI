@@ -29,6 +29,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
   String? concurrencyReport;
   List<RemoteModel> remoteModels = [];
   String remoteModelQuery = '';
+  final TextEditingController modelSearchController = TextEditingController();
   String? status;
   bool? statusOk;
   String? suggestedModelId;
@@ -670,10 +671,11 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
             prefixIcon: const Icon(Icons.search),
             suffixIcon: remoteModelQuery.isEmpty ? null : IconButton(
               tooltip: '清除搜索',
-              onPressed: () => setState(() => remoteModelQuery = ''),
+              onPressed: () { modelSearchController.clear(); setState(() => remoteModelQuery = ''); },
               icon: const Icon(Icons.close),
             ),
           ),
+          controller: modelSearchController,
           onChanged: (value) => setState(() => remoteModelQuery = value),
         ),
         const SizedBox(height: 8),
@@ -806,4 +808,16 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     const SizedBox(height: 22),
     Card(child: Column(children: const [ListTile(leading: Icon(Icons.security_outlined), title: Text('密钥安全'), subtitle: Text('API Key 使用 flutter_secure_storage，通过 Android Keystore 保护。')), Divider(height: 1), ListTile(leading: Icon(Icons.palette_outlined), title: Text('外观'), subtitle: Text('跟随系统深色 / 浅色模式')), Divider(height: 1), ListTile(leading: Icon(Icons.info_outline), title: Text('版本'), subtitle: Text('GameTranslator AI · 0.1.0 · 开发中'))])),
   ]);
+
+  @override
+  void dispose() {
+    base.dispose();
+    model.dispose();
+    keys.dispose();
+    keyNotes.dispose();
+    region.dispose();
+    profileName.dispose();
+    modelSearchController.dispose();
+    super.dispose();
+  }
 }
