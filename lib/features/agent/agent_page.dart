@@ -372,6 +372,10 @@ class _AgentPageState extends ConsumerState<AgentPage> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final session = ref.watch(projectSessionProvider);
+    final projectId = session.project == null
+        ? null
+        : ref.read(entryRepositoryProvider).projectIdFor(session.project!.rootUri);
+    final taskLogs = projectId == null ? null : ref.watch(taskLogsProvider(projectId));
     return Scaffold(
       appBar: AppBar(
         title: const Column(
@@ -481,6 +485,45 @@ class _AgentPageState extends ConsumerState<AgentPage> {
               ],
             ),
           ),
+          if (taskLogs != null)
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+              child: Card(
+                child: ExpansionTile(
+                  leading: const Icon(Icons.history),
+                  title: const Text('最近任务与 Agent 调用记录'),
+                  subtitle: Text(taskLogs.when(
+                    data: (items) => '本地记录 ${items.length} 条',
+                    loading: () => '正在读取记录…',
+                    error: (_, __) => '记录读取失败',
+                  )),
+                  children: taskLogs.when(
+                    data: (items) => items.isEmpty
+                        ? [const ListTile(title: Text('暂无任务记录'))]
+                        : items.map((item) => ListTile(
+                            dense: true,
+                            leading: Icon(
+                              item.event.contains('error') ? Icons.error_outline :
+                              item.event.contains('applied') ? Icons.check_circle_outline :
+                              item.event.contains('translation') ? Icons.translate : Icons.smart_toy_outlined,
+                              color: item.event.contains('error') ? theme.colorScheme.error : null,
+                            ),
+                            title: Text(item.event, maxLines: 1, overflow: TextOverflow.ellipsis),
+                            subtitle: Text(item.message, maxLines: 3, overflow: TextOverflow.ellipsis),
+                            trailing: Text(
+                              '${item.createdAtDateTime.hour.toString().padLeft(2, '0')}:${item.createdAtDateTime.minute.toString().padLeft(2, '0')}',
+                              style: theme.textTheme.labelSmall,
+                            ),
+                          )).toList(),
+                    loading: () => [const Padding(
+                      padding: EdgeInsets.all(12),
+                      child: LinearProgressIndicator(),
+                    )],
+                    error: (_, __) => [const ListTile(title: Text('读取任务记录失败'))],
+                  ),
+                ),
+              ),
+            ),
           const Divider(height: 12),
           Expanded(
             child: _messages.isEmpty
