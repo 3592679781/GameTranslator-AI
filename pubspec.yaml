@@ -25,6 +25,7 @@ dependencies:
   uuid: ^4.5.2
   shared_preferences: ^2.5.4
   flutter_foreground_task: ^11.0.3
+  flutter_local_notifications: ^19.5.0
 
 dev_dependencies:
   flutter_test:
