@@ -40,6 +40,44 @@ class AgentProjectContext {
     ].join('\n');
   }
 
+  List<AgentQualityFinding> qualityCandidates({int limit = 20}) {
+    final findings = <AgentQualityFinding>[];
+    final tokenPattern = RegExp(r'\{[^{}]+\}|%[A-Za-z0-9_]+%|<[^>]+>|\\[A-Za-z_]+');
+    final numberPattern = RegExp(r'\d+(?:[.,]\d+)?');
+    for (final entry in entries) {
+      final target = entry.target?.trim();
+      if (target == null || target.isEmpty) continue;
+      final reasons = <String>[];
+      final sourceTokens = tokenPattern.allMatches(entry.source).map((m) => m.group(0)!).toList();
+      final targetTokens = tokenPattern.allMatches(target).map((m) => m.group(0)!).toList();
+      if (sourceTokens.length != targetTokens.length ||
+          sourceTokens.toSet().difference(targetTokens.toSet()).isNotEmpty) {
+        reasons.add('疑似控制符/占位符缺失或变化');
+      }
+      final sourceNumbers = numberPattern.allMatches(entry.source).map((m) => m.group(0)!).toList();
+      final targetNumbers = numberPattern.allMatches(target).map((m) => m.group(0)!).toList();
+      if (sourceNumbers.length != targetNumbers.length ||
+          sourceNumbers.toSet().difference(targetNumbers.toSet()).isNotEmpty) {
+        reasons.add('数字或数值格式不一致');
+      }
+      if (entry.source.trim() == target) reasons.add('译文与原文完全相同');
+      if (target.length < 2 && entry.source.trim().length >= 5) {
+        reasons.add('译文异常短，可能存在漏译');
+      }
+      for (final term in glossary.where((t) => t.enabled && !t.protect)) {
+        if (entry.source.contains(term.source) && !target.contains(term.target)) {
+          reasons.add('术语「${term.source}」未使用规定译名「${term.target}」');
+          break;
+        }
+      }
+      if (reasons.isNotEmpty) {
+        findings.add(AgentQualityFinding(entry: entry, reasons: reasons));
+        if (findings.length >= limit) break;
+      }
+    }
+    return findings;
+  }
+
   String glossaryAudit() {
     final enabled = glossary.where((t) => t.enabled && !t.protect).toList();
     final findings = <String>[];
@@ -59,6 +97,12 @@ class AgentProjectContext {
   }
 }
 
+class AgentQualityFinding {
+  const AgentQualityFinding({required this.entry, required this.reasons});
+  final TranslationEntry entry;
+  final List<String> reasons;
+}
+
 class GameTranslationAgent {
   GameTranslationAgent(this.client);
 
@@ -75,6 +119,40 @@ class GameTranslationAgent {
 5. 不要求用户把 API Key、密码或其他凭据发给你。
 6. 信息不足时明确说明缺少什么，不猜测。
 ''';
+
+  Future<String> proofread({
+    required List<AgentQualityFinding> findings,
+    required AgentMode mode,
+  }) {
+    if (findings.isEmpty) {
+      return Future.value('本地规则没有筛出明显风险文本。注意：这不代表全部译文已达到出版质量。');
+    }
+    final payload = findings.take(20).map((finding) {
+      final entry = finding.entry;
+      return [
+        'ID: ${entry.id}',
+        '文件: ${entry.file}',
+        '位置: ${entry.locator}',
+        '角色: ${entry.speaker ?? '未知'}',
+        '上下文: ${entry.context ?? ''}',
+        '原文: ${entry.source}',
+        '译文: ${entry.target}',
+        '本地风险: ${finding.reasons.join('；')}',
+      ].join('\n');
+    }).join('\n---\n');
+    return client.complete(
+      systemPrompt: '''
+你是严谨的游戏本地化校对员。只检查给定条目，不要重写无问题的句子。
+检查语义、自然度、漏译、语气、术语、数字、变量和控制符。
+不得臆造上下文。成人向内容按原文准确处理，不净化、不扩写。
+用中文 Markdown 分条报告，每条包含 ID、问题类型、原因、建议译文。
+不要声称已经修改原文件。
+''',
+      userPrompt: '请校对以下最多 20 条可疑译文。保留所有占位符和控制符：\n\n$payload',
+      temperature: 0.1,
+      maxTokens: mode == AgentMode.deep ? 3000 : 1800,
+    );
+  }
 
   Future<String> respond({
     required String message,
