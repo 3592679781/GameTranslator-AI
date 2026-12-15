@@ -139,7 +139,7 @@ class ApkSigningBridge(private val activity: Activity) {
             ApkSigner.Builder(listOf(signer))
                 .setInputApk(input)
                 .setOutputApk(output)
-                .setV1SigningEnabled(true)
+                .setV1SigningEnabled(false)
                 .setV2SigningEnabled(true)
                 .setV3SigningEnabled(false)
                 .setV4SigningEnabled(false)
@@ -155,6 +155,11 @@ class ApkSigningBridge(private val activity: Activity) {
             if (!verification.isVerified) {
                 val details = verification.errors.joinToString("; ") { it.toString() }
                 throw IllegalStateException("APK 签名验证器报告错误：$details")
+            }
+            if (!verification.isVerifiedUsingV2Scheme) {
+                throw IllegalStateException(
+                    "APK 未通过 V2 签名验证；本设备版已关闭有问题的 V1 PKCS#7 签名路径"
+                )
             }
 
             stage = "核对签名证书"
