@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/agent/game_translation_agent.dart';
+import '../../core/models/entry.dart';
 import '../../core/storage/storage_providers.dart';
 import '../../core/translation/llm_client.dart';
 import '../projects/project_session.dart';
