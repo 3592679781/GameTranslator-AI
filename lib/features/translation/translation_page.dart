@@ -18,7 +18,7 @@ import '../projects/project_providers.dart';
 
 class TranslationPage extends ConsumerStatefulWidget {
   const TranslationPage({super.key});
-  @override ConsumerState<TranslationPage> createState() => _TranslationPageState();
+  @override ConsumerState<TranslationPage> createState() => TranslationPageState();
 }
 
 class TranslationPageState extends ConsumerState<TranslationPage> {
