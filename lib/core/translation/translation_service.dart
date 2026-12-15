@@ -398,6 +398,7 @@ class TranslationService {
             glossary: glossary,
             maxRetries: maxRetries,
             onRequest: onRequest,
+            requestGate: requestGate,
           );
           final right = await _translateAdaptive(
             payload.sublist(midpoint),
@@ -407,6 +408,7 @@ class TranslationService {
             glossary: glossary,
             maxRetries: maxRetries,
             onRequest: onRequest,
+            requestGate: requestGate,
           );
           return [...left, ...right];
         }
