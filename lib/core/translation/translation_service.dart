@@ -43,6 +43,7 @@ class TranslationStats {
   const TranslationStats({
     required this.glossaryHits,
     required this.cacheHits,
+    this.deduplicatedHits = 0,
     required this.apiRequests,
     this.cacheWrites = 0,
     this.cacheWriteFailures = 0,
@@ -51,6 +52,7 @@ class TranslationStats {
   });
   final int glossaryHits;
   final int cacheHits;
+  final int deduplicatedHits;
   final int apiRequests;
   final int cacheWrites;
   final int cacheWriteFailures;
@@ -114,6 +116,7 @@ class TranslationService {
     };
     var glossaryHits = 0;
     var cacheHits = 0;
+    var deduplicatedHits = 0;
     var apiRequests = 0;
     var cacheWrites = 0;
     var cacheWriteFailures = 0;
@@ -130,6 +133,7 @@ class TranslationService {
     void publishStats() => onStats?.call(TranslationStats(
       glossaryHits: glossaryHits,
       cacheHits: cacheHits,
+      deduplicatedHits: deduplicatedHits,
       apiRequests: apiRequests,
       cacheWrites: cacheWrites,
       cacheWriteFailures: cacheWriteFailures,
@@ -220,6 +224,7 @@ class TranslationService {
           output[index] = output[index].copyWith(target: cached, status: EntryStatus.translated);
         }
       } else {
+        deduplicatedHits += indexes.length - 1;
         final representative = indexes.first;
         uniqueIndexes.add(representative);
         duplicateKeys[representative] = key;
