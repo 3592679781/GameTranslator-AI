@@ -208,6 +208,12 @@ typedef AgentToolExecutor = Future<Map<String, dynamic>> Function(
 );
 
 typedef AgentToolProgress = void Function(String toolName, int step);
+typedef AgentToolResultProgress = void Function(
+  String toolName,
+  int step,
+  Map<String, dynamic>? result,
+  Object? error,
+);
 typedef AgentToolCheckpoint = Future<void> Function(int step, List<Map<String, dynamic>> transcript);
 
 class AgentToolLoop {
@@ -226,6 +232,7 @@ class AgentToolLoop {
     required AgentToolExecutor executeTool,
     required AgentRunControl control,
     AgentToolProgress? onProgress,
+    AgentToolResultProgress? onToolResult,
     AgentToolCheckpoint? onCheckpoint,
     int startStep = 1,
   }) async {
@@ -250,7 +257,9 @@ class AgentToolLoop {
         totalCalls++;
         final definition=AgentToolProtocol.byName[call.name];
         if(definition==null) {
-          transcript.add({'role':'tool','tool_call_id':call.id,'content':jsonEncode({'ok':false,'error':'未知工具：${call.name}。可用工具：${AgentToolProtocol.byName.keys.join(', ')}'})});
+          final error = '未知工具：${call.name}。可用工具：${AgentToolProtocol.byName.keys.join(', ')}';
+          transcript.add({'role':'tool','tool_call_id':call.id,'content':jsonEncode({'ok':false,'error':error})});
+          onToolResult?.call(call.name, step, null, StateError(error));
           continue;
         }
         Map<String,dynamic> args;
@@ -267,8 +276,10 @@ class AgentToolLoop {
         try {
           final result=await executeTool(call.name,args);
           transcript.add({'role':'tool','tool_call_id':call.id,'content':jsonEncode({'ok':true,'result':result})});
+          onToolResult?.call(call.name, step, result, null);
         } catch(error) {
           transcript.add({'role':'tool','tool_call_id':call.id,'content':jsonEncode({'ok':false,'error':error.toString()})});
+          onToolResult?.call(call.name, step, null, error);
         }
       }
       await onCheckpoint?.call(step, transcript);
