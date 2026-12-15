@@ -163,8 +163,8 @@ class _AgentPageState extends ConsumerState<AgentPage> {
   Future<void> _runAiProofread() async {
     if (_sending) return;
     try {
-      final context = await _loadContext();
-      final findings = context.qualityCandidates(limit: 20);
+      final projectContext = await _loadContext();
+      final findings = projectContext.qualityCandidates(limit: 20);
       if (findings.isEmpty) {
         _addMessage('本地规则没有筛出明显风险文本。可以先运行本地术语检查；没有命中不代表所有译文都完美。', user: false);
         return;
