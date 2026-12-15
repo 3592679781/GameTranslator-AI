@@ -987,6 +987,166 @@ class _AgentPageState extends ConsumerState<AgentPage> {
     );
   }
 
+  Widget _buildAgentHeader(ThemeData theme, ProjectSessionState session) {
+    return Card(
+      margin: EdgeInsets.zero,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(18, 18, 18, 16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                CircleAvatar(
+                  radius: 25,
+                  backgroundColor: theme.colorScheme.primaryContainer,
+                  child: Icon(Icons.smart_toy_outlined, color: theme.colorScheme.onPrimaryContainer, size: 27),
+                ),
+                const SizedBox(width: 14),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        _conversationTitle == '新对话' ? '游戏翻译助手' : _conversationTitle,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(_modelLabel, maxLines: 2, overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 16),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                Chip(
+                  avatar: const Icon(Icons.bolt_outlined, size: 17),
+                  label: Text('今日已调用 $_callsToday 次'),
+                  visualDensity: VisualDensity comfortable,
+                ),
+                const Chip(label: Text('自备 Key 不限次'), visualDensity: VisualDensity comfortable),
+              ],
+            ),
+            const SizedBox(height: 12),
+            Container(
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: theme.colorScheme.surfaceContainerLow,
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Row(
+                children: [
+                  Icon(Icons.folder_outlined, color: theme.colorScheme.primary),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      session.project == null
+                        ? '尚未选择游戏项目'
+                        : '${session.project!.name}  ·  ${session.project!.engineName}\n${session.entries.length} 条文本',
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.bodyMedium,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 16),
+            SegmentedButton<AgentMode>(
+              segments: const [
+                ButtonSegment(value: AgentMode.fast, label: Text('极速')),
+                ButtonSegment(value: AgentMode.assisted, label: Text('辅助')),
+                ButtonSegment(value: AgentMode.deep, label: Text('深度')),
+              ],
+              selected: {_mode},
+              onSelectionChanged: _sending ? null : (value) => setState(() => _mode = value.first),
+            ),
+            const SizedBox(height: 12),
+            Text(_modeSummary, style: theme.textTheme.bodyMedium),
+            const SizedBox(height: 6),
+            Theme(
+              data: theme.copyWith(dividerColor: Colors.transparent),
+              child: ExpansionTile(
+                tilePadding: EdgeInsets.zero,
+                childrenPadding: const EdgeInsets.only(bottom: 8),
+                title: const Text('查看执行与确认规则'),
+                children: [
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: Text(_modeDetails, style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildWelcome(ThemeData theme) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(8, 38, 8, 32),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: [
+          Icon(Icons.smart_toy_outlined, size: 68, color: theme.colorScheme.primary),
+          const SizedBox(height: 22),
+          Text('让 Agent 帮你处理游戏翻译',
+            textAlign: TextAlign.center,
+            style: theme.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w600)),
+          const SizedBox(height: 14),
+          ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 420),
+            child: Text(
+              '可以分析项目、解释错误、检查术语和评估译文。涉及保存、导出或启动任务时，会先征求确认。',
+              textAlign: TextAlign.center,
+              style: theme.textTheme.bodyMedium?.copyWith(height: 1.65, color: theme.colorScheme.onSurfaceVariant),
+            ),
+          ),
+          const SizedBox(height: 28),
+          Wrap(
+            alignment: WrapAlignment.center,
+            spacing: 12,
+            runSpacing: 12,
+            children: [
+              ActionChip(
+                avatar: const Icon(Icons.folder_open, size: 19),
+                label: const Text('分析当前项目'),
+                onPressed: _sending ? null : () {
+                  _controller.text = '请分析当前项目的引擎、文本数量、翻译进度和潜在风险。';
+                  _send();
+                },
+              ),
+              ActionChip(
+                avatar: const Icon(Icons.spellcheck, size: 19),
+                label: const Text('检查术语'),
+                onPressed: _sending ? null : _runLocalAudit,
+              ),
+              ActionChip(
+                avatar: const Icon(Icons.fact_check_outlined, size: 19),
+                label: const Text('抽查译文'),
+                onPressed: _sending ? null : _runAiProofread,
+              ),
+              ActionChip(
+                avatar: const Icon(Icons.build_outlined, size: 19),
+                label: const Text('全部工具'),
+                onPressed: _sending ? null : _showTools,
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -1026,174 +1186,54 @@ class _AgentPageState extends ConsumerState<AgentPage> {
       ),
       body: Column(
         children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(12, 4, 12, 8),
-            child: SizedBox(
-              width: double.infinity,
-              child: Card(
-                child: Padding(
-                  padding: const EdgeInsets.all(12),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Row(
-                        children: [
-                          CircleAvatar(
-                            backgroundColor: theme.colorScheme.primaryContainer,
-                            child: Icon(Icons.smart_toy_outlined, color: theme.colorScheme.onPrimaryContainer),
-                          ),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(_conversationTitle == '新对话' ? '游戏翻译助手' : _conversationTitle, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w700)),
-                                Text(_modelLabel, maxLines: 1, overflow: TextOverflow.ellipsis,
-                                    style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
-                              ],
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 8),
-                      Align(
-                        alignment: Alignment.centerLeft,
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                          decoration: BoxDecoration(
-                            color: theme.colorScheme.surfaceContainerHighest,
-                            borderRadius: BorderRadius.circular(20),
-                          ),
-                          child: Text('今日已调用 $_callsToday 次 · 自备 Key 不限次', style: theme.textTheme.labelSmall),
-                        ),
-                      ),
-                    const SizedBox(height: 10),
-                    Text(
-                      session.project == null
-                          ? '尚未选择游戏项目。你仍然可以询问翻译、引擎和术语相关问题。'
-                          : '${session.project!.name} · ${session.project!.engineName} · ${session.entries.length} 条文本',
-                      style: theme.textTheme.bodySmall,
-                    ),
-                    const SizedBox(height: 10),
-                    SegmentedButton<AgentMode>(
-                      segments: const [
-                        ButtonSegment(value: AgentMode.fast, label: Text('极速')),
-                        ButtonSegment(value: AgentMode.assisted, label: Text('辅助')),
-                        ButtonSegment(value: AgentMode.deep, label: Text('深度')),
-                      ],
-                      selected: {_mode},
-                      onSelectionChanged: _sending ? null : (value) => setState(() => _mode = value.first),
-                    ),
-                    const SizedBox(height: 8),
-                    Text(_modeSummary, style: theme.textTheme.bodySmall),
-                    const SizedBox(height: 4),
-                    Theme(
-                      data: theme.copyWith(dividerColor: Colors.transparent),
-                      child: ExpansionTile(
-                        tilePadding: EdgeInsets.zero,
-                        childrenPadding: const EdgeInsets.only(bottom: 4),
-                        dense: true,
-                        title: Text('查看当前模式的执行与确认规则', style: theme.textTheme.bodySmall),
-                        children: [
-                          Align(
-                            alignment: Alignment.centerLeft,
-                            child: Text(_modeDetails, style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
-                          ),
-                        ],
-                      ),
-                    ),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-          ),
-          if (_taskEvents.isNotEmpty)
-            _buildTaskWorkbench(theme),
-          const Divider(height: 12),
           Expanded(
-            child: _messages.isEmpty
-                ? Center(
-                    child: Padding(
-                      padding: const EdgeInsets.all(28),
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(Icons.smart_toy_outlined, size: 52, color: theme.colorScheme.primary),
-                          const SizedBox(height: 12),
-                          Text('让 Agent 帮你处理游戏翻译', style: theme.textTheme.titleMedium),
-                          const SizedBox(height: 8),
-                          Text('可以分析项目、解释错误、检查术语和评估译文。涉及保存、导出或启动任务时会先征求确认。',
-                              textAlign: TextAlign.center, style: theme.textTheme.bodySmall),
-                          const SizedBox(height: 14),
-                          Wrap(
-                            alignment: WrapAlignment.center,
-                            spacing: 8,
-                            runSpacing: 8,
-                            children: [
-                              ActionChip(
-                                avatar: const Icon(Icons.folder_open, size: 18),
-                                label: const Text('分析当前项目'),
-                                onPressed: _sending ? null : () {
-                                  _controller.text = '请分析当前项目的引擎、文本数量、翻译进度和潜在风险。';
-                                  _send();
-                                },
-                              ),
-                              ActionChip(
-                                avatar: const Icon(Icons.spellcheck, size: 18),
-                                label: const Text('检查术语'),
-                                onPressed: _sending ? null : _runLocalAudit,
-                              ),
-                              ActionChip(
-                                avatar: const Icon(Icons.fact_check_outlined, size: 18),
-                                label: const Text('抽查译文'),
-                                onPressed: _sending ? null : _runAiProofread,
-                              ),
-                              ActionChip(
-                                avatar: const Icon(Icons.build_outlined, size: 18),
-                                label: const Text('全部工具'),
-                                onPressed: _sending ? null : _showTools,
-                              ),
-                            ],
-                          ),
-                        ],
+            child: ListView(
+              padding: const EdgeInsets.fromLTRB(16, 10, 16, 24),
+              children: [
+                _buildAgentHeader(theme, session),
+                if (_taskEvents.isNotEmpty) ...[
+                  const SizedBox(height: 16),
+                  _buildTaskWorkbench(theme),
+                ],
+                const SizedBox(height: 12),
+                if (_messages.isEmpty)
+                  _buildWelcome(theme)
+                else ...[
+                  for (final item in _messages)
+                    Align(
+                      alignment: item.user ? Alignment.centerRight : Alignment.centerLeft,
+                      child: Container(
+                        constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width * .88),
+                        margin: const EdgeInsets.symmetric(vertical: 7),
+                        padding: const EdgeInsets.all(16),
+                        decoration: BoxDecoration(
+                          color: item.user
+                            ? theme.colorScheme.primaryContainer
+                            : item.error ? theme.colorScheme.errorContainer : theme.colorScheme.surfaceContainerHighest,
+                          borderRadius: BorderRadius.circular(18),
+                        ),
+                        child: SelectableText(item.text),
                       ),
                     ),
-                  )
-                : ListView.builder(
-                    controller: _scrollController,
-                    padding: const EdgeInsets.fromLTRB(12, 8, 12, 16),
-                    itemCount: _messages.length + (_sending ? 1 : 0),
-                    itemBuilder: (context, index) {
-                      if (_sending && index == _messages.length) {
-                        return Padding(
-                          padding: const EdgeInsets.all(12),
-                          child: Row(children: [const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2)), const SizedBox(width: 10), Text(_activeToolLabel ?? 'Agent 正在分析…')]),
-                        );
-                      }
-                      final item = _messages[index];
-                      return Align(
-                        alignment: item.user ? Alignment.centerRight : Alignment.centerLeft,
-                        child: Container(
-                          constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width * .88),
-                          margin: const EdgeInsets.symmetric(vertical: 5),
-                          padding: const EdgeInsets.all(12),
-                          decoration: BoxDecoration(
-                            color: item.user
-                                ? theme.colorScheme.primaryContainer
-                                : item.error ? theme.colorScheme.errorContainer : theme.colorScheme.surfaceContainerHighest,
-                            borderRadius: BorderRadius.circular(16),
-                          ),
-                          child: SelectableText(item.text),
-                        ),
-                      );
-                    },
+                ],
+                if (_sending)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(12, 12, 12, 20),
+                    child: Row(
+                      children: [
+                        const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2)),
+                        const SizedBox(width: 12),
+                        Expanded(child: Text(_activeToolLabel ?? 'Agent 正在分析…', style: theme.textTheme.bodyMedium)),
+                      ],
+                    ),
                   ),
+              ],
+            ),
           ),
           SafeArea(
             top: false,
             child: Padding(
-              padding: const EdgeInsets.fromLTRB(12, 6, 12, 10),
+              padding: const EdgeInsets.fromLTRB(14, 10, 14, 12),
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.end,
                 children: [
@@ -1202,28 +1242,32 @@ class _AgentPageState extends ConsumerState<AgentPage> {
                     onPressed: _sending ? null : _showTools,
                     icon: const Icon(Icons.build_outlined),
                   ),
+                  const SizedBox(width: 6),
                   Expanded(
                     child: TextField(
                       controller: _controller,
                       minLines: 1,
-                      maxLines: 5,
+                      maxLines: 4,
                       textInputAction: TextInputAction.send,
                       onSubmitted: (_) => _send(),
                       decoration: const InputDecoration(
                         hintText: '让 Agent 做什么…',
                         border: OutlineInputBorder(),
-                        contentPadding: EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                        contentPadding: EdgeInsets.symmetric(horizontal: 16, vertical: 15),
                       ),
                     ),
                   ),
-                  const SizedBox(width: 8),
+                  const SizedBox(width: 10),
                   IconButton.filled(
                     onPressed: _sending ? _stopAgentRun : _send,
                     icon: _sending
-                        ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2))
-                        : Icon(_sending ? Icons.stop : Icons.send),
-                    iconSize: 24,
-                    style: IconButton.styleFrom(padding: const EdgeInsets.all(16)),
+                      ? const Icon(Icons.stop)
+                      : const Icon(Icons.send),
+                    iconSize: 25,
+                    style: IconButton.styleFrom(
+                      padding: const EdgeInsets.all(17),
+                      minimumSize: const Size(56, 56),
+                    ),
                   ),
                 ],
               ),
