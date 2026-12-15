@@ -89,16 +89,29 @@ class _AgentPageState extends ConsumerState<AgentPage> {
     }
   }
 
-  bool _isExplicitCommand(String message, List<String> patterns) {
-    final normalized = message.trim().replaceAll(RegExp(r'\\s+'), '');
-    return patterns.any((pattern) => RegExp(pattern).hasMatch(normalized));
-  }
-
   Future<void> _send() async {
     final message = _controller.text.trim();
     if (message.isEmpty || _sending) return;
-    if (_isExplicitCommand(message, [
-      r'^(请|帮我)?(开始|启动|执行)(当前项目)?翻译(当前项目)?[。！!]*
+    final command = message.replaceAll(RegExp(r'\s+'), '');
+    if (const {'开始翻译', '请开始翻译', '帮我开始翻译', '启动翻译', '请启动翻译', '翻译当前项目'}.contains(command)) {
+      _controller.clear();
+      _addMessage(message, user: true);
+      await _requestTranslation();
+      return;
+    }
+    if (const {'检查术语', '检查术语表', '本地术语检查', '运行术语检查', '请检查术语'}.contains(command)) {
+      _controller.clear();
+      _addMessage(message, user: true);
+      await _runLocalAudit();
+      return;
+    }
+    if (const {'AI校对', '抽查校对', 'AI抽查校对', '校对当前项目', '请AI校对'}.contains(command)) {
+      _controller.clear();
+      _addMessage(message, user: true);
+      await _runAiProofread();
+      return;
+    }
+    if (_callsThisSession >= 30) {
       _addMessage('本次 Agent 会话已达到 30 次模型调用上限。请新建会话或稍后继续，避免意外消耗额度。', user: false, error: true);
       return;
     }
@@ -110,7 +123,7 @@ class _AgentPageState extends ConsumerState<AgentPage> {
       final settings = await settingsRepository.load();
       if (settings.apiKeys.isEmpty) throw StateError('请先到「设置」配置 AI 模型 API Key。');
       if (settings.provider == 'google_translate' || settings.provider == 'bing_translate') {
-        throw StateError('当前选择的是免费直译接口，不支持 Agent 对话。请切换到 DeepSeek、Gemini、Qwen 等 AI 模型配置。');
+        throw StateError('当前选择的是免费直译接口，不支持 Agent 对话。请切换到 AI 模型配置。');
       }
       final profiles = await settingsRepository.loadProfiles();
       final fallback = profiles
@@ -122,14 +135,21 @@ class _AgentPageState extends ConsumerState<AgentPage> {
                   profile.settings.apiKeys.join() != settings.apiKeys.join()))
           .map((profile) => LlmClient(profile.settings.toLlmConfig()))
           .toList();
-      final context = await _loadContext();
+      final projectContext = await _loadContext();
       final agent = GameTranslationAgent(LlmClient(settings.toLlmConfig(), fallbackClients: fallback));
       final previousMessages = _messages.take(_messages.length - 1).toList();
-      final history = previousMessages.skip((previousMessages.length - 8).clamp(0, previousMessages.length)).map((item) {
+      final history = previousMessages
+          .skip((previousMessages.length - 8).clamp(0, previousMessages.length))
+          .map((item) {
         final clipped = item.text.length > 1500 ? '${item.text.substring(0, 1500)}…' : item.text;
         return '${item.user ? '用户' : 'Agent'}：$clipped';
       }).toList();
-      final response = await agent.respond(message: message, context: context, mode: _mode, conversationHistory: history);
+      final response = await agent.respond(
+        message: message,
+        context: projectContext,
+        mode: _mode,
+        conversationHistory: history,
+      );
       _callsThisSession++;
       await _recordAgentEvent('agent_chat', 'Agent 对话完成；模式：${_mode.label}；模型：${settings.model}。');
       _addMessage(response, user: false);
