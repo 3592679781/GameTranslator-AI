@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:isolate';
 import 'package:crypto/crypto.dart';
 import 'package:drift/drift.dart';
 import '../translation/translation_service.dart';
@@ -47,6 +48,30 @@ class CacheUsage {
   String get formattedBytes => bytes < 1024 * 1024
       ? '${(bytes / 1024).toStringAsFixed(1)} KB'
       : '${(bytes / (1024 * 1024)).toStringAsFixed(1)} MB';
+}
+
+Map<String, Object?> _decodeCacheImport(String content, String projectId) {
+  final decoded = jsonDecode(content);
+  final raw = decoded is Map ? decoded['entries'] : decoded;
+  if (raw is! List) throw const FormatException('缓存 JSON 必须包含 entries 数组');
+  final unique = <String, Map<String, dynamic>>{};
+  for (final item in raw) {
+    if (item is! Map) throw const FormatException('缓存条目格式无效');
+    final source = TranslationTextNormalizer.normalize(item['source']?.toString() ?? '');
+    final target = item['target']?.toString() ?? '';
+    if (source.isEmpty || target.trim().isEmpty) continue;
+    final sl = item['sourceLanguage']?.toString() ?? 'auto';
+    final tl = item['targetLanguage']?.toString() ?? '简体中文';
+    final key = projectId == 'global' ? '$sl|$tl|$source' : '$projectId|$sl|$tl|$source';
+    final hash = sha256.convert(utf8.encode(key)).toString();
+    unique[hash] = {
+      'source': source, 'sourceLanguage': sl, 'targetLanguage': tl, 'target': target,
+      'model': item['model']?.toString() ?? 'imported',
+      'updatedAt': (item['updatedAt'] as num?)?.toInt() ?? DateTime.now().millisecondsSinceEpoch,
+      'isLocked': item['isLocked'] == true,
+    };
+  }
+  return {'entries': unique.values.toList(), 'hashes': unique.keys.toList()};
 }
 
 class TranslationMemoryRepository implements TranslationCache, LockAwareTranslationCache, GlossaryAwareTranslationCache, TranslationCacheWritePolicy {
@@ -362,26 +387,11 @@ class TranslationMemoryRepository implements TranslationCache, LockAwareTranslat
   }
 
   Future<CacheImportPreview> previewImport(String content) async {
-    final decoded = jsonDecode(content);
-    final raw = decoded is Map ? decoded['entries'] : decoded;
-    if (raw is! List) throw const FormatException('缓存 JSON 必须包含 entries 数组');
-    final unique = <String, Map<String, dynamic>>{};
-    for (final item in raw) {
-      if (item is! Map) throw const FormatException('缓存条目格式无效');
-      final source = TranslationTextNormalizer.normalize(item['source']?.toString() ?? '');
-      final target = item['target']?.toString() ?? '';
-      if (source.isEmpty || target.trim().isEmpty) continue;
-      final sl = item['sourceLanguage']?.toString() ?? 'auto';
-      final tl = item['targetLanguage']?.toString() ?? '简体中文';
-      unique[_hash(source, sl, tl)] = {
-        'source': source, 'sourceLanguage': sl, 'targetLanguage': tl, 'target': target,
-        'model': item['model']?.toString() ?? 'imported',
-        'updatedAt': (item['updatedAt'] as num?)?.toInt() ?? DateTime.now().millisecondsSinceEpoch,
-        'isLocked': item['isLocked'] == true,
-      };
-    }
+    // Decode, normalize, deduplicate and hash large JSON files away from the UI isolate.
+    final parsed = await Isolate.run(() => _decodeCacheImport(content, _projectId));
+    final entries = (parsed['entries'] as List).cast<Map<String, dynamic>>();
+    final hashes = (parsed['hashes'] as List).cast<String>();
     final existingTargets = <String, String>{};
-    final hashes = unique.keys.toList();
     for (var offset = 0; offset < hashes.length; offset += 500) {
       final chunk = hashes.skip(offset).take(500).toList();
       final placeholders = List.filled(chunk.length, '?').join(',');
@@ -394,37 +404,49 @@ class TranslationMemoryRepository implements TranslationCache, LockAwareTranslat
       }
     }
     var added = 0, updated = 0, unchanged = 0;
-    for (final item in unique.entries) {
-      final oldTarget = existingTargets[item.key];
+    for (var i = 0; i < entries.length; i++) {
+      final oldTarget = existingTargets[hashes[i]];
+      final target = entries[i]['target'];
       if (oldTarget == null) { added++; }
-      else if (oldTarget == item.value['target']) { unchanged++; }
+      else if (oldTarget == target) { unchanged++; }
       else { updated++; }
     }
-    return CacheImportPreview(added: added, updated: updated, unchanged: unchanged, entries: unique.values.toList());
+    return CacheImportPreview(added: added, updated: updated, unchanged: unchanged, entries: entries);
   }
 
   Future<int> applyImport(CacheImportPreview preview, {required bool overwrite}) async {
+    // 80 rows x 10 bound values stays below SQLite's conservative 999-variable limit.
+    const chunkSize = 80;
+    final entries = preview.entries;
     await database.transaction(() async {
-      for (final item in preview.entries) {
-        final source = item['source'] as String;
-        final sl = item['sourceLanguage'] as String;
-        final tl = item['targetLanguage'] as String;
-        final hash = _hash(source, sl, tl);
+      for (var offset = 0; offset < entries.length; offset += chunkSize) {
+        final chunk = entries.skip(offset).take(chunkSize).toList();
+        if (chunk.isEmpty) continue;
+        final valuesSql = List.filled(chunk.length, '(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)').join(',');
         final statement = overwrite
             ? '''
               INSERT INTO cache(source_hash, source_text, source_language, target_language, target, model, updated_at, project_id, is_locked, last_used_at, glossary_stale)
-              VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)
+              VALUES $valuesSql
               ON CONFLICT(source_hash) DO UPDATE SET source_text=excluded.source_text,
               target=excluded.target, model=excluded.model, updated_at=excluded.updated_at,
-              last_used_at=excluded.last_used_at, is_locked=excluded.is_locked, glossary_stale=0 WHERE cache.is_locked = 0
+              last_used_at=excluded.last_used_at, is_locked=excluded.is_locked, glossary_stale=0
+              WHERE cache.is_locked = 0
             '''
             : '''
               INSERT OR IGNORE INTO cache(source_hash, source_text, source_language, target_language, target, model, updated_at, project_id, is_locked, last_used_at, glossary_stale)
-              VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)
+              VALUES $valuesSql
             ''';
-        await database.customStatement(statement, [
-          hash, source, sl, tl, item['target'], item['model'], item['updatedAt'], _projectId, item['isLocked'] == true ? 1 : 0, item['updatedAt'],
-        ]);
+        final variables = <Object?>[];
+        for (final item in chunk) {
+          final source = item['source'] as String;
+          final sl = item['sourceLanguage'] as String;
+          final tl = item['targetLanguage'] as String;
+          variables.addAll([
+            _hash(source, sl, tl), source, sl, tl, item['target'], item['model'],
+            item['updatedAt'], _projectId, item['isLocked'] == true ? 1 : 0, item['updatedAt'],
+          ]);
+        }
+        await database.customStatement(statement, variables);
       }
     });
     await _enforcePolicy(await loadPolicy());
