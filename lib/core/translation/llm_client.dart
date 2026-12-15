@@ -121,6 +121,85 @@ class LlmClient {
     return models;
   }
 
+  /// General-purpose assistant completion used by the in-app translation agent.
+  /// This deliberately uses the configured AI-compatible endpoint and the same
+  /// per-key semaphore/rotation as batch translation.
+  Future<String> complete({
+    required String systemPrompt,
+    required String userPrompt,
+    double temperature = 0.2,
+    int maxTokens = 1800,
+  }) async {
+    if (config.apiKeys.isEmpty) throw StateError('请先配置 AI 模型 API Key');
+    if (config.provider == 'google_translate' || config.provider == 'bing_translate') {
+      throw StateError('当前免费翻译接口不支持 Agent 对话，请切换到 AI 模型配置');
+    }
+    final clients = [this, ..._fallbackClients];
+    Object? lastError;
+    final first = _routeIndex++ % clients.length;
+    for (var offset = 0; offset < clients.length; offset++) {
+      final client = clients[(first + offset) % clients.length];
+      try {
+        return await client._completeOnce(
+          systemPrompt: systemPrompt,
+          userPrompt: userPrompt,
+          temperature: temperature,
+          maxTokens: maxTokens,
+        );
+      } catch (error) {
+        lastError = error;
+        if (error is DioException &&
+            const {400, 401, 403, 404}.contains(error.response?.statusCode)) {
+          rethrow;
+        }
+        if (offset == clients.length - 1) rethrow;
+      }
+    }
+    throw StateError('Agent 模型调用失败：$lastError');
+  }
+
+  Future<String> _completeOnce({
+    required String systemPrompt,
+    required String userPrompt,
+    required double temperature,
+    required int maxTokens,
+  }) async {
+    if (config.apiKeys.isEmpty) throw StateError('请先配置 AI 模型 API Key');
+    final keyIndex = _keyIndex++ % config.apiKeys.length;
+    final semaphore = _keySemaphores[keyIndex];
+    await semaphore.acquire();
+    try {
+      final response = await _dio.post<Map<String, dynamic>>(
+        '$_openAiBaseUrl/chat/completions',
+        options: Options(headers: {
+          'Authorization': 'Bearer ${config.apiKeys[keyIndex]}',
+          'Content-Type': 'application/json',
+          'Accept': 'application/json',
+        }),
+        data: {
+          'model': config.model,
+          'messages': [
+            {'role': 'system', 'content': systemPrompt},
+            {'role': 'user', 'content': userPrompt},
+          ],
+          'temperature': temperature,
+          'max_tokens': maxTokens,
+        },
+      );
+      final choices = response.data?['choices'];
+      final message = choices is List && choices.isNotEmpty && choices.first is Map
+          ? (choices.first as Map)['message']
+          : null;
+      final content = message is Map ? message['content'] : null;
+      if (content is! String || content.trim().isEmpty) {
+        throw const FormatException('Agent 模型没有返回有效文本');
+      }
+      return content.trim();
+    } finally {
+      semaphore.release();
+    }
+  }
+
   Future<List<String>> translateBatch(
     List<Map<String, String>> items, {
     required String sourceLanguage,
