@@ -1029,9 +1029,9 @@ class _AgentPageState extends ConsumerState<AgentPage> {
                 Chip(
                   avatar: const Icon(Icons.bolt_outlined, size: 17),
                   label: Text('今日已调用 $_callsToday 次'),
-                  visualDensity: VisualDensity comfortable,
+                  visualDensity: VisualDensity.comfortable,
                 ),
-                const Chip(label: Text('自备 Key 不限次'), visualDensity: VisualDensity comfortable),
+                const Chip(label: Text('自备 Key 不限次'), visualDensity: VisualDensity.comfortable),
               ],
             ),
             const SizedBox(height: 12),
