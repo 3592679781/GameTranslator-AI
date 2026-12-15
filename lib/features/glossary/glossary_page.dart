@@ -423,6 +423,7 @@ class _GlossaryPageState extends ConsumerState<GlossaryPage> with SingleTickerPr
           ]),
         ])),
         TabBar(controller: _tabs, tabs: const [Tab(text: '术语'), Tab(text: '翻译缓存')]),
+        if (_cacheImporting) const LinearProgressIndicator(),
         Expanded(child: TabBarView(controller: _tabs, children: [
           Column(children: [
             Padding(padding: const EdgeInsets.fromLTRB(16, 8, 16, 4), child: TextField(controller: _search,
