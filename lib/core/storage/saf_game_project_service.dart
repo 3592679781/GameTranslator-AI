@@ -338,6 +338,49 @@ class SafGameProjectService {
     }
   }
 
+  /// Lists APK workspaces created by this app. No external storage permission is needed.
+  Future<List<RenpyApkWorkspaceInfo>> listRenpyApkWorkspaces() async {
+    final docs = await getApplicationDocumentsDirectory();
+    final root = Directory(p.join(docs.path, 'game_translator'));
+    if (!await root.exists()) return const [];
+    final results = <RenpyApkWorkspaceInfo>[];
+    await for (final entity in root.list(followLinks: false)) {
+      if (entity is! Directory || !p.basename(entity.path).startsWith('renpy_apk_')) continue;
+      final source = File(p.join(entity.path, 'source.apk'));
+      final files = <File>[];
+      var totalBytes = 0;
+      await for (final item in entity.list(recursive: true, followLinks: false)) {
+        if (item is File) {
+          files.add(item);
+          try { totalBytes += await item.length(); } catch (_) {}
+        }
+      }
+      DateTime modified;
+      try { modified = await entity.stat().then((value) => value.modified); }
+      catch (_) { modified = DateTime.fromMillisecondsSinceEpoch(0); }
+      results.add(RenpyApkWorkspaceInfo(
+        directory: entity,
+        sourceApk: source,
+        fileCount: files.length,
+        totalBytes: totalBytes,
+        modified: modified,
+        hasSignedApk: await File(p.join(entity.path, 'rebuilt', 'game-translated-signed.apk')).exists(),
+      ));
+    }
+    results.sort((a, b) => b.modified.compareTo(a.modified));
+    return results;
+  }
+
+  Future<void> deleteRenpyApkWorkspace(Directory workspace) async {
+    final docs = await getApplicationDocumentsDirectory();
+    final root = p.normalize(p.join(docs.path, 'game_translator'));
+    final target = p.normalize(workspace.path);
+    if (!p.isWithin(root, target) || !p.basename(target).startsWith('renpy_apk_')) {
+      throw ArgumentError('拒绝删除非 APK 工作区目录。');
+    }
+    if (await workspace.exists()) await workspace.delete(recursive: true);
+  }
+
   /// Extracts only .rpy/.rpyc/.rpa assets into app-private storage.
   /// The original APK remains untouched.
   Future<RenpyApkImportResult?> extractRenpyApk({
@@ -490,6 +533,23 @@ class SafGameProjectService {
   }
 }
 
+
+class RenpyApkWorkspaceInfo {
+  const RenpyApkWorkspaceInfo({
+    required this.directory,
+    required this.sourceApk,
+    required this.fileCount,
+    required this.totalBytes,
+    required this.modified,
+    required this.hasSignedApk,
+  });
+  final Directory directory;
+  final File sourceApk;
+  final int fileCount;
+  final int totalBytes;
+  final DateTime modified;
+  final bool hasSignedApk;
+}
 
 class RenpyApkImportResult {
   const RenpyApkImportResult({
