@@ -11,10 +11,10 @@ void main() {
   group('WorkBuddy SSE chat response normalization', () {
     test('collects streamed assistant text into a chat completion', () {
       final decoded = decodeOpenAiChatResponse(
-        'data: {"choices":[{"index":0,"delta":{"role":"assistant","content":"Hello"},"finish_reason":null}]}\\n'
-        'data: {"choices":[{"index":0,"delta":{"content":" world"},"finish_reason":null}]}\\n'
-        'data: {"choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}\\n'
-        'data: [DONE]\\n',
+        'data: {"choices":[{"index":0,"delta":{"role":"assistant","content":"Hello"},"finish_reason":null}]}\n'
+        'data: {"choices":[{"index":0,"delta":{"content":" world"},"finish_reason":null}]}\n'
+        'data: {"choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}\n'
+        'data: [DONE]\n',
         operation: 'Agent',
       );
       final choices = decoded['choices'] as List;
@@ -25,9 +25,9 @@ void main() {
 
     test('reassembles fragmented streamed tool calls and arguments', () {
       final decoded = decodeOpenAiChatResponse(
-        'data: {"choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"call_1","type":"function","function":{"name":"read_project_info","arguments":"{}"}}]},"finish_reason":null}]}\\n'
-        'data: {"choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}]}\\n'
-        'data: [DONE]\\n',
+        'data: {"choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"call_1","type":"function","function":{"name":"read_project_info","arguments":"{}"}}]},"finish_reason":null}]}\n'
+        'data: {"choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}]}\n'
+        'data: [DONE]\n',
         operation: 'Agent',
       );
       final message = ((decoded['choices'] as List).first as Map)['message'] as Map;
