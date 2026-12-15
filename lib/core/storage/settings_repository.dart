@@ -82,6 +82,21 @@ class AgentModelSettings {
   );
 }
 
+class AgentConversation {
+  const AgentConversation({required this.id, required this.title, required this.messages, required this.updatedAt});
+  final String id;
+  final String title;
+  final List<Map<String, dynamic>> messages;
+  final int updatedAt;
+  Map<String,dynamic> toJson() => {'id':id,'title':title,'messages':messages,'updatedAt':updatedAt};
+  factory AgentConversation.fromJson(Map<String,dynamic> json) => AgentConversation(
+    id: json['id'] as String,
+    title: json['title'] as String? ?? '新对话',
+    messages: (json['messages'] as List<dynamic>? ?? const []).whereType<Map>().map((e)=>Map<String,dynamic>.from(e)).toList(),
+    updatedAt: (json['updatedAt'] as num?)?.toInt() ?? 0,
+  );
+}
+
 class SettingsRepository {
   SettingsRepository({FlutterSecureStorage? storage}) : _storage = storage ?? const FlutterSecureStorage();
   final FlutterSecureStorage _storage;
@@ -93,6 +108,31 @@ class SettingsRepository {
   static const _providerKey = 'translation_provider';
   static const _regionKey = 'translation_region';
   static const _agentModelKey = 'agent_model_settings_v1';
+  static const _agentConversationsKey = 'agent_conversations_v1';
+
+  Future<List<AgentConversation>> loadAgentConversations() async {
+    final raw = await _storage.read(key: _agentConversationsKey);
+    if (raw == null || raw.isEmpty) return const [];
+    final decoded = jsonDecode(raw);
+    if (decoded is! List) throw const FormatException('Agent 对话历史格式无效');
+    return decoded.whereType<Map>().map((e) => AgentConversation.fromJson(Map<String,dynamic>.from(e))).toList()
+      ..sort((a,b) => b.updatedAt.compareTo(a.updatedAt));
+  }
+
+  Future<void> saveAgentConversation(AgentConversation conversation) async {
+    final items = await loadAgentConversations();
+    items.removeWhere((item) => item.id == conversation.id);
+    items.add(conversation);
+    items.sort((a,b) => b.updatedAt.compareTo(a.updatedAt));
+    if (items.length > 100) items.removeRange(100, items.length);
+    await _storage.write(key: _agentConversationsKey, value: jsonEncode(items.map((e)=>e.toJson()).toList()));
+  }
+
+  Future<void> deleteAgentConversation(String id) async {
+    final items = await loadAgentConversations();
+    items.removeWhere((item) => item.id == id);
+    await _storage.write(key: _agentConversationsKey, value: jsonEncode(items.map((e)=>e.toJson()).toList()));
+  }
 
   Future<AgentModelSettings> loadAgentModel() async {
     final raw = await _storage.read(key: _agentModelKey);
