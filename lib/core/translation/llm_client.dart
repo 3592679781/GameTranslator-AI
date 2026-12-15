@@ -61,6 +61,94 @@ Map<String, dynamic> decodeOpenAiResponseObject(
   );
 }
 
+
+/// Collects an OpenAI Chat Completions SSE response into the ordinary
+/// response envelope expected by the Agent protocol parser. WorkBuddy Hub
+/// forces upstream streaming and, by default, relays SSE even for clients
+/// that did not request stream=true.
+Map<String, dynamic> decodeOpenAiChatResponse(
+  Object? raw, {
+  required String operation,
+}) {
+  if (raw is Map) return Map<String, dynamic>.from(raw);
+  if (raw is! String) {
+    throw FormatException('$operation 响应类型错误：${raw.runtimeType}');
+  }
+  final trimmed = raw.trim();
+  if (trimmed.isEmpty) throw FormatException('$operation 返回空响应');
+  if (!trimmed.startsWith('data:') && !trimmed.contains('\ndata:')) {
+    return decodeOpenAiResponseObject(trimmed, operation: operation);
+  }
+
+  final content = StringBuffer();
+  final calls = <int, Map<String, dynamic>>{};
+  String? finishReason;
+  Map<String, dynamic>? usage;
+  for (final line in raw.split(RegExp(r'\r?\n'))) {
+    final item = line.trim();
+    if (!item.startsWith('data:')) continue;
+    final payload = item.substring(5).trim();
+    if (payload.isEmpty || payload == '[DONE]') continue;
+    final decoded = jsonDecode(payload);
+    if (decoded is! Map) continue;
+    final choices = decoded['choices'];
+    if (choices is List && choices.isNotEmpty && choices.first is Map) {
+      final choice = Map<String, dynamic>.from(choices.first as Map);
+      if (choice['finish_reason'] is String) finishReason = choice['finish_reason'] as String;
+      final delta = choice['delta'];
+      if (delta is Map) {
+        final text = delta['content'];
+        if (text is String) content.write(text);
+        final deltaCalls = delta['tool_calls'];
+        if (deltaCalls is List) {
+          for (final value in deltaCalls) {
+            if (value is! Map) continue;
+            final index = value['index'];
+            if (index is! int) continue;
+            final call = calls.putIfAbsent(index, () => {
+              'id': '',
+              'type': 'function',
+              'function': {'name': '', 'arguments': ''},
+            });
+            if (value['id'] is String && (value['id'] as String).isNotEmpty) {
+              call['id'] = value['id'];
+            }
+            final fn = value['function'];
+            if (fn is Map) {
+              final target = call['function'] as Map<String, dynamic>;
+              if (fn['name'] is String) target['name'] = fn['name'];
+              if (fn['arguments'] is String) {
+                target['arguments'] = '${target['arguments']}${fn['arguments']}';
+              }
+            }
+          }
+        }
+      }
+    }
+    if (decoded['usage'] is Map) usage = Map<String, dynamic>.from(decoded['usage'] as Map);
+  }
+  final message = <String, dynamic>{
+    'role': 'assistant',
+    'content': content.toString(),
+    if (calls.isNotEmpty)
+      'tool_calls': calls.entries.toList()
+        ..sort((a, b) => a.key.compareTo(b.key)),
+  };
+  if (calls.isNotEmpty) {
+    message['tool_calls'] = calls.entries.toList()
+      ..sort((a, b) => a.key.compareTo(b.key));
+    message['tool_calls'] = (message['tool_calls'] as List)
+      .map((entry) => (entry as MapEntry<int, Map<String, dynamic>>).value)
+      .toList();
+  }
+  return {
+    'choices': [
+      {'index': 0, 'message': message, 'finish_reason': finishReason},
+    ],
+    if (usage != null) 'usage': usage,
+  };
+}
+
 class LlmClient {
   LlmClient(LlmConfig config, {Dio? dio, List<LlmClient> fallbackClients = const []})
       : config = config,
@@ -300,18 +388,19 @@ class LlmClient {
         options: Options(headers: {
           'Authorization': 'Bearer ${config.apiKeys[keyIndex]}',
           'Content-Type': 'application/json',
-          'Accept': 'application/json',
-        }),
+          'Accept': 'text/event-stream',
+        }, responseType: ResponseType.plain),
         data: {
           'model': config.model,
           'messages': messages,
           'tools': tools,
           'tool_choice': 'auto',
+          'stream': true,
           'temperature': temperature,
           'max_tokens': maxTokens,
         },
       );
-      final data = decodeOpenAiResponseObject(response.data, operation: 'Agent 工具调用接口');
+      final data = decodeOpenAiChatResponse(response.data, operation: 'Agent 工具调用接口');
       return AgentToolCallResponse.fromChatCompletion(data);
     } on DioException catch (error) {
       final status = error.response?.statusCode;
