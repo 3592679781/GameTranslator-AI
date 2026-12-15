@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:dio/dio.dart';
 
@@ -442,7 +443,8 @@ class TranslationService {
             milliseconds: (seconds * 1000).round().clamp(500, 60000).toInt(),
           );
         }
-        final date = DateTime.tryParse(raw);
+        DateTime? date;
+        try { date = HttpDate.parse(raw); } catch (_) { date = DateTime.tryParse(raw); }
         if (date != null) {
           final remaining = date.difference(DateTime.now()).inMilliseconds;
           if (remaining > 0) {
