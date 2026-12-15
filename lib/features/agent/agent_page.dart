@@ -694,7 +694,7 @@ class _AgentPageState extends ConsumerState<AgentPage> {
     await widget.onStartTranslation?.call();
   }
 
-  Future<void> _runAiProofread() async {
+  Future<void> _runAiProofread({bool autoApply = false}) async {
     if (_sending) return;
     final projectRootAtStart = ref.read(projectSessionProvider).project?.rootUri;
     if (projectRootAtStart == null) {
@@ -734,7 +734,7 @@ class _AgentPageState extends ConsumerState<AgentPage> {
         return;
       }
       final selectedIds = suggestions.map((item) => item.entry.id).toSet();
-      final selected = await showDialog<Set<String>>(
+      final selected = autoApply ? selectedIds : await showDialog<Set<String>>(
         context: context,
         builder: (dialogContext) {
           var checked = Set<String>.from(selectedIds);
@@ -831,6 +831,70 @@ class _AgentPageState extends ConsumerState<AgentPage> {
     }
   }
 
+  Future<void> _runAutoPipeline() async {
+    if (_sending) return;
+    final initial = ref.read(projectSessionProvider);
+    final project = initial.project;
+    if (project == null || initial.entries.isEmpty) {
+      _addMessage('请先选择游戏项目并完成文本提取。', user: false, error: true);
+      return;
+    }
+    final mode = _mode;
+    final pending = initial.entries.where((e) => e.target?.trim().isNotEmpty != true).length;
+    final approved = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('启动全自动翻译'),
+        content: Text('项目：${project.name}\n引擎：${project.engineName}\n文本总数：${initial.entries.length}\n待翻译：$pending 条\n模式：${mode.label}\n\n将调用现有翻译任务，完成后执行本地检查；辅助和深度模式还会调用 Agent 模型校对。最终只导出独立译文文件，不覆盖游戏原文件。'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('取消')),
+          FilledButton(onPressed: () => Navigator.pop(dialogContext, true), child: const Text('开始流水线')),
+        ],
+      ),
+    );
+    if (approved != true || !mounted) return;
+    setState(() { _sending = true; _activeTaskStep = 1; _activeToolLabel = '正在启动翻译'; _taskEvents.clear(); });
+    var translatedCount = 0;
+    var pendingReview = 0;
+    try {
+      await _recordAgentEvent('agent_pipeline_started', '全自动流水线启动；模式：${mode.label}；待翻译：$pending。');
+      await widget.onStartTranslation?.call();
+      if (!mounted) return;
+      setState(() { _activeTaskStep = 2; _activeToolLabel = '正在执行本地检查'; });
+      final repo = ref.read(entryRepositoryProvider);
+      final projectId = repo.projectIdFor(project.rootUri);
+      var entries = await repo.loadEntries(projectId);
+      translatedCount = entries.where((e) => e.target?.trim().isNotEmpty == true).length;
+      final glossary = await ref.read(glossaryRepositoryProvider).load();
+      var qualityContext = AgentProjectContext(projectName: project.name, engineName: project.engineName, entries: entries, glossary: glossary);
+      var findings = await qualityContext.qualityCandidates(limit: entries.length.clamp(1, 5000), scanLimit: 50000);
+      pendingReview = findings.length;
+      await _recordAgentEvent('agent_pipeline_local_check', '本地规则检查完成；已译：$translatedCount；风险条目：$pendingReview。');
+      if (mode != AgentMode.fast && findings.isNotEmpty) {
+        setState(() { _activeTaskStep = 3; _activeToolLabel = 'Agent 正在校对风险条目'; });
+        await _runAiProofread(autoApply: mode == AgentMode.deep);
+        entries = await repo.loadEntries(projectId);
+        qualityContext = AgentProjectContext(projectName: project.name, engineName: project.engineName, entries: entries, glossary: glossary);
+        findings = await qualityContext.qualityCandidates(limit: entries.length.clamp(1, 5000), scanLimit: 50000);
+        pendingReview = findings.length;
+      }
+      setState(() { _activeTaskStep = 4; _activeToolLabel = '正在生成独立译文文件'; });
+      entries = await repo.loadEntries(projectId);
+      final result = await TranslationExportService().save(
+        projectName: project.name, engineId: project.engineId, engineName: project.engineName,
+        sourceLanguage: 'auto', targetLanguage: 'zh-CN', entries: entries,
+      );
+      final skipped = entries.length - entries.where((e) => e.target?.trim().isNotEmpty == true).length;
+      await _recordAgentEvent('agent_pipeline_completed', '流水线完成；译文：$translatedCount；待确认：$pendingReview；未翻译/跳过：$skipped；导出：${result.resultFilePath}。');
+      _addMessage('全自动流水线完成。\n翻译条数：$translatedCount\n待人工确认：$pendingReview\n未翻译/跳过：$skipped\n输出文件：${result.resultFilePath}\n\n导出为独立文件，没有修改游戏原文件。', user: false);
+    } catch (error) {
+      await _recordAgentEvent('agent_pipeline_failed', '流水线中断：$error');
+      _addMessage('全自动流水线中断：$error\n已完成批次由原翻译任务保存；可重新启动继续未完成条目。', user: false, error: true);
+    } finally {
+      if (mounted) setState(() { _sending = false; _activeToolLabel = null; });
+    }
+  }
+
   Future<void> _runLocalAudit() async {
     if (_sending) return;
     setState(() => _sending = true);
@@ -867,67 +931,48 @@ class _AgentPageState extends ConsumerState<AgentPage> {
   };
 
   Future<void> _showTools() async {
+    final hasProject = ref.read(projectSessionProvider).project != null;
     await showModalBottomSheet<void>(
-      context: context,
-      showDragHandle: true,
-      builder: (sheetContext) => SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
+      context: context, showDragHandle: true,
+      builder: (sheetContext) => SafeArea(child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text('Agent 工具', style: Theme.of(sheetContext).textTheme.titleLarge),
+          const SizedBox(height: 8),
+          ListTile(
+            leading: const Icon(Icons.auto_awesome),
+            title: const Text('全自动翻译'),
+            subtitle: const Text('翻译 → 本地检查 → AI 校对（按模式）→ 独立导出'),
+            enabled: hasProject && !_sending,
+            onTap: () { Navigator.pop(sheetContext); _runAutoPipeline(); },
+          ),
+          const Divider(),
+          ExpansionTile(
+            title: const Text('单步工具'),
             children: [
-              Text('Agent 工具', style: Theme.of(sheetContext).textTheme.titleLarge),
-              const SizedBox(height: 8),
-              ListTile(
-                leading: const Icon(Icons.folder_open),
-                title: const Text('分析当前项目'),
-                onTap: () {
-                  Navigator.pop(sheetContext);
-                  _controller.text = '请分析当前项目的引擎、文本数量、翻译进度和潜在风险。';
-                  _send();
-                },
-              ),
-              ListTile(
-                leading: const Icon(Icons.play_circle_outline),
-                title: const Text('开始翻译当前项目'),
-                onTap: () {
-                  Navigator.pop(sheetContext);
-                  _requestTranslation();
-                },
-              ),
-              ListTile(
-                leading: const Icon(Icons.fact_check_outlined),
-                title: const Text('AI 抽查校对'),
-                onTap: () {
-                  Navigator.pop(sheetContext);
-                  _runAiProofread();
-                },
-              ),
-              ListTile(
-                leading: const Icon(Icons.spellcheck),
-                title: const Text('本地术语检查'),
-                onTap: () {
-                  Navigator.pop(sheetContext);
-                  _runLocalAudit();
-                },
-              ),
-              ListTile(
-                leading: const Icon(Icons.rule_folder_outlined),
-                title: const Text('翻译质量建议'),
-                onTap: () {
-                  Navigator.pop(sheetContext);
-                  _controller.text = '请根据当前项目样例，检查译文质量、语气、漏译和控制符风险，并给出优先级建议。';
-                  _send();
-                },
-              ),
+              ListTile(leading: const Icon(Icons.folder_open), title: const Text('分析当前项目'),
+                enabled: hasProject && !_sending,
+                onTap: () { Navigator.pop(sheetContext); _controller.text = '请分析当前项目的引擎、文本数量、翻译进度和潜在风险。'; _send(); }),
+              ListTile(leading: const Icon(Icons.play_circle_outline), title: const Text('开始翻译当前项目'),
+                enabled: hasProject && !_sending,
+                onTap: () { Navigator.pop(sheetContext); _requestTranslation(); }),
+              ListTile(leading: const Icon(Icons.fact_check_outlined), title: const Text('质量检查'),
+                subtitle: const Text('本地规则筛查并由 AI 检查可疑译文'),
+                enabled: hasProject && !_sending,
+                onTap: () { Navigator.pop(sheetContext); _runAiProofread(); }),
+              ListTile(leading: const Icon(Icons.spellcheck), title: const Text('本地术语检查'),
+                enabled: hasProject && !_sending,
+                onTap: () { Navigator.pop(sheetContext); _runLocalAudit(); }),
             ],
           ),
-        ),
-      ),
+          if (!hasProject) const Padding(
+            padding: EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+            child: Text('请先选择游戏项目'),
+          ),
+        ]),
+      )),
     );
   }
-
 
   Widget _buildTaskWorkbench(ThemeData theme) {
     final completed = _taskEvents.where((item) => item.status == '已完成').length;
