@@ -65,6 +65,7 @@ class _TranslationPageState extends ConsumerState<TranslationPage> {
   int total = 0;
   int _glossaryHits = 0;
   int _cacheHits = 0;
+  int _deduplicatedHits = 0;
   int _requestBatches = 0;
   int _cacheWrites = 0;
   int _cacheWriteFailures = 0;
@@ -293,7 +294,7 @@ class _TranslationPageState extends ConsumerState<TranslationPage> {
     _control = control;
     _translationStartedAt = DateTime.now();
     if (retryOnly == null) _failedEntryIndexes = [];
-    setState(() { running = true; paused = false; completed = 0; total = entriesToTranslate.length; _glossaryHits = 0; _cacheHits = 0; _requestBatches = 0; _cacheWrites = 0; _cacheWriteFailures = 0; _cacheWriteSkipped = 0; _cacheWriteError = null; message = retryOnly == null ? '正在准备翻译…' : '正在重新翻译 ${entriesToTranslate.length} 条失败文本…'; messageOk = null; });
+    setState(() { running = true; paused = false; completed = 0; total = entriesToTranslate.length; _glossaryHits = 0; _cacheHits = 0; _deduplicatedHits = 0; _requestBatches = 0; _cacheWrites = 0; _cacheWriteFailures = 0; _cacheWriteSkipped = 0; _cacheWriteError = null; message = retryOnly == null ? '正在准备翻译…' : '正在重新翻译 ${entriesToTranslate.length} 条失败文本…'; messageOk = null; });
     try {
       await _recordTaskEvent(
         taskId: taskId,
@@ -346,6 +347,7 @@ class _TranslationPageState extends ConsumerState<TranslationPage> {
           if (mounted) setState(() {
             _glossaryHits = stats.glossaryHits;
             _cacheHits = stats.cacheHits;
+            _deduplicatedHits = stats.deduplicatedHits;
             _requestBatches = stats.apiRequests;
             _cacheWrites = stats.cacheWrites;
             _cacheWriteFailures = stats.cacheWriteFailures;
@@ -577,6 +579,7 @@ class _TranslationPageState extends ConsumerState<TranslationPage> {
         Wrap(spacing: 14, runSpacing: 4, children: [
           Text('术语命中 $_glossaryHits', style: Theme.of(context).textTheme.bodySmall),
           Text('缓存命中 $_cacheHits', style: Theme.of(context).textTheme.bodySmall),
+          Text('去重复用 $_deduplicatedHits', style: Theme.of(context).textTheme.bodySmall),
           Text('实际 API 请求 $_requestBatches', style: Theme.of(context).textTheme.bodySmall),
           Text('缓存写入 $_cacheWrites', style: Theme.of(context).textTheme.bodySmall),
           if (_cacheWriteFailures > 0)
