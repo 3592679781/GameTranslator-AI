@@ -127,6 +127,15 @@ class TranslationService {
           : true;
       return cacheWriteEnabled!;
     }
+    void publishStats() => onStats?.call(TranslationStats(
+      glossaryHits: glossaryHits,
+      cacheHits: cacheHits,
+      apiRequests: apiRequests,
+      cacheWrites: cacheWrites,
+      cacheWriteFailures: cacheWriteFailures,
+      cacheWriteSkipped: cacheWriteSkipped,
+      cacheWriteError: cacheWriteError,
+    ));
     Future<void> persistCache({
       required String source,
       required String target,
@@ -153,15 +162,7 @@ class TranslationService {
       }
       publishStats();
     }
-    void publishStats() => onStats?.call(TranslationStats(
-      glossaryHits: glossaryHits,
-      cacheHits: cacheHits,
-      apiRequests: apiRequests,
-      cacheWrites: cacheWrites,
-      cacheWriteFailures: cacheWriteFailures,
-      cacheWriteSkipped: cacheWriteSkipped,
-      cacheWriteError: cacheWriteError,
-    ));
+
     final allUntranslated = output.where((entry) => entry.target?.isNotEmpty != true)
         .map((entry) => TranslationTextNormalizer.normalize(entry.source)).where((source) => source.isNotEmpty).toSet().toList();
     final lockedTranslations = _cache is LockAwareTranslationCache
