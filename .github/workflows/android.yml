@@ -153,6 +153,11 @@ jobs:
                   MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "game_translator_ai/apk_signing")
                       .setMethodCallHandler { call, result ->
                           when (call.method) {
+                              "inspectApk" -> try {
+                                  result.success(apkSigningBridge.inspectApk(call.argument<String>("apkPath")))
+                              } catch (error: Throwable) {
+                                  result.error("APK_INSPECTION_FAILED", error.message, error.stackTraceToString())
+                              }
                               "signAndVerifyApk" -> apkSigningBridge.signAndVerify(
                                   call.argument<String>("inputPath"),
                                   call.argument<String>("outputPath"),
