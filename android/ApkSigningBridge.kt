@@ -138,6 +138,29 @@ class ApkSigningBridge(private val activity: Activity) {
         }
     }
 
+    fun inspectApk(apkPath: String?): Map<String, Any?> {
+        if (apkPath.isNullOrBlank()) throw IllegalArgumentException("APK 路径为空")
+        val apk = File(apkPath)
+        if (!apk.isFile || apk.length() < 22L) throw IllegalArgumentException("APK 不存在或文件不完整")
+        @Suppress("DEPRECATION")
+        val info = activity.packageManager.getPackageArchiveInfo(
+            apk.absolutePath,
+            android.content.pm.PackageManager.GET_META_DATA
+        ) ?: throw IllegalStateException("Android 无法解析该 APK，文件可能损坏或不是有效安装包")
+        val appInfo = info.applicationInfo
+        appInfo.sourceDir = apk.absolutePath
+        appInfo.publicSourceDir = apk.absolutePath
+        val label = activity.packageManager.getApplicationLabel(appInfo).toString()
+        return mapOf(
+            "label" to label,
+            "packageName" to info.packageName,
+            "versionName" to info.versionName,
+            "versionCode" to if (Build.VERSION.SDK_INT >= 28) info.longVersionCode else @Suppress("DEPRECATION") info.versionCode.toLong(),
+            "minSdk" to if (Build.VERSION.SDK_INT >= 24) appInfo.minSdkVersion else null,
+            "targetSdk" to appInfo.targetSdkVersion
+        )
+    }
+
     fun installApk(apkPath: String?): Map<String, String> {
         if (apkPath.isNullOrBlank()) throw IllegalArgumentException("APK 路径为空")
         val apk = File(apkPath)
