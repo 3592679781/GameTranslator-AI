@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'package:dio/dio.dart';
 
 import '../../core/models/entry.dart';
 import '../../core/storage/glossary_repository.dart';
@@ -124,9 +125,11 @@ class AgentProofreadSuggestion {
 }
 
 class AgentRunControl {
-  bool _cancelled = false;
-  bool get isCancelled => _cancelled;
-  void cancel() => _cancelled = true;
+  final CancelToken cancelToken = CancelToken();
+  bool get isCancelled => cancelToken.isCancelled;
+  void cancel() {
+    if (!cancelToken.isCancelled) cancelToken.cancel('Agent task cancelled by user');
+  }
 }
 
 class AgentToolLoopResult {
@@ -171,6 +174,7 @@ class AgentToolLoop {
       final response = await client.completeWithTools(
         messages: transcript,
         tools: AgentToolProtocol.openAiTools,
+        cancelToken: control.cancelToken,
       );
       transcript.add({'role':'assistant', ...response.rawMessage});
       if (!response.hasToolCalls) {
