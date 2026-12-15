@@ -40,13 +40,17 @@ class AgentProjectContext {
     ].join('\n');
   }
 
-  List<AgentQualityFinding> qualityCandidates({int limit = 20}) {
+  Future<List<AgentQualityFinding>> qualityCandidates({int limit = 20, int scanLimit = 5000}) async {
     final findings = <AgentQualityFinding>[];
     final tokenPattern = RegExp(r'\{[^{}]+\}|%[A-Za-z0-9_]+%|<[^>]+>|\\[A-Za-z_]+');
     final numberPattern = RegExp(r'\d+(?:[.,]\d+)?');
+    var scanned = 0;
     for (final entry in entries) {
       final target = entry.target?.trim();
       if (target == null || target.isEmpty) continue;
+      if (scanned >= scanLimit) break;
+      scanned++;
+      if (scanned % 250 == 0) await Future<void>.delayed(Duration.zero);
       final reasons = <String>[];
       final sourceTokens = tokenPattern.allMatches(entry.source).map((m) => m.group(0)!).toList();
       final targetTokens = tokenPattern.allMatches(target).map((m) => m.group(0)!).toList();
