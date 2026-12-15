@@ -49,7 +49,7 @@ class CacheUsage {
       : '${(bytes / (1024 * 1024)).toStringAsFixed(1)} MB';
 }
 
-class TranslationMemoryRepository implements TranslationCache, LockAwareTranslationCache, GlossaryAwareTranslationCache {
+class TranslationMemoryRepository implements TranslationCache, LockAwareTranslationCache, GlossaryAwareTranslationCache, TranslationCacheWritePolicy {
   TranslationMemoryRepository(this.database);
   final AppDatabase database;
   String _projectId = 'global';
@@ -154,6 +154,9 @@ class TranslationMemoryRepository implements TranslationCache, LockAwareTranslat
   }
 
   @override
+  @override
+  Future<bool> canWrite() async => (await loadPolicy()).mode != CacheRetentionMode.none;
+
   Future<void> save(String source, String target, String sourceLanguage, String targetLanguage, String model) async {
     final normalized = TranslationTextNormalizer.normalize(source);
     if (normalized.isEmpty || target.trim().isEmpty) return;
