@@ -580,7 +580,6 @@ class _ProjectsPageState extends ConsumerState<ProjectsPage> {
              onPressed: busy || renpyApkImport == null ? null : _rebuildRenpyApk,
              icon: const Icon(Icons.build_outlined),
              label: const Text('重建并签名 APK'),
-           )),
           )),
           if (renpySignedApk != null) ...[
             const SizedBox(height: 8),
