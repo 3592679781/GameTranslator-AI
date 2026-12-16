@@ -445,18 +445,33 @@ class TranslationPageState extends ConsumerState<TranslationPage> {
           unawaited(ForegroundTranslationService.updateProgress(done, count).catchError((_) {}));
         },
         onBatchCompleted: (updated) async {
-          final merged = [...ref.read(projectSessionProvider).entries];
+          // TranslationService supplies a full snapshot for concurrency safety,
+          // but persist only rows that actually changed. Rewriting the entire
+          // 10k+ row project after every batch caused quadratic SQLite work.
+          final latest = ref.read(projectSessionProvider).entries;
+          final merged = [...latest];
+          final changed = <TranslationEntry>[];
           for (var i = 0; i < updated.length && i < entryIndexes.length; i++) {
-            merged[entryIndexes[i]] = updated[i];
+            final targetIndex = entryIndexes[i];
+            if (targetIndex < 0 || targetIndex >= merged.length) continue;
+            final candidate = updated[i];
+            final previous = merged[targetIndex];
+            if (previous.target == candidate.target &&
+                previous.status == candidate.status) {
+              continue;
+            }
+            merged[targetIndex] = candidate;
+            changed.add(candidate);
           }
+          if (changed.isEmpty) return;
           ref.read(projectSessionProvider.notifier).updateEntries(merged);
-          await repository.saveEntries(projectId, merged);
+          await repository.saveEntries(projectId, changed);
           await _recordTaskEvent(
             taskId: taskId,
             projectId: projectId,
             projectName: project.name,
             event: 'batch_saved',
-            message: '已安全保存翻译批次。',
+            message: '已增量保存本批 ${changed.length} 条变化译文。',
             completed: merged.where((entry) => entry.target?.isNotEmpty == true).length,
             total: merged.length,
           );
