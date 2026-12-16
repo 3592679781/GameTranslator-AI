@@ -171,6 +171,32 @@ void main() {
       expect(findings.single.reasons.join(' '), contains('数字'));
     });
 
+    test('never selects manually edited entries for automatic QA', () async {
+      final context = AgentProjectContext(
+        entries: [
+          const TranslationEntry(
+            id: 'manual',
+            file: 'script.rpy',
+            locator: 'line 1',
+            source: 'Hello {player}',
+            target: '你好 {player}',
+            status: EntryStatus.edited,
+          ),
+          const TranslationEntry(
+            id: 'translated',
+            file: 'script.rpy',
+            locator: 'line 2',
+            source: 'Hello {player}',
+            target: '你好',
+            status: EntryStatus.translated,
+          ),
+        ],
+      );
+
+      final findings = await context.qualityCandidates();
+      expect(findings.map((item) => item.entry.id), ['translated']);
+    });
+
     test('does not flag entries without applicable glossary terms', () {
       final context = AgentProjectContext(
         entries: [
