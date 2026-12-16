@@ -218,17 +218,16 @@ class _TranslatedFilesPageState extends ConsumerState<TranslatedFilesPage> {
         IconButton(tooltip: '打开下载目录', onPressed: _openFolder, icon: const Icon(Icons.folder_open)),
       ],
     ),
-    bottom: PreferredSize(
-      preferredSize: const Size.fromHeight(44),
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
-        child: Align(alignment: Alignment.centerLeft, child: Text(
-          '导入到当前项目：点右上角下载图标，选择 translation_result.json。不要选择「替换说明.txt」。',
-          style: Theme.of(context).textTheme.bodySmall,
-        )),
-      ),
-    ),
-    body: FutureBuilder<List<Map<String, dynamic>>>(
+    body: Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
+          child: Align(alignment: Alignment.centerLeft, child: Text(
+            '导入到当前项目：点右上角下载图标，选择 translation_result.json。不要选择「替换说明.txt」。',
+            style: Theme.of(context).textTheme.bodySmall,
+          )),
+        ),
+        Expanded(child: FutureBuilder<List<Map<String, dynamic>>>(
       future: _filesFuture,
       builder: (context, snapshot) {
         if (snapshot.connectionState == ConnectionState.waiting) {
@@ -284,6 +283,8 @@ class _TranslatedFilesPageState extends ConsumerState<TranslatedFilesPage> {
           ),
         );
       },
+    )),
+      ],
     ),
   );
 }
