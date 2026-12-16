@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -109,7 +110,58 @@ class SettingsRepository {
   static const _regionKey = 'translation_region';
   static const _agentModelKey = 'agent_model_settings_v1';
   static const _agentConversationsKey = 'agent_conversations_v1';
+  static const _agentConversationIndexKey = 'agent_conversation_index_v2';
+  static const _agentConversationPrefix = 'agent_conversation_v2_';
   static const _agentDailyUsageKey = 'agent_daily_usage_v1';
+  Future<void> _agentConversationQueue = Future<void>.value();
+
+  String _agentConversationStorageKey(String id) =>
+      '$_agentConversationPrefix${base64Url.encode(utf8.encode(id)).replaceAll('=', '')}';
+
+  Future<T> _serializeAgentConversationOperation<T>(Future<T> Function() action) {
+    final completer = Completer<T>();
+    _agentConversationQueue = _agentConversationQueue.then((_) async {
+      try { completer.complete(await action()); }
+      catch (error, stack) { completer.completeError(error, stack); }
+    });
+    return completer.future;
+  }
+
+  Future<List<Map<String, dynamic>>> _readAgentConversationIndex() async {
+    final raw = await _storage.read(key: _agentConversationIndexKey);
+    if (raw == null || raw.isEmpty) return [];
+    final decoded = jsonDecode(raw);
+    if (decoded is! List) return [];
+    return decoded.whereType<Map>().map((item) => Map<String, dynamic>.from(item)).toList();
+  }
+
+  Future<void> _migrateAgentConversationHistoryIfNeeded() async {
+    final index = await _storage.read(key: _agentConversationIndexKey);
+    if (index != null && index.isNotEmpty) return;
+    final legacy = await _storage.read(key: _agentConversationsKey);
+    if (legacy == null || legacy.isEmpty) {
+      await _storage.write(key: _agentConversationIndexKey, value: '[]');
+      return;
+    }
+    try {
+      final decoded = jsonDecode(legacy);
+      if (decoded is! List) throw const FormatException('legacy history is not a list');
+      final conversations = decoded.whereType<Map>()
+          .map((item) => AgentConversation.fromJson(Map<String, dynamic>.from(item)))
+          .toList()
+        ..sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
+      final retained = conversations.take(100).toList();
+      for (final conversation in retained) {
+        await _storage.write(key: _agentConversationStorageKey(conversation.id), value: jsonEncode(conversation.toJson()));
+      }
+      await _storage.write(key: _agentConversationIndexKey, value: jsonEncode(retained.map((item) => {
+        'id': item.id, 'title': item.title, 'updatedAt': item.updatedAt,
+      }).toList()));
+      await _storage.delete(key: _agentConversationsKey);
+    } catch (_) {
+      await _storage.write(key: _agentConversationIndexKey, value: '[]');
+    }
+  }
 
   Future<int> loadAgentDailyCalls() async {
     final raw = await _storage.read(key: _agentDailyUsageKey);
@@ -130,29 +182,52 @@ class SettingsRepository {
     return calls;
   }
 
-  Future<List<AgentConversation>> loadAgentConversations() async {
-    final raw = await _storage.read(key: _agentConversationsKey);
-    if (raw == null || raw.isEmpty) return const [];
-    final decoded = jsonDecode(raw);
-    if (decoded is! List) throw const FormatException('Agent 对话历史格式无效');
-    return decoded.whereType<Map>().map((e) => AgentConversation.fromJson(Map<String,dynamic>.from(e))).toList()
-      ..sort((a,b) => b.updatedAt.compareTo(a.updatedAt));
-  }
+  Future<List<AgentConversation>> loadAgentConversations() =>
+      _serializeAgentConversationOperation(() async {
+        await _migrateAgentConversationHistoryIfNeeded();
+        final index = await _readAgentConversationIndex();
+        final conversations = <AgentConversation>[];
+        for (final item in index) {
+          final id = item['id']?.toString() ?? '';
+          if (id.isEmpty) continue;
+          try {
+            final raw = await _storage.read(key: _agentConversationStorageKey(id));
+            if (raw == null || raw.isEmpty) continue;
+            final decoded = jsonDecode(raw);
+            if (decoded is Map) conversations.add(AgentConversation.fromJson(Map<String, dynamic>.from(decoded)));
+          } catch (_) {}
+        }
+        conversations.sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
+        return conversations;
+      });
 
-  Future<void> saveAgentConversation(AgentConversation conversation) async {
-    final items = await loadAgentConversations();
-    items.removeWhere((item) => item.id == conversation.id);
-    items.add(conversation);
-    items.sort((a,b) => b.updatedAt.compareTo(a.updatedAt));
-    if (items.length > 100) items.removeRange(100, items.length);
-    await _storage.write(key: _agentConversationsKey, value: jsonEncode(items.map((e)=>e.toJson()).toList()));
-  }
+  Future<void> saveAgentConversation(AgentConversation conversation) =>
+      _serializeAgentConversationOperation(() async {
+        await _migrateAgentConversationHistoryIfNeeded();
+        final index = await _readAgentConversationIndex();
+        await _storage.write(key: _agentConversationStorageKey(conversation.id), value: jsonEncode(conversation.toJson()));
+        index.removeWhere((item) => item['id']?.toString() == conversation.id);
+        index.add({'id': conversation.id, 'title': conversation.title, 'updatedAt': conversation.updatedAt});
+        index.sort((a, b) => ((b['updatedAt'] as num?)?.toInt() ?? 0).compareTo((a['updatedAt'] as num?)?.toInt() ?? 0));
+        if (index.length > 100) {
+          final removed = index.skip(100).toList();
+          index.removeRange(100, index.length);
+          for (final item in removed) {
+            final id = item['id']?.toString() ?? '';
+            if (id.isNotEmpty) await _storage.delete(key: _agentConversationStorageKey(id));
+          }
+        }
+        await _storage.write(key: _agentConversationIndexKey, value: jsonEncode(index));
+      });
 
-  Future<void> deleteAgentConversation(String id) async {
-    final items = await loadAgentConversations();
-    items.removeWhere((item) => item.id == id);
-    await _storage.write(key: _agentConversationsKey, value: jsonEncode(items.map((e)=>e.toJson()).toList()));
-  }
+  Future<void> deleteAgentConversation(String id) =>
+      _serializeAgentConversationOperation(() async {
+        await _migrateAgentConversationHistoryIfNeeded();
+        final index = await _readAgentConversationIndex();
+        index.removeWhere((item) => item['id']?.toString() == id);
+        await _storage.delete(key: _agentConversationStorageKey(id));
+        await _storage.write(key: _agentConversationIndexKey, value: jsonEncode(index));
+      });
 
   static const _agentUndoKey = 'agent_undo_snapshots_v1';
   static const _agentTaskCheckpointsKey = 'agent_task_checkpoints_v1';
