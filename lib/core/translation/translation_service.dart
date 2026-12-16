@@ -410,7 +410,7 @@ class TranslationService {
       for (var i = 0; i < workerCount; i++) worker(),
     ]);
     if (failedIndexes.isNotEmpty) {
-      throw TranslationBatchException(failedIndexes.toList()..sort(), firstBatchError);
+      throw TranslationBatchException(failedIndexes.toList()..sort(), firstBatchError!);
     }
     return output;
   }
