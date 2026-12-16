@@ -37,6 +37,7 @@ class AgentPageState extends ConsumerState<AgentPage> {
   AgentRunControl? _activeRunControl;
   String? _activeToolLabel;
   bool _hasPendingCheckpoint = false;
+  bool _lastProofreadAppliedChanges = false;
   int _activeTaskStep = 0;
   final List<_AgentTaskEvent> _taskEvents = [];
   final Map<String, TranslationEntry> _agentUndoEntries = {};
@@ -708,6 +709,7 @@ class AgentPageState extends ConsumerState<AgentPage> {
       return false;
     }
     setState(() => _sending = true);
+    _lastProofreadAppliedChanges = false;
     try {
       final projectContext = await _loadContext();
       final currentEntries = projectContext.entries;
@@ -864,10 +866,10 @@ class AgentPageState extends ConsumerState<AgentPage> {
             if (!retryable || attempt == 2) break;
             await _recordAgentEvent(
               'agent_proofread_batch_retry',
-              '第 \${batchIndex + 1} 批校对遇到临时网络/API错误，准备第 \${attempt + 2} 次尝试：$error',
+              '第 ${batchIndex + 1} 批校对遇到临时网络/API错误，准备第 ${attempt + 2} 次尝试：$error',
             );
             if (mounted) {
-              setState(() => _activeToolLabel = '第 \${batchIndex + 1} 批暂时失败，正在重试（\${attempt + 2}/3）');
+              setState(() => _activeToolLabel = '第 ${batchIndex + 1} 批暂时失败，正在重试（${attempt + 2}/3）');
             }
             await Future<void>.delayed(Duration(seconds: attempt + 1));
           }
@@ -925,7 +927,7 @@ class AgentPageState extends ConsumerState<AgentPage> {
         ].where((value) => !completedBatches.contains(value ~/ 5)).toList();
         if (offsets.isEmpty) continue;
         final doneBefore = completedBatches.length * 5;
-        setState(() => _activeToolLabel = '并发 AI 校对中 $doneBefore / \${findings.length}（每次最多 2 批）');
+        setState(() => _activeToolLabel = '并发 AI 校对中 $doneBefore / ${findings.length}（每次最多 2 批）');
         final results = await Future.wait(offsets.map(processQaBatch));
         Object? firstBatchError;
         for (final result in results) {
@@ -1222,6 +1224,7 @@ class AgentPageState extends ConsumerState<AgentPage> {
       final projectId = repository.projectIdFor(project.rootUri);
       await repository.saveEntries(projectId, updates);
       ref.read(projectSessionProvider.notifier).updateEntries(updatedSessionEntries);
+      _lastProofreadAppliedChanges = true;
       await _recordAgentEvent('agent_proofread_applied', '用户确认应用 AI 校对建议；已更新 ${updates.length} 条应用内译文记录。');
       await settingsRepository.clearAgentTaskCheckpoint('qa-$_conversationId');
       _addMessage('已应用 ${updates.length} 条校对建议到应用内译文记录。游戏原文件没有被覆盖；如需生成游戏文件，请到翻译/导出流程继续操作。', user: false);
@@ -1295,7 +1298,7 @@ class AgentPageState extends ConsumerState<AgentPage> {
         qualityContext = AgentProjectContext(projectName: project.name, engineName: project.engineName, entries: entries, glossary: glossary);
         findings = await qualityContext.qualityCandidates(limit: entries.length.clamp(1, 50000), scanLimit: entries.length);
         pendingReview = findings.length;
-        if (mode != AgentMode.fast && widget.onWriteBackGame != null) {
+        if (mode != AgentMode.fast && _lastProofreadAppliedChanges && widget.onWriteBackGame != null) {
           final shouldWriteBack = await showDialog<bool>(
             context: context,
             builder: (dialogContext) => AlertDialog(
