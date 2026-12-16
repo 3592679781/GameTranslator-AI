@@ -117,6 +117,14 @@ jobs:
               text = text.replace('pluginManagement {', 'pluginManagement {\n    plugins { id("com.chaquo.python") version "17.2.0" }', 1)
           if 'https://chaquo.com/maven' not in text:
               text = text.replace('repositories {', 'repositories {\n        maven { url = uri("https://chaquo.com/maven") }', 1)
+          # Put mirrors before Maven Central to mitigate transient HTTP 429s.
+          mirror_lines = '''
+                  maven { url = uri("https://maven.aliyun.com/repository/central") }
+                  maven { url = uri("https://maven.aliyun.com/repository/google") }
+                  maven { url = uri("https://maven.aliyun.com/repository/gradle-plugin") }
+          '''
+          if 'maven.aliyun.com/repository/central' not in text:
+              text = text.replace('repositories {', 'repositories {' + mirror_lines)
           settings.write_text(text)
           app = Path('build_app/android/app/build.gradle.kts')
           text = app.read_text()
@@ -320,9 +328,31 @@ jobs:
       - name: Test
         working-directory: build_app
         run: flutter test
+      - name: Cache Gradle dependencies
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ runner.os }}-${{ hashFiles('**/*.gradle*', '**/gradle-wrapper.properties') }}
+          restore-keys: |
+            gradle-${{ runner.os }}-
       - name: Build release APK
         working-directory: build_app
-        run: flutter build apk --release
+        run: |
+          for attempt in 1 2 3 4; do
+            echo "Gradle release build attempt ${attempt}/4"
+            if flutter build apk --release; then
+              exit 0
+            fi
+            if [ "${attempt}" -lt 4 ]; then
+              delay=$((attempt * 20))
+              echo "Dependency download/build failed; retrying in ${delay}s"
+              sleep "${delay}"
+            fi
+          done
+          echo "Release APK build failed after 4 attempts"
+          exit 1
       - name: Sign and verify release APK
         if: github.event_name != 'pull_request'
         env:
