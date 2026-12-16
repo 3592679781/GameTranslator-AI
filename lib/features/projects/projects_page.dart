@@ -205,6 +205,7 @@ class _ProjectsPageState extends ConsumerState<ProjectsPage> {
 
   Future<void> _extractRenpyApk() async {
     if (busy) return;
+    var shouldAutoExtractText = false;
     setState(() { busy = true; message = null; renpyApkReport = '等待选择 APK…'; });
     try {
       final result = await ref.read(safGameProjectServiceProvider).extractRenpyApk(
@@ -248,14 +249,38 @@ class _ProjectsPageState extends ConsumerState<ProjectsPage> {
       if (apkProject != null) {
         ref.read(projectSessionProvider.notifier).setProject(apkProject);
         ref.read(projectSessionProvider.notifier).setEntries([]);
+        shouldAutoExtractText = true;
       }
     } catch (error) {
       if (mounted) setState(() => renpyApkReport = 'APK 提取失败：$error');
     } finally {
       if (mounted) setState(() => busy = false);
     }
+    // Continue the common Ren'Py path automatically: unpack embedded RPA
+    // archives, create translation templates from compiled .rpyc scripts,
+    // then load the generated .rpy files into the project database.
+    if (shouldAutoExtractText && mounted) {
+      final workspace = renpyApkWorkspace;
+      if (workspace == null) return;
+      setState(() { busy = true; renpyApkReport = 'APK 已解包，正在自动扫描并解包 RPA…'; });
+      try {
+        final rpaResults = await ref.read(safGameProjectServiceProvider).extractRenpyRpaArchives(workspace);
+        if (mounted) setState(() => renpyApkReport = 'APK 资源已解包；RPA 归档 ${rpaResults.length} 个。正在从 .rpyc 生成对白/选项翻译模板…');
+      } catch (error) {
+        if (mounted) setState(() => renpyApkReport = 'RPA 自动解包提示：$error；继续提取现有脚本。');
+      }
+      try {
+        const channel = MethodChannel('game_translator_ai/renpy');
+        await channel.invokeMethod<String>('extractRpycTranslations', {'workspace': workspace.path, 'language': 'chinese'});
+      } catch (error) {
+        if (mounted) setState(() => renpyApkReport = '部分 .rpyc 未能自动反编译：$error；仍会尝试读取 APK 中已有的 .rpy 翻译脚本。');
+      } finally {
+        if (mounted) setState(() => busy = false);
+      }
+      if (mounted) await _extract();
+      if (mounted) setState(() => renpyApkReport = '${renpyApkReport ?? ''}\n自动流程结束：已读取项目翻译模板。现在可翻译文本；完成后点击「重建并签名 APK」。');
+    }
   }
-
   Future<void> _rebuildRenpyApk() async {
     final imported = renpyApkImport;
     if (busy || imported == null) return;
