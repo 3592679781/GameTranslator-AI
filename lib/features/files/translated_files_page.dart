@@ -105,17 +105,14 @@ class _TranslatedFilesPageState extends ConsumerState<TranslatedFilesPage> {
       }
       final decoded = jsonDecode(await selectedFile.readAsString(encoding: utf8));
       if (decoded is! Map<String, dynamic> ||
-          decoded['app'] != 'GameTranslator-AI' ||
           decoded['entries'] is! List) {
-        throw const FormatException('文件不是 GameTranslator-AI 导出的 translation_result.json。');
+        throw const FormatException('无法识别此译文文件：需要包含 entries 数组的 JSON。');
       }
       final session = ref.read(projectSessionProvider);
       final project = session.project;
       if (project == null) throw StateError('请先到「项目」页面选择目标游戏项目，再导入译文。');
       final engineId = decoded['engineId']?.toString();
-      if (engineId != null && engineId.isNotEmpty && engineId != project.engineId) {
-        throw StateError('译文引擎为 $engineId，当前项目引擎为 ${project.engineId}，为避免错写已停止导入。');
-      }
+      final engineMismatch = engineId != null && engineId.isNotEmpty && engineId != project.engineId;
       final repository = ref.read(entryRepositoryProvider);
       final projectId = repository.projectIdFor(project.rootUri);
       final current = session.entries.isNotEmpty
@@ -124,14 +121,19 @@ class _TranslatedFilesPageState extends ConsumerState<TranslatedFilesPage> {
       if (current.isEmpty) throw StateError('当前项目还没有提取文本，无法匹配译文定位信息。');
 
       final queues = <String, List<int>>{};
+      final sourceQueues = <String, List<int>>{};
       for (var i = 0; i < current.length; i++) {
         final entry = current[i];
         queues.putIfAbsent(_entryKey(entry.file, entry.locator, entry.source), () => []).add(i);
+        sourceQueues.putIfAbsent(entry.source, () => []).add(i);
       }
       final updated = [...current];
       var imported = 0;
       var unmatched = 0;
       var protectedManual = 0;
+      var exactMatched = 0;
+      var sourceMatched = 0;
+      var ambiguous = 0;
       final rows = decoded['entries'] as List<dynamic>;
       for (final raw in rows) {
         if (raw is! Map) { unmatched++; continue; }
@@ -143,12 +145,26 @@ class _TranslatedFilesPageState extends ConsumerState<TranslatedFilesPage> {
           unmatched++;
           continue;
         }
-        final candidates = queues[_entryKey(file, locator, source)];
-        if (candidates == null || candidates.isEmpty) {
-          unmatched++;
-          continue;
+        final exactCandidates = queues[_entryKey(file, locator, source)];
+        int? index;
+        if (exactCandidates != null && exactCandidates.isNotEmpty) {
+          index = exactCandidates.removeAt(0);
+          sourceQueues[source]?.remove(index);
+          exactMatched++;
+        } else {
+          final sourceCandidates = sourceQueues[source];
+          if (sourceCandidates == null || sourceCandidates.isEmpty) {
+            unmatched++;
+            continue;
+          }
+          if (sourceCandidates.length != 1) {
+            ambiguous++;
+            unmatched++;
+            continue;
+          }
+          index = sourceCandidates.removeAt(0);
+          sourceMatched++;
         }
-        final index = candidates.removeAt(0);
         final existing = updated[index];
         if (existing.status == EntryStatus.edited && existing.target?.trim().isNotEmpty == true) {
           protectedManual++;
@@ -161,14 +177,26 @@ class _TranslatedFilesPageState extends ConsumerState<TranslatedFilesPage> {
         imported++;
       }
       if (imported == 0) {
-        throw StateError('没有匹配并导入任何译文（未匹配 $unmatched 条，受保护的手动修改 $protectedManual 条）。请确认选择的是同一游戏项目的导出文件。');
+        throw StateError('没有匹配并导入任何译文（未匹配 $unmatched 条，其中重复原文无法安全判断 $ambiguous 条，受保护的手动修改 $protectedManual 条）。请确认当前项目已提取文本，并选择对应游戏的译文文件。');
       }
+      final confirm = await showDialog<bool>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: const Text('确认导入译文'),
+          content: Text('目标项目：${project.name}\\n文件条目：${rows.length}\\n可导入：$imported 条\\n精确定位匹配：$exactMatched 条\\n按唯一原文恢复：$sourceMatched 条\\n未匹配：$unmatched 条\\n重复原文无法判断：$ambiguous 条\\n保留手动修改：$protectedManual 条\\n${engineMismatch ? '\\n警告：文件引擎为 $engineId，当前项目为 ${project.engineId}。' : ''}\\n\\n只有确认后才会写入当前项目；手动编辑过的译文不会被覆盖。'),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('取消')),
+            FilledButton(onPressed: () => Navigator.pop(dialogContext, true), child: const Text('确认导入')),
+          ],
+        ),
+      );
+      if (confirm != true) return;
       await repository.saveEntries(projectId, updated);
       ref.read(projectSessionProvider.notifier).updateEntries(updated);
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(
         duration: const Duration(seconds: 6),
-        content: Text('已导入 $imported 条译文；未匹配 $unmatched 条；保留手动修改 $protectedManual 条。现在可直接到翻译页或 Agent 重新校验，不需要重新机翻。'),
+        content: Text('已导入 $imported 条（精确匹配 $exactMatched，按唯一原文恢复 $sourceMatched）；未匹配 $unmatched 条；保留手动修改 $protectedManual 条。现在可直接到翻译页或 Agent 重新校验，不需要重新机翻。'),
       ));
     } catch (error) {
       if (!mounted) return;
@@ -187,6 +215,16 @@ class _TranslatedFilesPageState extends ConsumerState<TranslatedFilesPage> {
         IconButton(tooltip: '导入已有译文到当前项目', onPressed: _importTranslationJson, icon: const Icon(Icons.file_download_outlined)),
         IconButton(tooltip: '打开下载目录', onPressed: _openFolder, icon: const Icon(Icons.folder_open)),
       ],
+    ),
+    bottom: PreferredSize(
+      preferredSize: const Size.fromHeight(44),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
+        child: Align(alignment: Alignment.centerLeft, child: Text(
+          '导入到当前项目：点右上角下载图标，选择 translation_result.json。不要选择「替换说明.txt」。',
+          style: Theme.of(context).textTheme.bodySmall,
+        )),
+      ),
     ),
     body: FutureBuilder<List<Map<String, dynamic>>>(
       future: _filesFuture,
