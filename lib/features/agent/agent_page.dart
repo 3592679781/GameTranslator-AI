@@ -704,7 +704,10 @@ class _AgentPageState extends ConsumerState<AgentPage> {
     setState(() => _sending = true);
     try {
       final projectContext = await _loadContext();
-      final findings = await projectContext.qualityCandidates(limit: 20, scanLimit: 5000);
+      final findings = await projectContext.qualityCandidates(
+        limit: autoApply ? 5000 : 200,
+        scanLimit: 50000,
+      );
       if (findings.isEmpty) {
         _addMessage('本地规则没有筛出明显风险文本。没有命中不代表所有译文都完美。', user: false);
         return true;
@@ -725,7 +728,18 @@ class _AgentPageState extends ConsumerState<AgentPage> {
       if (settings.apiKey.trim().isEmpty) throw StateError('请先到「设置 → Agent 模型」配置独立 API Key。');
       final llmClient = LlmClient(settings.toLlmConfig());
       final agent = GameTranslationAgent(llmClient);
-      final suggestions = await agent.proofread(findings: findings, mode: _mode);
+      final suggestions = <AgentProofreadSuggestion>[];
+      for (var offset = 0; offset < findings.length; offset += 20) {
+        if (!mounted) return false;
+        final end = (offset + 20).clamp(0, findings.length).toInt();
+        if (mounted) {
+          setState(() => _activeToolLabel = 'AI 校对中 $end / ${findings.length}');
+        }
+        suggestions.addAll(await agent.proofread(
+          findings: findings.sublist(offset, end),
+          mode: _mode,
+        ));
+      }
       final route = llmClient.lastSuccessfulRoute ?? '${settings.provider} · ${settings.model}';
       if (mounted) setState(() => _modelLabel = '实际使用：$route');
       await _recordAgentEvent('agent_ai_proofread', 'AI 抽查校对完成；候选：${findings.length}；有效建议：${suggestions.length}；实际线路：$route；尝试线路：${llmClient.lastAttemptedRoutes.join(' → ')}。');
