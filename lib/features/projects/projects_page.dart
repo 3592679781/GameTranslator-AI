@@ -441,73 +441,6 @@ class _ProjectsPageState extends ConsumerState<ProjectsPage> {
     }
   }
 
-  Future<void> _extractRenpyRpa() async {
-    final workspace = renpyApkWorkspace;
-    if (busy || workspace == null) return;
-    setState(() { busy = true; renpyApkReport = '正在扫描已提取的 RPA 归档…'; });
-    try {
-      final results = await ref.read(safGameProjectServiceProvider).extractRenpyRpaArchives(
-        workspace,
-        onProgress: (completed, total, path) {
-          if (mounted) setState(() => renpyApkReport = 'RPA 解包 $completed / $total：$path');
-        },
-      );
-      if (!mounted) return;
-      setState(() {
-        renpyApkReport = results.isEmpty
-            ? '没有找到可解包的 .rpa 文件。'
-            : [
-                'RPA 解包完成。',
-                for (final item in results)
-                  '${item.archive.path.split(Platform.pathSeparator).last}：RPA ${item.extraction.version}，.rpy ${item.extraction.rpyCount} 个，.rpyc ${item.extraction.rpycCount} 个，${(item.extraction.totalBytes / (1024 * 1024)).toStringAsFixed(1)} MB',
-                '解包目录：${results.map((e) => e.directory.path).join('\n')}',
-                '说明：.rpyc 的对白/选项需通过下方离线提取按钮生成翻译模板。',
-              ].join('\n');
-      });
-    } catch (error) {
-      if (mounted) setState(() => renpyApkReport = 'RPA 解包失败：$error');
-    } finally {
-      if (mounted) setState(() => busy = false);
-    }
-  }
-
-  Future<void> _extractRenpyCompiledTranslations() async {
-    final workspace = renpyApkWorkspace;
-    if (busy || workspace == null) return;
-    setState(() { busy = true; renpyApkReport = '正在使用本地反编译器分析 .rpyc…'; });
-    var shouldLoadEntries = false;
-    try {
-      const channel = MethodChannel('game_translator_ai/renpy');
-      final raw = await channel.invokeMethod<String>('extractRpycTranslations', {
-        'workspace': workspace.path,
-        'language': 'chinese',
-      });
-      if (raw == null) throw StateError('本地反编译器没有返回结果');
-      final result = jsonDecode(raw) as Map<String, dynamic>;
-      final files = result['filesProcessed'] as int? ?? 0;
-      final dialogues = result['dialoguesFound'] as int? ?? 0;
-      final strings = result['stringsFound'] as int? ?? 0;
-      final warnings = (result['warnings'] as List<dynamic>? ?? const []).cast<String>();
-      shouldLoadEntries = dialogues + strings > 0;
-      if (!mounted) return;
-      setState(() {
-        renpyApkReport = [
-          '本地 .rpyc 翻译提取完成。',
-          '扫描编译脚本：$files 个',
-          '对白：$dialogues 条（写入 ${result['dialoguesWritten'] ?? 0} 条）',
-          '选项/界面字符串：$strings 条（写入 ${result['stringsWritten'] ?? 0} 条）',
-          '翻译模板：${result['translationDirectory'] ?? ''}',
-          if (warnings.isNotEmpty) '注意：${warnings.length} 个文件/项目出现警告。',
-          '下一步：读取生成的中文翻译模板。',
-        ].join('\n');
-      });
-    } catch (error) {
-      if (mounted) setState(() => renpyApkReport = '编译脚本提取失败：$error');
-    } finally {
-      if (mounted) setState(() => busy = false);
-    }
-    if (shouldLoadEntries && mounted) await _extract();
-  }
   Future<void> _removeProject() async {
     final current = project;
     if (current == null || busy) return;
@@ -643,9 +576,11 @@ class _ProjectsPageState extends ConsumerState<ProjectsPage> {
              label: const Text('重新扫描已有 .rpy 翻译脚本'),
            )),
            const SizedBox(height: 8),
-            onPressed: busy || renpyApkImport == null ? null : _rebuildRenpyApk,
-            icon: const Icon(Icons.build_outlined),
-            label: const Text('重建并签名 APK'),
+           SizedBox(width: double.infinity, child: FilledButton.tonalIcon(
+             onPressed: busy || renpyApkImport == null ? null : _rebuildRenpyApk,
+             icon: const Icon(Icons.build_outlined),
+             label: const Text('重建并签名 APK'),
+           )),
           )),
           if (renpySignedApk != null) ...[
             const SizedBox(height: 8),
