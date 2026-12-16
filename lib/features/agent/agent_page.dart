@@ -695,7 +695,7 @@ class _AgentPageState extends ConsumerState<AgentPage> {
   }
 
   Future<bool> _runAiProofread({bool autoApply = false, bool rethrowOnError = false}) async {
-    if (_sending) return;
+    if (_sending) return false;
     final projectRootAtStart = ref.read(projectSessionProvider).project?.rootUri;
     if (projectRootAtStart == null) {
       _addMessage('请先选择一个游戏项目，再运行 AI 校对。', user: false, error: true);
