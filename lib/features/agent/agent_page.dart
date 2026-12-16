@@ -26,6 +26,7 @@ class AgentPageState extends ConsumerState<AgentPage> {
   final List<_AgentMessage> _messages = [];
   AgentMode _mode = AgentMode.assisted;
   bool _sending = false;
+  bool _allowStylePolish = true;
   int _callsToday = 0;
   final String _agentTaskId = 'agent-${DateTime.now().microsecondsSinceEpoch}';
   String _modelLabel = '读取模型配置中…';
@@ -754,6 +755,7 @@ class AgentPageState extends ConsumerState<AgentPage> {
         suggestions.addAll(await agent.proofread(
           findings: findings.sublist(offset, end),
           mode: _mode,
+          allowStylePolish: _allowStylePolish,
         ));
       }
       final route = llmClient.lastSuccessfulRoute ?? '${settings.provider} · ${settings.model}';
@@ -790,7 +792,7 @@ class AgentPageState extends ConsumerState<AgentPage> {
                             }
                           }),
                           controlAffinity: ListTileControlAffinity.leading,
-                          title: Text('${suggestion.issue} · ${suggestion.entry.file}'),
+                          title: Text('${suggestion.severity} · ${suggestion.issue} · ${suggestion.score}/100 · ${suggestion.entry.file}'),
                           subtitle: Padding(
                             padding: const EdgeInsets.only(top: 6),
                             child: Column(
@@ -799,7 +801,8 @@ class AgentPageState extends ConsumerState<AgentPage> {
                                 Text('原文：${suggestion.entry.source}'),
                                 Text('当前：${suggestion.entry.target ?? ''}'),
                                 Text('建议：${suggestion.suggestedTranslation}', style: const TextStyle(fontWeight: FontWeight.w600)),
-                                if (suggestion.explanation.isNotEmpty) Text('原因：${suggestion.explanation}'),
+                                Text('问题维度：${suggestion.category}'),
+                                if (suggestion.explanation.isNotEmpty) Text('修改理由：${suggestion.explanation}'),
                               ],
                             ),
                           ),
@@ -1308,6 +1311,15 @@ class AgentPageState extends ConsumerState<AgentPage> {
               padding: const EdgeInsets.fromLTRB(16, 10, 16, 24),
               children: [
                 _buildAgentHeader(theme, session),
+                Card(
+                  child: SwitchListTile.adaptive(
+                    contentPadding: const EdgeInsets.symmetric(horizontal: 14),
+                    value: _allowStylePolish,
+                    onChanged: _sending ? null : (value) => setState(() => _allowStylePolish = value),
+                    title: const Text('允许中文风格润色'),
+                    subtitle: Text(_allowStylePolish ? '忠实原意前提下改善自然度；正确译文不会为了换说法而改写。' : '仅修复明确错误和明显生硬表达，不做纯风格改写。'),
+                  ),
+                ),
                 if (_taskEvents.isNotEmpty) ...[
                   const SizedBox(height: 16),
                   _buildTaskWorkbench(theme),
