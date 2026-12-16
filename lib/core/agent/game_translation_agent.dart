@@ -6,6 +6,29 @@ import '../../core/storage/glossary_repository.dart';
 import '../translation/llm_client.dart';
 import 'agent_tool_protocol.dart';
 
+bool _isProtectedGlossaryTerm(GlossaryTerm term) =>
+    term.protect ||
+    term.category.trim().toLowerCase() == 'protect' ||
+    term.lang.trim().toLowerCase() == 'protect';
+
+bool _sameTokenMultiset(List<String> left, List<String> right) {
+  if (left.length != right.length) return false;
+  final counts = <String, int>{};
+  for (final token in left) {
+    counts[token] = (counts[token] ?? 0) + 1;
+  }
+  for (final token in right) {
+    final remaining = counts[token];
+    if (remaining == null) return false;
+    if (remaining == 1) {
+      counts.remove(token);
+    } else {
+      counts[token] = remaining - 1;
+    }
+  }
+  return counts.isEmpty;
+}
+
 enum AgentMode { fast, assisted, deep }
 
 extension AgentModeLabel on AgentMode {
@@ -123,21 +146,19 @@ class AgentProjectContext {
       final reasons = <String>[];
       final sourceTokens = tokenPattern.allMatches(entry.source).map((m) => m.group(0)!).toList();
       final targetTokens = tokenPattern.allMatches(target).map((m) => m.group(0)!).toList();
-      if (sourceTokens.length != targetTokens.length ||
-          sourceTokens.toSet().difference(targetTokens.toSet()).isNotEmpty) {
+      if (!_sameTokenMultiset(sourceTokens, targetTokens)) {
         reasons.add('疑似控制符/占位符缺失或变化');
       }
       final sourceNumbers = numberPattern.allMatches(entry.source).map((m) => m.group(0)!).toList();
       final targetNumbers = numberPattern.allMatches(target).map((m) => m.group(0)!).toList();
-      if (sourceNumbers.length != targetNumbers.length ||
-          sourceNumbers.toSet().difference(targetNumbers.toSet()).isNotEmpty) {
+      if (!_sameTokenMultiset(sourceNumbers, targetNumbers)) {
         reasons.add('数字或数值格式不一致');
       }
       if (entry.source.trim() == target) reasons.add('译文与原文完全相同');
       if (target.length < 2 && entry.source.trim().length >= 5) {
         reasons.add('译文异常短，可能存在漏译');
       }
-      for (final term in glossary.where((t) => t.enabled && !t.protect)) {
+      for (final term in glossary.where((t) => t.enabled && !_isProtectedGlossaryTerm(t))) {
         if (entry.source.contains(term.source) && !target.contains(term.target)) {
           reasons.add('术语「${term.source}」未使用规定译名「${term.target}」');
           break;
@@ -477,14 +498,12 @@ class GameTranslationAgent {
       final suggestedTokens = tokenPattern.allMatches(suggested).map((m) => m.group(0)!).toList();
       final sourceNumbers = numberPattern.allMatches(entry.source).map((m) => m.group(0)!).toList();
       final suggestedNumbers = numberPattern.allMatches(suggested).map((m) => m.group(0)!).toList();
-      if (sourceTokens.length != suggestedTokens.length ||
-          sourceTokens.toSet().difference(suggestedTokens.toSet()).isNotEmpty ||
-          sourceNumbers.length != suggestedNumbers.length ||
-          sourceNumbers.toSet().difference(suggestedNumbers.toSet()).isNotEmpty) {
+      if (!_sameTokenMultiset(sourceTokens, suggestedTokens) ||
+          !_sameTokenMultiset(sourceNumbers, suggestedNumbers)) {
         continue;
       }
       final violatesGlossary = glossary.any((term) =>
-          term.enabled && entry.source.contains(term.source) && !suggested.contains(term.target));
+          term.enabled && !_isProtectedGlossaryTerm(term) && entry.source.contains(term.source) && !suggested.contains(term.target));
       if (violatesGlossary) continue;
       final scores = item['scores'] is Map ? Map<String, dynamic>.from(item['scores'] as Map) : <String, dynamic>{};
       int boundedScore(String key, int max) => ((scores[key] as num?)?.toInt() ?? 0).clamp(0, max);
@@ -528,7 +547,7 @@ class GameTranslationAgent {
         'category': item.category,
         'severity': item.severity,
         'glossary': glossary.where((term) =>
-          term.enabled && item.entry.source.contains(term.source))
+          term.enabled && !_isProtectedGlossaryTerm(term) && item.entry.source.contains(term.source))
           .map((term) => {'source': term.source, 'target': term.target}).toList(),
       }).toList();
       final response = await client.complete(
