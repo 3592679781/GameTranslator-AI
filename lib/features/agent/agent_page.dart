@@ -752,13 +752,44 @@ class AgentPageState extends ConsumerState<AgentPage> {
         if (mounted) {
           setState(() => _activeToolLabel = 'AI 校对中 $end / ${findings.length}');
         }
-        suggestions.addAll(await agent.proofread(
-          findings: findings.sublist(offset, end),
-          mode: _mode,
-          allowStylePolish: _allowStylePolish,
-          glossary: projectContext.glossary,
-          contextEntries: projectContext.entries,
-        ));
+        final batch = findings.sublist(offset, end);
+        Object? batchError;
+        for (var attempt = 0; attempt < 3; attempt++) {
+          try {
+            final batchSuggestions = await agent.proofread(
+              findings: batch,
+              mode: _mode,
+              allowStylePolish: _allowStylePolish,
+              glossary: projectContext.glossary,
+              contextEntries: projectContext.entries,
+            );
+            suggestions.addAll(batchSuggestions);
+            batchError = null;
+            break;
+          } catch (error) {
+            batchError = error;
+            final message = error.toString().toLowerCase();
+            final retryable = message.contains('429') ||
+                message.contains('rate limit') ||
+                message.contains('502') ||
+                message.contains('503') ||
+                message.contains('504') ||
+                message.contains('timeout') ||
+                message.contains('socketexception') ||
+                message.contains('connection reset') ||
+                message.contains('temporarily unavailable');
+            if (!retryable || attempt == 2) rethrow;
+            await _recordAgentEvent(
+              'agent_proofread_batch_retry',
+              '第 ${offset ~/ 20 + 1} 批校对遇到临时网络/API错误，准备第 ${attempt + 2} 次尝试：$error',
+            );
+            if (mounted) {
+              setState(() => _activeToolLabel = '第 ${offset ~/ 20 + 1} 批暂时失败，正在重试（${attempt + 2}/3）');
+            }
+            await Future<void>.delayed(Duration(seconds: attempt + 1));
+          }
+        }
+        if (batchError != null) throw batchError;
       }
       final route = llmClient.lastSuccessfulRoute ?? '${settings.provider} · ${settings.model}';
       if (mounted) setState(() => _modelLabel = '实际使用：$route');
