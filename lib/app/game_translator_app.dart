@@ -58,14 +58,21 @@ class AppShell extends StatefulWidget {
 class _AppShellState extends State<AppShell> {
   int index = 0;
   final _translationPageKey = GlobalKey<TranslationPageState>();
+  final _agentPageKey = GlobalKey<AgentPageState>();
   late final pages = <Widget>[
     const ProjectsPage(),
-    TranslationPage(key: _translationPageKey),
-    AgentPage(onStartTranslation: _startTranslationFromAgent),
+    TranslationPage(key: _translationPageKey, onRunAgentPipeline: _runAgentPipelineFromTranslation),
+    AgentPage(key: _agentPageKey, onStartTranslation: _startTranslationFromAgent),
     const TranslatedFilesPage(),
     const GlossaryPage(),
     const SettingsPage(),
   ];
+
+  Future<void> _runAgentPipelineFromTranslation() async {
+    setState(() => index = 2);
+    await WidgetsBinding.instance.endOfFrame;
+    await _agentPageKey.currentState?.runAutoPipelineFromTranslation();
+  }
 
   Future<void> _startTranslationFromAgent() async {
     setState(() => index = 1);
