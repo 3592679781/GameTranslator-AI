@@ -295,8 +295,33 @@ class TranslationPageState extends ConsumerState<TranslationPage> {
   Future<bool> startFromAgent() async {
     if (running) return await (_activeRunCompleter?.future ?? Future<bool>.value(false));
     _lastRunSucceeded = false;
-    await _start();
-    return _lastRunSucceeded;
+    const maxRecoveryAttempts = 3;
+    for (var attempt = 0; attempt < maxRecoveryAttempts; attempt++) {
+      final current = ref.read(projectSessionProvider).entries;
+      final pending = <int>{
+        for (var i = 0; i < current.length; i++)
+          if (current[i].source.trim().isNotEmpty &&
+              current[i].target?.trim().isNotEmpty != true) i,
+      };
+      if (pending.isEmpty) return true;
+      if (mounted && attempt > 0) {
+        setState(() {
+          message = '检测到 ${pending.length} 条未完成文本，正在自动续跑（第 ${attempt + 1}/$maxRecoveryAttempts 次）…';
+          messageOk = null;
+        });
+      }
+      await _start(retryOnly: attempt == 0 ? null : pending);
+      if (_lastRunSucceeded) return true;
+      if (!mounted) return false;
+    }
+    final remaining = ref.read(projectSessionProvider).entries.where((entry) =>
+      entry.source.trim().isNotEmpty && entry.target?.trim().isNotEmpty != true
+    ).length;
+    if (mounted) setState(() {
+      message = '自动续跑已达到安全重试上限，仍有 $remaining 条未完成。已完成批次已保存；请检查 API 错误后再次启动。';
+      messageOk = false;
+    });
+    return false;
   }
 
   Future<void> _startSelectedWorkflow() async {
@@ -533,7 +558,7 @@ class TranslationPageState extends ConsumerState<TranslationPage> {
       if (foregroundStarted) {
         try { await ForegroundTranslationService.updateStatus('GameTranslator AI 翻译完成', '已完成 ${mergedResult.where((e) => e.target?.isNotEmpty == true).length} / ${mergedResult.length} 条，结果已保存'); } catch (_) {}
       }
-      _lastRunSucceeded = mergedResult.every((entry) => entry.target?.trim().isNotEmpty == true);
+      _lastRunSucceeded = mergedResult.every((entry) => entry.source.trim().isEmpty || entry.target?.trim().isNotEmpty == true);
       if (mounted) setState(() { message = '翻译完成：${mergedResult.where((e) => e.target?.isNotEmpty == true).length} / ${mergedResult.length} 条；结果已导出'; messageOk = true; });
       if (mounted && export.translatedCount > 0) {
         final shouldReplace = await showDialog<bool>(
