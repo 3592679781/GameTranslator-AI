@@ -195,11 +195,52 @@ class _TranslatedFilesPageState extends ConsumerState<TranslatedFilesPage> {
       if (confirm != true) return;
       await repository.saveEntries(projectId, updated);
       ref.read(projectSessionProvider.notifier).updateEntries(updated);
+      final pendingByFile = <String, int>{};
+      for (final entry in updated) {
+        if (entry.source.trim().isEmpty || entry.target?.trim().isNotEmpty == true) continue;
+        pendingByFile.update(entry.file, (count) => count + 1, ifAbsent: () => 1);
+      }
+      final pendingFiles = pendingByFile.entries.toList()
+        ..sort((a, b) => b.value.compareTo(a.value));
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-        duration: const Duration(seconds: 6),
-        content: Text('已导入 $imported 条（精确匹配 $exactMatched，按唯一原文恢复 $sourceMatched）；覆盖已有译文 $existingTranslations 条；未匹配 $unmatched 条；保留手动修改 $protectedManual 条。现在可直接到翻译页或 Agent 重新校验，不需要重新机翻。'),
-      ));
+      await showDialog<void>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: const Text('译文导入完成'),
+          content: SizedBox(
+            width: double.maxFinite,
+            child: SingleChildScrollView(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text('已导入 $imported 条；剩余待翻译 ${pendingByFile.values.fold<int>(0, (sum, value) => sum + value)} 条，分布在 ${pendingFiles.length} 个文件。'),
+                  const SizedBox(height: 10),
+                  if (pendingFiles.isEmpty)
+                    const Text('当前项目所有可识别文本均已有译文。')
+                  else ...[
+                    const Text('待翻译文件（按剩余条目数排序）：'),
+                    const SizedBox(height: 6),
+                    ...pendingFiles.take(20).map((item) => Padding(
+                      padding: const EdgeInsets.only(bottom: 4),
+                      child: Text('• ${item.key}（${item.value} 条）'),
+                    )),
+                    if (pendingFiles.length > 20)
+                      Text('另有 ${pendingFiles.length - 20} 个文件未显示。'),
+                    const SizedBox(height: 6),
+                    const Text('返回「翻译任务」点击“继续 / 翻译剩余条目”，只会处理没有译文的条目。'),
+                  ],
+                  const SizedBox(height: 8),
+                  Text('精确定位匹配 $exactMatched；按唯一原文恢复 $sourceMatched；未匹配 $unmatched；保留手动修改 $protectedManual。'),
+                ],
+              ),
+            ),
+          ),
+          actions: [
+            FilledButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('知道了')),
+          ],
+        ),
+      );
     } catch (error) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
