@@ -13,7 +13,7 @@ import '../projects/project_session.dart';
 
 class AgentPage extends ConsumerStatefulWidget {
   const AgentPage({super.key, this.onStartTranslation, this.onWriteBackGame});
-  final Future<void> Function({bool deferWriteBack})? onStartTranslation;
+  final Future<void> Function(bool deferWriteBack)? onStartTranslation;
   final Future<void> Function()? onWriteBackGame;
 
   @override
@@ -697,7 +697,7 @@ class AgentPageState extends ConsumerState<AgentPage> {
     if (approved != true || !mounted) return;
     _addMessage('已确认启动翻译任务。我会调用现有翻译流水线；每批结果仍按原有机制保存，写回游戏目录仍需单独确认。', user: false);
     await _recordAgentEvent('agent_translation_requested', '用户确认由 Agent 启动现有翻译流水线。');
-    await widget.onStartTranslation?.call(deferWriteBack: false);
+    await widget.onStartTranslation?.call(false);
   }
 
   Future<bool> _runAiProofread({bool autoApply = false, bool rethrowOnError = false, bool includeAllTranslated = false}) async {
@@ -1265,7 +1265,7 @@ class AgentPageState extends ConsumerState<AgentPage> {
       await _recordAgentEvent('agent_pipeline_started', '全自动流水线启动；模式：${mode.label}；待翻译：$pending。');
       final startTranslation = widget.onStartTranslation;
       if (startTranslation == null) throw StateError('当前页面未连接翻译任务入口，无法启动流水线。');
-      await startTranslation(deferWriteBack: true);
+      await startTranslation(true);
       if (!mounted) return;
       setState(() { _activeTaskStep = 2; _activeToolLabel = '正在执行本地检查'; });
       final repo = ref.read(entryRepositoryProvider);
