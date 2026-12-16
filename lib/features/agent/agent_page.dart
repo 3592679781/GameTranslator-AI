@@ -892,12 +892,13 @@ class AgentPageState extends ConsumerState<AgentPage> {
         '建议项平均原译评分：$averageScore / 100（仅统计有修改建议且通过二次复核的条目，不代表全项目平均分）',
         '评分维度：语义 30 · 自然度 25 · 上下文 20 · 术语格式 15 · 表达情绪 10',
         '模型线路：$route',
-      ].join('\\n');
+      ].join('\n');
       await _recordAgentEvent('agent_quality_report', report);
+      _addMessage(report, user: false);
 
       if (suggestions.isEmpty) {
         await settingsRepository.clearAgentTaskCheckpoint('qa-$_conversationId');
-        _addMessage('$report\\n\\n没有返回通过安全检查的修改建议，没有改动任何译文。', user: false);
+        _addMessage('没有返回通过安全检查的修改建议，没有改动任何译文。', user: false);
         return true;
       }
       final selectedIds = suggestions.map((item) => item.entry.id).toSet();
