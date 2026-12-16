@@ -17,7 +17,8 @@ import '../projects/project_session.dart';
 import '../projects/project_providers.dart';
 
 class TranslationPage extends ConsumerStatefulWidget {
-  const TranslationPage({super.key});
+  const TranslationPage({super.key, this.onRunAgentPipeline});
+  final Future<void> Function()? onRunAgentPipeline;
   @override ConsumerState<TranslationPage> createState() => TranslationPageState();
 }
 
@@ -57,6 +58,8 @@ class TranslationPageState extends ConsumerState<TranslationPage> {
   String sourceLanguage = 'English';
   String targetLanguage = '简体中文';
   bool running = false;
+  bool useAgentPipeline = false;
+  Completer<bool>? _activeRunCompleter;
   bool paused = false;
   translation.TranslationTaskControl? _control;
   bool writingBack = false;
@@ -290,10 +293,23 @@ class TranslationPageState extends ConsumerState<TranslationPage> {
 
   /// Starts the existing translation pipeline after explicit Agent confirmation.
   Future<bool> startFromAgent() async {
-    if (running) return false;
+    if (running) return await (_activeRunCompleter?.future ?? Future<bool>.value(false));
     _lastRunSucceeded = false;
     await _start();
     return _lastRunSucceeded;
+  }
+
+  Future<void> _startSelectedWorkflow() async {
+    if (useAgentPipeline) {
+      final run = widget.onRunAgentPipeline;
+      if (run == null) {
+        setState(() { message = 'Agent 流水线入口尚未连接，请更新应用后重试。'; messageOk = false; });
+        return;
+      }
+      await run();
+      return;
+    }
+    await _start();
   }
 
   Future<void> _start({Set<int>? retryOnly}) async {
@@ -359,6 +375,7 @@ class TranslationPageState extends ConsumerState<TranslationPage> {
     _activeProjectName = project.name;
     var foregroundStarted = false;
     _control = control;
+    _activeRunCompleter = Completer<bool>();
     _translationStartedAt = DateTime.now();
     if (retryOnly == null) _failedEntryIndexes = [];
     setState(() { running = true; paused = false; completed = 0; total = entriesToTranslate.length; _glossaryHits = 0; _cacheHits = 0; _deduplicatedHits = 0; _requestBatches = 0; _cacheWrites = 0; _cacheWriteFailures = 0; _cacheWriteSkipped = 0; _cacheWriteError = null; message = retryOnly == null ? '正在准备翻译…' : '正在重新翻译 ${entriesToTranslate.length} 条失败文本…'; messageOk = null; });
@@ -582,6 +599,9 @@ class TranslationPageState extends ConsumerState<TranslationPage> {
       _activeProjectName = null;
       _translationStartedAt = null;
       if (mounted) setState(() { running = false; paused = false; });
+      final completer = _activeRunCompleter;
+      _activeRunCompleter = null;
+      if (completer != null && !completer.isCompleted) completer.complete(_lastRunSucceeded);
     }
   }
 
@@ -727,7 +747,15 @@ class TranslationPageState extends ConsumerState<TranslationPage> {
           icon: const Icon(Icons.battery_saver_outlined),
           label: const Text('后台保活 / 电池优化设置'),
         )),
-        const SizedBox(height: 14), SizedBox(width: double.infinity, child: FilledButton.icon(onPressed: running || writingBack ? null : _start, icon: Icon(running ? Icons.hourglass_top : Icons.play_arrow), label: Text(running ? '翻译进行中…' : translated > 0 ? '继续 / 翻译剩余条目' : '开始 AI 翻译'))),
+        const SizedBox(height: 8),
+        SwitchListTile.adaptive(
+          contentPadding: EdgeInsets.zero,
+          value: useAgentPipeline,
+          onChanged: running || writingBack ? null : (value) => setState(() => useAgentPipeline = value),
+          title: const Text('使用 Agent 全自动流水线'),
+          subtitle: const Text('开启后由 Agent 统一启动翻译、检查、校对和导出；不要再单独启动第二个任务。'),
+        ),
+        const SizedBox(height: 6), SizedBox(width: double.infinity, child: FilledButton.icon(onPressed: running || writingBack ? null : _startSelectedWorkflow, icon: Icon(running ? Icons.hourglass_top : useAgentPipeline ? Icons.auto_awesome : Icons.play_arrow), label: Text(running ? '翻译进行中…' : useAgentPipeline ? '启动 Agent 全自动流水线' : translated > 0 ? '继续 / 翻译剩余条目' : '开始 AI 翻译'))),
         if (!running && !writingBack && _failedEntryIndexes.isNotEmpty) ...[
           const SizedBox(height: 8),
           SizedBox(width: double.infinity, child: OutlinedButton.icon(
