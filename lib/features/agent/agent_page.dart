@@ -826,27 +826,23 @@ class AgentPageState extends ConsumerState<AgentPage> {
       } else if (savedCheckpoint != null) {
         await settingsRepository.clearAgentTaskCheckpoint('qa-$_conversationId');
       }
-      for (var offset = 0; offset < findings.length; offset += 5) {
+      Future<Map<String, Object?>> processQaBatch(int offset) async {
         final batchIndex = offset ~/ 5;
-        if (completedBatches.contains(batchIndex)) continue;
-        if (!mounted) return false;
         final end = (offset + 5).clamp(0, findings.length).toInt();
-        if (mounted) {
-          setState(() => _activeToolLabel = 'AI 校对中 $end / ${findings.length}');
-        }
         final batch = findings.sublist(offset, end);
+        final batchSuggestions = <AgentProofreadSuggestion>[];
+        final batchAssessments = <AgentQualityAssessment>[];
         Object? batchError;
         for (var attempt = 0; attempt < 3; attempt++) {
           try {
-            final batchSuggestions = await agent.proofread(
+            batchSuggestions.addAll(await agent.proofread(
               findings: batch,
               mode: _mode,
               allowStylePolish: _allowStylePolish,
               glossary: projectContext.glossary,
               contextEntries: projectContext.entries,
-              assessments: assessments,
-            );
-            suggestions.addAll(batchSuggestions);
+              assessments: batchAssessments,
+            ));
             batchError = null;
             break;
           } catch (error) {
@@ -865,19 +861,26 @@ class AgentPageState extends ConsumerState<AgentPage> {
                 message.contains('socketexception') ||
                 message.contains('connection reset') ||
                 message.contains('temporarily unavailable');
-            if (!retryable || attempt == 2) rethrow;
+            if (!retryable || attempt == 2) break;
             await _recordAgentEvent(
               'agent_proofread_batch_retry',
-              '第 ${offset ~/ 5 + 1} 批校对遇到临时网络/API错误，准备第 ${attempt + 2} 次尝试：$error',
+              '第 \${batchIndex + 1} 批校对遇到临时网络/API错误，准备第 \${attempt + 2} 次尝试：$error',
             );
             if (mounted) {
-              setState(() => _activeToolLabel = '第 ${offset ~/ 20 + 1} 批暂时失败，正在重试（${attempt + 2}/3）');
+              setState(() => _activeToolLabel = '第 \${batchIndex + 1} 批暂时失败，正在重试（\${attempt + 2}/3）');
             }
             await Future<void>.delayed(Duration(seconds: attempt + 1));
           }
         }
-        if (batchError != null) throw batchError;
-        completedBatches.add(batchIndex);
+        return {
+          'index': batchIndex,
+          'suggestions': batchSuggestions,
+          'assessments': batchAssessments,
+          'error': batchError,
+        };
+      }
+
+      Future<void> saveQaCheckpoint() async {
         await settingsRepository.saveAgentTaskCheckpoint('qa-$_conversationId', {
           'type': 'agent_qa',
           'fingerprint': fingerprint,
@@ -910,6 +913,34 @@ class AgentPageState extends ConsumerState<AgentPage> {
           }).toList(),
           'updatedAt': DateTime.now().toIso8601String(),
         });
+      }
+
+      // Two small batches in parallel reduce wait time without increasing
+      // per-request output size or risking oversized JSON.
+      for (var offset = 0; offset < findings.length; offset += 10) {
+        if (!mounted) return false;
+        final offsets = <int>[
+          offset,
+          if (offset + 5 < findings.length) offset + 5,
+        ].where((value) => !completedBatches.contains(value ~/ 5)).toList();
+        if (offsets.isEmpty) continue;
+        final doneBefore = completedBatches.length * 5;
+        setState(() => _activeToolLabel = '并发 AI 校对中 $doneBefore / \${findings.length}（每次最多 2 批）');
+        final results = await Future.wait(offsets.map(processQaBatch));
+        Object? firstBatchError;
+        for (final result in results) {
+          final batchIndex = result['index'] as int;
+          final error = result['error'];
+          if (error == null) {
+            suggestions.addAll(result['suggestions'] as List<AgentProofreadSuggestion>);
+            assessments.addAll(result['assessments'] as List<AgentQualityAssessment>);
+            completedBatches.add(batchIndex);
+          } else {
+            firstBatchError ??= error;
+          }
+        }
+        await saveQaCheckpoint();
+        if (firstBatchError != null) throw firstBatchError;
       }
       if (autoApply && suggestions.isNotEmpty) {
         setState(() => _activeToolLabel = '正在进行第二轮独立语义与格式复核');
