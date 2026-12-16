@@ -110,6 +110,46 @@ class TranslationExportService {
       translatedCount: translated.length,
     );  }
 
+  /// Exports a structured Agent QA report without changing project/game files.
+  Future<String> saveQualityReport({
+    required String projectName,
+    required String reportText,
+    required List<Map<String, Object?>> assessments,
+    required List<Map<String, Object?>> suggestions,
+  }) async {
+    final safeName = projectName.replaceAll(RegExp(r'[^A-Za-z0-9_-]'), '_');
+    final stamp = DateTime.now().toIso8601String().replaceAll(':', '-');
+    final payload = <String, Object?>{
+      'app': 'GameTranslator-AI',
+      'type': 'agent_quality_report',
+      'project': projectName,
+      'generatedAt': DateTime.now().toIso8601String(),
+      'summary': reportText,
+      'assessmentCount': assessments.length,
+      'suggestionCount': suggestions.length,
+      'assessments': assessments,
+      'suggestions': suggestions,
+    };
+    final jsonContent = const JsonEncoder.withIndent('  ').convert(payload);
+    if (Platform.isAndroid) {
+      final relativePath = 'Download/GameTranslator/$safeName/QA-$stamp';
+      return _saveToDownloads(
+        fileName: 'Agent_Quality_Report.json',
+        mimeType: 'application/json',
+        relativePath: relativePath,
+        content: jsonContent,
+      );
+    }
+    final documents = await getApplicationDocumentsDirectory();
+    final output = Directory(p.join(
+      documents.path, 'game_translator', 'qa_reports', safeName,
+    ));
+    await output.create(recursive: true);
+    final file = File(p.join(output.path, 'Agent_Quality_Report-$stamp.json'));
+    await file.writeAsString(jsonContent, encoding: utf8, flush: true);
+    return file.path;
+  }
+
   String _replacementGuide(String id, String name, String project) {
     final specific = switch (id) {
       'rpgmaker' => '''
