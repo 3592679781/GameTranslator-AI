@@ -733,7 +733,7 @@ class AgentPageState extends ConsumerState<AgentPage> {
         context: context,
         builder: (dialogContext) => AlertDialog(
           title: const Text('确认 AI 抽查校对'),
-          content: Text(includeAllTranslated ? '将对最多 5000 条已有译文执行完整 AI 语言检查，覆盖语义、自然度、语病、翻译腔和术语一致性；跳过人工编辑锁定的条目。按每批 20 条调用模型，只发送当前批次的文本和必要上下文，不会上传整个项目。\\n\\n是否继续？' : '本地规则从项目文本中筛出 ${findings.length} 条可疑译文。将按每批 20 条调用模型，只发送候选条目的原文、译文和必要上下文，不会上传整个项目。辅助模式最多处理 200 条候选。\\n\\n是否继续？'),
+          content: Text(includeAllTranslated ? '将对最多 5000 条已有译文执行完整 AI 语言检查，覆盖语义、自然度、语病、翻译腔和术语一致性；跳过人工编辑锁定的条目。按每批 5 条调用模型，只发送当前批次的文本和必要上下文，不会上传整个项目。\\n\\n是否继续？' : '本地规则从项目文本中筛出 ${findings.length} 条可疑译文。将按每批 20 条调用模型，只发送候选条目的原文、译文和必要上下文，不会上传整个项目。辅助模式最多处理 200 条候选。\\n\\n是否继续？'),
           actions: [
             TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('取消')),
             FilledButton(onPressed: () => Navigator.pop(dialogContext, true), child: const Text('开始校对')),
@@ -751,15 +751,25 @@ class AgentPageState extends ConsumerState<AgentPage> {
       final findingById = {for (final finding in findings) finding.entry.id: finding.entry};
       final fingerprint = jsonEncode({
         'projectRoot': projectRootAtStart,
+        'qaBatchSize': 5,
+        'qaPromptVersion': 2,
         'entries': findings.map((finding) => [
-          finding.entry.id, finding.entry.source, finding.entry.target,
+          finding.entry.id,
+          finding.entry.file,
+          finding.entry.locator,
+          finding.entry.speaker,
+          finding.entry.source,
+          finding.entry.target,
+          finding.entry.context,
         ]).toList(),
         'mode': _mode.name,
         'includeAllTranslated': includeAllTranslated,
         'allowStylePolish': _allowStylePolish,
         'provider': settings.provider,
         'model': settings.model,
-        'glossary': projectContext.glossary.map((term) => [term.source, term.target, term.enabled]).toList(),
+        'glossary': projectContext.glossary.map((term) => [
+          term.source, term.target, term.note, term.category, term.lang, term.protect, term.enabled,
+        ]).toList(),
       });
       final savedCheckpoint = await settingsRepository.loadAgentTaskCheckpoint('qa-$_conversationId');
       final checkpointValid = savedCheckpoint != null &&
@@ -808,15 +818,15 @@ class AgentPageState extends ConsumerState<AgentPage> {
           ));
         }
         await _recordAgentEvent('agent_qa_checkpoint_restored',
-          '恢复校对进度：已完成 ${completedBatches.length} / ${(findings.length + 19) ~/ 20} 批；已恢复 ${suggestions.length} 条候选建议。');
+          '恢复校对进度：已完成 ${completedBatches.length} / ${(findings.length + 4) ~/ 5} 批；已恢复 ${suggestions.length} 条候选建议。');
       } else if (savedCheckpoint != null) {
         await settingsRepository.clearAgentTaskCheckpoint('qa-$_conversationId');
       }
-      for (var offset = 0; offset < findings.length; offset += 20) {
-        final batchIndex = offset ~/ 20;
+      for (var offset = 0; offset < findings.length; offset += 5) {
+        final batchIndex = offset ~/ 5;
         if (completedBatches.contains(batchIndex)) continue;
         if (!mounted) return false;
-        final end = (offset + 20).clamp(0, findings.length).toInt();
+        final end = (offset + 5).clamp(0, findings.length).toInt();
         if (mounted) {
           setState(() => _activeToolLabel = 'AI 校对中 $end / ${findings.length}');
         }
@@ -838,7 +848,11 @@ class AgentPageState extends ConsumerState<AgentPage> {
           } catch (error) {
             batchError = error;
             final message = error.toString().toLowerCase();
-            final retryable = message.contains('429') ||
+            final retryable = error is FormatException ||
+                message.contains('unexpected end of input') ||
+                message.contains('质量评分不完整') ||
+                message.contains('校对模型返回格式错误') ||
+                message.contains('429') ||
                 message.contains('rate limit') ||
                 message.contains('502') ||
                 message.contains('503') ||
@@ -850,7 +864,7 @@ class AgentPageState extends ConsumerState<AgentPage> {
             if (!retryable || attempt == 2) rethrow;
             await _recordAgentEvent(
               'agent_proofread_batch_retry',
-              '第 ${offset ~/ 20 + 1} 批校对遇到临时网络/API错误，准备第 ${attempt + 2} 次尝试：$error',
+              '第 ${offset ~/ 5 + 1} 批校对遇到临时网络/API错误，准备第 ${attempt + 2} 次尝试：$error',
             );
             if (mounted) {
               setState(() => _activeToolLabel = '第 ${offset ~/ 20 + 1} 批暂时失败，正在重试（${attempt + 2}/3）');
@@ -864,7 +878,7 @@ class AgentPageState extends ConsumerState<AgentPage> {
           'type': 'agent_qa',
           'fingerprint': fingerprint,
           'projectRoot': projectRootAtStart,
-          'totalBatches': (findings.length + 19) ~/ 20,
+          'totalBatches': (findings.length + 4) ~/ 5,
           'completedBatches': completedBatches.toList()..sort(),
           'assessments': assessments.map((item) => {
             'id': item.entry.id,
