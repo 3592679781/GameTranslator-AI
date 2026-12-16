@@ -529,7 +529,7 @@ class TranslationService {
 
   bool _containsGlossaryTerm(String text, String term) {
     if (term.isEmpty) return false;
-    if (RegExp(r'^[A-Za-z0-9 _+.-]+$$').hasMatch(term)) {
+    if (RegExp(r'^[A-Za-z0-9 _+.-]+$').hasMatch(term)) {
       return RegExp(
         r'(?<![A-Za-z0-9_])' + RegExp.escape(term) + r'(?![A-Za-z0-9_])',
         caseSensitive: false,
