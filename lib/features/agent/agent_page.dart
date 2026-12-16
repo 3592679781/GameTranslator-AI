@@ -895,12 +895,84 @@ class AgentPageState extends ConsumerState<AgentPage> {
       }
       if (autoApply && suggestions.isNotEmpty) {
         setState(() => _activeToolLabel = '正在进行第二轮独立语义与格式复核');
-        final approvedIds = await agent.verifyProofreadSuggestions(
-          suggestions: suggestions,
-          glossary: projectContext.glossary,
-        );
         final beforeVerification = suggestions.length;
-        suggestions.removeWhere((item) => !approvedIds.contains(item.entry.id));
+        // Verification has its own fingerprint and per-batch checkpoint. A
+        // changed candidate set invalidates only the second-pass progress.
+        final verificationFingerprint = jsonEncode(suggestions.map((item) => [
+          item.entry.id,
+          item.entry.source,
+          item.entry.target,
+          item.suggestedTranslation,
+          item.issue,
+          item.explanation,
+        ]).toList());
+        final verificationStateValid = checkpointValid &&
+            savedCheckpoint['verificationFingerprint'] == verificationFingerprint;
+        final verificationCompletedBatches = <int>{
+          if (verificationStateValid && savedCheckpoint['verificationCompletedBatches'] is List)
+            ...(savedCheckpoint['verificationCompletedBatches'] as List)
+                .whereType<num>()
+                .map((value) => value.toInt()),
+        };
+        final approvedSuggestionIds = <String>{
+          if (verificationStateValid && savedCheckpoint['approvedSuggestionIds'] is List)
+            ...(savedCheckpoint['approvedSuggestionIds'] as List)
+                .map((value) => value.toString()),
+        };
+        final verificationBatchCount = (suggestions.length + 19) ~/ 20;
+        for (var offset = 0; offset < suggestions.length; offset += 20) {
+          final batchIndex = offset ~/ 20;
+          if (verificationCompletedBatches.contains(batchIndex)) continue;
+          if (!mounted) return false;
+          final end = (offset + 20).clamp(0, suggestions.length).toInt();
+          final batch = suggestions.sublist(offset, end);
+          setState(() => _activeToolLabel =
+              '第二轮复核中 ${end} / ${suggestions.length}（第 ${batchIndex + 1} / $verificationBatchCount 批）');
+          final batchApprovedIds = await agent.verifyProofreadSuggestions(
+            suggestions: batch,
+            glossary: projectContext.glossary,
+          );
+          approvedSuggestionIds.addAll(batchApprovedIds);
+          verificationCompletedBatches.add(batchIndex);
+          // Persist only after a batch returned successfully. If the process
+          // is interrupted, completed batches are skipped on the next run.
+          await settingsRepository.saveAgentTaskCheckpoint('qa-$_conversationId', {
+            'type': 'agent_qa',
+            'fingerprint': fingerprint,
+            'projectRoot': projectRootAtStart,
+            'totalBatches': (findings.length + 19) ~/ 20,
+            'completedBatches': completedBatches.toList()..sort(),
+            'assessments': assessments.map((item) => {
+              'id': item.entry.id,
+              'score': item.score,
+              'semanticScore': item.semanticScore,
+              'naturalnessScore': item.naturalnessScore,
+              'contextScore': item.contextScore,
+              'terminologyScore': item.terminologyScore,
+              'expressionScore': item.expressionScore,
+              'summary': item.summary,
+            }).toList(),
+            'suggestions': suggestions.map((item) => {
+              'id': item.entry.id,
+              'suggestedTranslation': item.suggestedTranslation,
+              'issue': item.issue,
+              'explanation': item.explanation,
+              'severity': item.severity,
+              'category': item.category,
+              'score': item.score,
+              'semanticScore': item.semanticScore,
+              'naturalnessScore': item.naturalnessScore,
+              'contextScore': item.contextScore,
+              'terminologyScore': item.terminologyScore,
+              'expressionScore': item.expressionScore,
+            }).toList(),
+            'verificationFingerprint': verificationFingerprint,
+            'verificationCompletedBatches': verificationCompletedBatches.toList()..sort(),
+            'approvedSuggestionIds': approvedSuggestionIds.toList()..sort(),
+            'updatedAt': DateTime.now().toIso8601String(),
+          });
+        }
+        suggestions.removeWhere((item) => !approvedSuggestionIds.contains(item.entry.id));
         await _recordAgentEvent(
           'agent_proofread_second_pass',
           '二次复核完成；候选建议：$beforeVerification；通过：${suggestions.length}；拒绝或未获批准：${beforeVerification - suggestions.length}。',
