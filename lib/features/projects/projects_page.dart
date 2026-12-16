@@ -226,6 +226,8 @@ class _ProjectsPageState extends ConsumerState<ProjectsPage> {
   Future<void> _extractRenpyApk() async {
     if (busy) return;
     var shouldAutoExtractText = false;
+    var rpycBridgeAvailable = false;
+    String? rpycBridgeSummary;
     setState(() { busy = true; message = null; renpyApkReport = '等待选择 APK…'; });
     try {
       final result = await ref.read(safGameProjectServiceProvider).extractRenpyApk(
@@ -291,14 +293,28 @@ class _ProjectsPageState extends ConsumerState<ProjectsPage> {
       }
       try {
         const channel = MethodChannel('game_translator_ai/renpy');
-        await channel.invokeMethod<String>('extractRpycTranslations', {'workspace': workspace.path, 'language': 'chinese'});
+        rpycBridgeSummary = await channel.invokeMethod<String>('extractRpycTranslations', {'workspace': workspace.path, 'language': 'chinese'});
+        rpycBridgeAvailable = rpycBridgeSummary != null && rpycBridgeSummary!.trim().isNotEmpty;
       } catch (error) {
         if (mounted) setState(() => renpyApkReport = '部分 .rpyc 未能自动反编译：$error；仍会尝试读取 APK 中已有的 .rpy 翻译脚本。');
       } finally {
         if (mounted) setState(() => busy = false);
       }
       if (mounted) await _extract();
-      if (mounted) setState(() => renpyApkReport = '${renpyApkReport ?? ''}\n自动流程结束：已读取项目翻译模板。现在可翻译文本；完成后点击「重建并签名 APK」。');
+      if (mounted) {
+        final extractedCount = entries.length;
+        final compiledCount = renpyApkImport?.extraction.rpycCount ?? 0;
+        final report = <String>[
+          renpyApkReport ?? '',
+          if (rpycBridgeAvailable) '编译脚本处理结果：$rpycBridgeSummary',
+          '可翻译条目：$extractedCount',
+          if (compiledCount > 0 && !rpycBridgeAvailable) '检测到 $compiledCount 个 .rpyc 编译脚本，但当前 Android 构建没有可用的 rpycdec 原生桥接实现；这些编译对白尚未转换成翻译模板。',
+          if (extractedCount == 0) '没有生成可翻译的 .rpy 模板。当前 APK 不能视为已完成文本提取；请勿直接重建并安装，避免得到没有译文的 APK。',
+          if (extractedCount > 0 && compiledCount > 0 && !rpycBridgeAvailable) '当前只会翻译已提取到的 .rpy 文本，未覆盖的 .rpyc 游戏对白仍保持原样。',
+          if (extractedCount > 0) '可以开始翻译；完成后再重建并签名 APK。',
+        ].where((line) => line.trim().isNotEmpty).toList();
+        setState(() => renpyApkReport = report.join('\\n'));
+      }
     }
   }
   Future<void> _rebuildRenpyApk() async {
@@ -607,7 +623,7 @@ class _ProjectsPageState extends ConsumerState<ProjectsPage> {
             Text('Ren’Py 安卓 APK 工具', style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
           ]),
           const SizedBox(height: 8),
-          const Text('选择 Ren’Py 游戏 APK，扫描并提取脚本；支持解包 RPA、从 .rpyc 编译脚本生成对白/选项翻译模板。处理过程在本机离线运行，原 APK 不会被修改。仅处理可信来源的游戏文件。'),
+           const Text('选择 APK 后自动提取已有 .rpy 翻译脚本并扫描 RPA。注意：仅有 .rpyc 编译对白的游戏仍需要 rpycdec 原生桥接；未成功生成翻译模板时不会代表游戏已翻译。原 APK 不会被修改。'),
           const SizedBox(height: 12),
           SizedBox(width: double.infinity, child: OutlinedButton.icon(
             onPressed: busy ? null : _showApkWorkspaceManager,
@@ -620,26 +636,13 @@ class _ProjectsPageState extends ConsumerState<ProjectsPage> {
             icon: const Icon(Icons.android_outlined),
             label: Text(busy ? '正在导入并提取…' : '选择 APK 并自动导入'),
           )),
-          const SizedBox(height: 8),
-          SizedBox(width: double.infinity, child: FilledButton.tonalIcon(
-            onPressed: busy || renpyApkWorkspace == null ? null : _extractRenpyCompiledTranslations,
-            icon: const Icon(Icons.translate),
-            label: const Text('从 .rpyc 编译脚本提取对白与选项'),
-          )),
-          const SizedBox(height: 8),
-          SizedBox(width: double.infinity, child: OutlinedButton.icon(
-            onPressed: busy || renpyApkWorkspace == null ? null : _extractRenpyRpa,
-            icon: const Icon(Icons.folder_zip_outlined),
-            label: const Text('解包已提取的 RPA 文件'),
-          )),
-          const SizedBox(height: 8),
-          SizedBox(width: double.infinity, child: OutlinedButton.icon(
-            onPressed: busy || renpyApkWorkspace == null ? null : _extract,
-            icon: const Icon(Icons.text_snippet_outlined),
-            label: const Text('提取 Ren’Py 翻译文本'),
-          )),
-          const SizedBox(height: 8),
-          SizedBox(width: double.infinity, child: FilledButton.tonalIcon(
+           const SizedBox(height: 8),
+           SizedBox(width: double.infinity, child: OutlinedButton.icon(
+             onPressed: busy || renpyApkWorkspace == null ? null : _extract,
+             icon: const Icon(Icons.refresh),
+             label: const Text('重新扫描已有 .rpy 翻译脚本'),
+           )),
+           const SizedBox(height: 8),
             onPressed: busy || renpyApkImport == null ? null : _rebuildRenpyApk,
             icon: const Icon(Icons.build_outlined),
             label: const Text('重建并签名 APK'),
@@ -670,7 +673,7 @@ class _ProjectsPageState extends ConsumerState<ProjectsPage> {
     ]))),
     SliverPadding(padding: const EdgeInsets.fromLTRB(20, 0, 20, 24), sliver: SliverList(delegate: SliverChildListDelegate([
       const _EngineCard(icon: Icons.account_tree_outlined, name: 'RPG Maker MV / MZ（JSON 项目）', detail: '已实现地图事件、公共事件和常见数据库文本的提取与定位写回。', formats: 'data/*.json、www/data/*.json；Map、CommonEvents、Troops、Actors、Classes、Items、Weapons、Armors、Skills、States、Enemies、System 等。', limitations: '加密/封包资源（rpgmvp/rpgmvo/rpgmvm）不处理；插件自定义字段可能漏提；XP / VX / VX Ace 的 Ruby Marshal 数据尚未支持。'),
-      const _EngineCard(icon: Icons.article_outlined, name: 'Ren’Py（目录 / Android APK）', detail: '目录脚本提取写回；APK 可离线提取、解包 RPA、反编译部分 .rpyc、重建并重新签名。', formats: 'game/tl/**/*.rpy；APK 中已识别的 assets/game/ 或 assets/x-game/；.rpyc 生成翻译模板；RPA 2.0/3.0 提取。', limitations: '复杂动态 Python、特殊脚本语法和加密 ZIP 条目不支持；APK 重签后证书不同通常不能覆盖原版；16 KB ELF 筛查不等于真机兼容验证。'),
+      const _EngineCard(icon: Icons.article_outlined, name: 'Ren’Py（目录 / Android APK）', detail: '目录脚本提取写回；APK 可提取已有 .rpy / .rpyc / RPA 资源并重建签名。', formats: 'game/tl/**/*.rpy；APK 中已识别的 assets/game/ 或 assets/x-game/；RPA 2.0/3.0 归档提取。', limitations: '当前 Android 构建尚未集成 rpycdec 原生桥接，不能保证将仅有的 .rpyc 编译对白转换为翻译模板；复杂动态 Python 和特殊脚本语法不支持；APK 重签后证书不同通常不能覆盖原版；16 KB ELF 筛查不等于真机兼容验证。'),
       const _EngineCard(icon: Icons.videogame_asset_outlined, name: 'Unity（XUnity.AutoTranslator）', detail: '导入和写回 XUnity.AutoTranslator 文本缓存，支持 TXT 与受限 ZIP 缓存。', formats: 'BepInEx/Translation、AutoTranslator/Translation、Plugins/Translation、UnityInjector/Config/Translation、自定义 Files.Directory 中的 TXT/ZIP。', limitations: '需要游戏已安装并运行 XUnity 生成缓存；ZIP 与单文件有大小上限；不解析 Mono/IL2CPP 程序集、AssetBundle 或 Unity 原生序列化资源，也不通用重建 APK。'),
       const _EngineCard(icon: Icons.grid_view_outlined, name: 'Godot Engine（PO / CSV / 场景文本）', detail: '支持标准本地化表，并可处理部分场景/资源文本属性。', formats: 'PO、CSV；.tscn/.tres 中 text、placeholder_text、tooltip_text、title、dialog_text、hint_text 属性。', limitations: 'PCK、.translation/.mo 二进制、GDScript 和未列出的属性不处理；不直接重建 APK。'),
       const _EngineCard(icon: Icons.dashboard_outlined, name: 'Visionaire Studio（CSV / PO 本地化）', detail: '通过官方文本交换表提取和写回本地化内容。', formats: '项目根目录或浅层导出目录中的 CSV、PO。', limitations: '需先从编辑器导出文本交换文件；专有二进制项目资源不解析、不重建。'),
