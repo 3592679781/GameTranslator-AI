@@ -741,12 +741,57 @@ class AgentPageState extends ConsumerState<AgentPage> {
         ),
       );
       if (approved != true || !mounted) return false;
-      final settings = await ref.read(settingsRepositoryProvider).loadAgentModel();
+      final settingsRepository = ref.read(settingsRepositoryProvider);
+      final settings = await settingsRepository.loadAgentModel();
       if (settings.apiKey.trim().isEmpty) throw StateError('请先到「设置 → Agent 模型」配置独立 API Key。');
       final llmClient = LlmClient(settings.toLlmConfig());
       final agent = GameTranslationAgent(llmClient);
       final suggestions = <AgentProofreadSuggestion>[];
+      final findingById = {for (final finding in findings) finding.entry.id: finding.entry};
+      final fingerprint = jsonEncode({
+        'projectRoot': projectRootAtStart,
+        'entries': findings.map((finding) => [
+          finding.entry.id, finding.entry.source, finding.entry.target,
+        ]).toList(),
+        'mode': _mode.name,
+        'includeAllTranslated': includeAllTranslated,
+      });
+      final savedCheckpoint = await settingsRepository.loadAgentTaskCheckpoint('qa-$_conversationId');
+      final checkpointValid = savedCheckpoint != null &&
+          savedCheckpoint['fingerprint'] == fingerprint &&
+          savedCheckpoint['suggestions'] is List;
+      final completedBatches = <int>{
+        if (checkpointValid && savedCheckpoint?['completedBatches'] is List)
+          ...(savedCheckpoint!['completedBatches'] as List).whereType<num>().map((value) => value.toInt()),
+      };
+      if (checkpointValid) {
+        for (final raw in savedCheckpoint!['suggestions'] as List) {
+          if (raw is! Map) continue;
+          final entry = findingById[raw['id']?.toString()];
+          if (entry == null) continue;
+          suggestions.add(AgentProofreadSuggestion(
+            entry: entry,
+            suggestedTranslation: raw['suggestedTranslation']?.toString() ?? '',
+            issue: raw['issue']?.toString() ?? '译文质量',
+            explanation: raw['explanation']?.toString() ?? '',
+            severity: raw['severity']?.toString() ?? '一般',
+            category: raw['category']?.toString() ?? '表达质量',
+            score: (raw['score'] as num?)?.toInt() ?? 0,
+            semanticScore: (raw['semanticScore'] as num?)?.toInt() ?? 0,
+            naturalnessScore: (raw['naturalnessScore'] as num?)?.toInt() ?? 0,
+            contextScore: (raw['contextScore'] as num?)?.toInt() ?? 0,
+            terminologyScore: (raw['terminologyScore'] as num?)?.toInt() ?? 0,
+            expressionScore: (raw['expressionScore'] as num?)?.toInt() ?? 0,
+          ));
+        }
+        await _recordAgentEvent('agent_qa_checkpoint_restored',
+          '恢复校对进度：已完成 ${completedBatches.length} / ${(findings.length + 19) ~/ 20} 批；已恢复 ${suggestions.length} 条候选建议。');
+      } else if (savedCheckpoint != null) {
+        await settingsRepository.clearAgentTaskCheckpoint('qa-$_conversationId');
+      }
       for (var offset = 0; offset < findings.length; offset += 20) {
+        final batchIndex = offset ~/ 20;
+        if (completedBatches.contains(batchIndex)) continue;
         if (!mounted) return false;
         final end = (offset + 20).clamp(0, findings.length).toInt();
         if (mounted) {
@@ -790,6 +835,29 @@ class AgentPageState extends ConsumerState<AgentPage> {
           }
         }
         if (batchError != null) throw batchError;
+        completedBatches.add(batchIndex);
+        await settingsRepository.saveAgentTaskCheckpoint('qa-$_conversationId', {
+          'type': 'agent_qa',
+          'fingerprint': fingerprint,
+          'projectRoot': projectRootAtStart,
+          'totalBatches': (findings.length + 19) ~/ 20,
+          'completedBatches': completedBatches.toList()..sort(),
+          'suggestions': suggestions.map((item) => {
+            'id': item.entry.id,
+            'suggestedTranslation': item.suggestedTranslation,
+            'issue': item.issue,
+            'explanation': item.explanation,
+            'severity': item.severity,
+            'category': item.category,
+            'score': item.score,
+            'semanticScore': item.semanticScore,
+            'naturalnessScore': item.naturalnessScore,
+            'contextScore': item.contextScore,
+            'terminologyScore': item.terminologyScore,
+            'expressionScore': item.expressionScore,
+          }).toList(),
+          'updatedAt': DateTime.now().toIso8601String(),
+        });
       }
       if (autoApply && suggestions.isNotEmpty) {
         setState(() => _activeToolLabel = '正在进行第二轮独立语义与格式复核');
@@ -807,6 +875,7 @@ class AgentPageState extends ConsumerState<AgentPage> {
       final route = llmClient.lastSuccessfulRoute ?? '${settings.provider} · ${settings.model}';
       if (mounted) setState(() => _modelLabel = '实际使用：$route');
       await _recordAgentEvent('agent_ai_proofread', 'AI 抽查校对完成；候选：${findings.length}；有效建议：${suggestions.length}；实际线路：$route；尝试线路：${llmClient.lastAttemptedRoutes.join(' → ')}。');
+      await settingsRepository.clearAgentTaskCheckpoint('qa-$_conversationId');
       if (suggestions.isEmpty) {
         _addMessage('AI 校对完成，没有返回通过安全检查的修改建议。没有改动任何译文。', user: false);
         return true;
