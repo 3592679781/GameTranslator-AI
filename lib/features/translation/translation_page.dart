@@ -346,14 +346,31 @@ class TranslationPageState extends ConsumerState<TranslationPage> {
       setState(() { message = '请先在「项目」页面导入游戏并提取文本'; messageOk = false; });
       return;
     }
-    final entryIndexes = retryOnly == null
-        ? [
-            for (var index = 0; index < session.entries.length; index++)
-              if (session.entries[index].target?.trim().isNotEmpty != true &&
-                  session.entries[index].source.trim().isNotEmpty)
-                index,
-          ]
-        : retryOnly.where((index) => index >= 0 && index < session.entries.length).toList()..sort();
+    final entryIndexes = <int>[];
+    if (retryOnly == null) {
+      if (mounted) {
+        setState(() {
+          message = '正在扫描待翻译条目…';
+          messageOk = null;
+        });
+      }
+      await Future<void>.delayed(Duration.zero);
+      for (var index = 0; index < session.entries.length; index++) {
+        final entry = session.entries[index];
+        if (entry.target?.trim().isNotEmpty != true &&
+            entry.source.trim().isNotEmpty) {
+          entryIndexes.add(index);
+        }
+        if (index > 0 && index % 400 == 0) {
+          await Future<void>.delayed(Duration.zero);
+        }
+      }
+    } else {
+      entryIndexes.addAll(
+        retryOnly.where((index) => index >= 0 && index < session.entries.length),
+      );
+      entryIndexes.sort();
+    }
     final entriesToTranslate = entryIndexes.map((index) => session.entries[index]).toList();
     final repository = ref.read(entryRepositoryProvider);
     final projectId = repository.projectIdFor(project.rootUri);
