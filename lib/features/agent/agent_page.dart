@@ -905,7 +905,8 @@ class _AgentPageState extends ConsumerState<AgentPage> {
       var findings = await qualityContext.qualityCandidates(limit: entries.length.clamp(1, 50000), scanLimit: entries.length);
       pendingReview = findings.length;
       await _recordAgentEvent('agent_pipeline_local_check', '本地规则检查完成；已译：$translatedCount；风险条目：$pendingReview。');
-      if (mode != AgentMode.fast && findings.isNotEmpty) {
+      // Deep mode is a full language pass and must run even when local rules found no risks.
+      if (mode == AgentMode.deep || (mode == AgentMode.assisted && findings.isNotEmpty)) {
         setState(() { _activeTaskStep = 3; _activeToolLabel = 'Agent 正在校对风险条目'; });
         // Let the shared proofread action own its busy state while it runs.
         if (mounted) setState(() => _sending = false);
@@ -931,15 +932,16 @@ class _AgentPageState extends ConsumerState<AgentPage> {
       );
       final skipped = entries.where((e) => e.target?.trim().isNotEmpty != true).length;
       final translated = entries.length - skipped;
+      final manualLocked = entries.where((e) => e.status == EntryStatus.edited).length;
       final hasOutstanding = pendingReview > 0 || skipped > 0;
       final outcome = hasOutstanding ? 'completed_with_review' : 'completed_clean';
       await _recordAgentEvent(
         'agent_pipeline_$outcome',
-        '流水线处理结束；已译：$translated/${entries.length}；待人工确认：$pendingReview；未翻译：$skipped；导出：${result.resultFilePath}。',
+        '流水线处理结束；已译：$translated/${entries.length}；待人工确认：$pendingReview；未翻译：$skipped；人工编辑锁定：$manualLocked；导出：${result.resultFilePath}。',
       );
       _addMessage(
         hasOutstanding
-            ? '流水线已处理结束，但还有条目不能视为合格。\n已译：$translated / ${entries.length}\n待人工确认：$pendingReview\n未翻译：$skipped\n输出文件：${result.resultFilePath}\n\n请先处理待确认和未翻译条目。文件为独立输出，没有修改游戏原文件。'
+            ? '流水线已处理结束，但还有条目不能视为合格。\n已译：$translated / ${entries.length}\n待人工确认：$pendingReview\n未翻译：$skipped\n人工编辑锁定：$manualLocked（不会被 Agent 覆盖）\n输出文件：${result.resultFilePath}\n\n请先处理待确认和未翻译条目。文件为独立输出，没有修改游戏原文件。'
             : '全自动流水线完成，当前没有待确认或未翻译条目。\n已译：$translated / ${entries.length}\n输出文件：${result.resultFilePath}\n\n文件为独立输出，没有修改游戏原文件。',
         user: false,
       );
