@@ -183,7 +183,7 @@ class _TranslatedFilesPageState extends ConsumerState<TranslatedFilesPage> {
         context: context,
         builder: (dialogContext) => AlertDialog(
           title: const Text('确认导入译文'),
-          content: Text('目标项目：${project.name}\\n文件条目：${rows.length}\\n可导入：$imported 条\\n精确定位匹配：$exactMatched 条\\n按唯一原文恢复：$sourceMatched 条\\n未匹配：$unmatched 条\\n重复原文无法判断：$ambiguous 条\\n保留手动修改：$protectedManual 条\\n${engineMismatch ? '\\n警告：文件引擎为 $engineId，当前项目为 ${project.engineId}。' : ''}\\n\\n只有确认后才会写入当前项目；手动编辑过的译文不会被覆盖。'),
+          content: Text('目标项目：${project.name}\n文件条目：${rows.length}\n可导入：$imported 条\n精确定位匹配：$exactMatched 条\n按唯一原文恢复：$sourceMatched 条\n未匹配：$unmatched 条\n重复原文无法判断：$ambiguous 条\n保留手动修改：$protectedManual 条\n${engineMismatch ? '\n警告：文件引擎为 $engineId，当前项目为 ${project.engineId}。' : ''}\n\n只有确认后才会写入当前项目；手动编辑过的译文不会被覆盖。'),
           actions: [
             TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('取消')),
             FilledButton(onPressed: () => Navigator.pop(dialogContext, true), child: const Text('确认导入')),
