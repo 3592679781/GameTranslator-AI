@@ -875,9 +875,29 @@ class AgentPageState extends ConsumerState<AgentPage> {
       final route = llmClient.lastSuccessfulRoute ?? '${settings.provider} · ${settings.model}';
       if (mounted) setState(() => _modelLabel = '实际使用：$route');
       await _recordAgentEvent('agent_ai_proofread', 'AI 抽查校对完成；候选：${findings.length}；有效建议：${suggestions.length}；实际线路：$route；尝试线路：${llmClient.lastAttemptedRoutes.join(' → ')}。');
+      final severityCounts = <String, int>{
+        for (final severity in ['严重', '重要', '一般', '可选'])
+          severity: suggestions.where((item) => item.severity == severity).length,
+      };
+      final averageScore = suggestions.isEmpty
+          ? 0
+          : (suggestions.fold<int>(0, (sum, item) => sum + item.score) / suggestions.length).round();
+      final manualLockedCount = currentEntries.where((entry) => entry.status == EntryStatus.edited).length;
+      final report = [
+        'Agent 校对质量报告',
+        '本次检查条目：${findings.length}（完整语言检查最多 5000 条）',
+        '人工编辑保护：跳过 $manualLockedCount 条',
+        '通过安全检查的修改建议：${suggestions.length}',
+        '建议严重度：严重 ${severityCounts['严重']} · 重要 ${severityCounts['重要']} · 一般 ${severityCounts['一般']} · 可选 ${severityCounts['可选']}',
+        '建议项平均原译评分：$averageScore / 100（仅统计有修改建议且通过二次复核的条目，不代表全项目平均分）',
+        '评分维度：语义 30 · 自然度 25 · 上下文 20 · 术语格式 15 · 表达情绪 10',
+        '模型线路：$route',
+      ].join('\\n');
+      await _recordAgentEvent('agent_quality_report', report);
+
       if (suggestions.isEmpty) {
         await settingsRepository.clearAgentTaskCheckpoint('qa-$_conversationId');
-        _addMessage('AI 校对完成，没有返回通过安全检查的修改建议。没有改动任何译文。', user: false);
+        _addMessage('$report\\n\\n没有返回通过安全检查的修改建议，没有改动任何译文。', user: false);
         return true;
       }
       final selectedIds = suggestions.map((item) => item.entry.id).toSet();
