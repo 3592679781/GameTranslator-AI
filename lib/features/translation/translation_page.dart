@@ -533,6 +533,7 @@ class TranslationPageState extends ConsumerState<TranslationPage> {
       if (foregroundStarted) {
         try { await ForegroundTranslationService.updateStatus('GameTranslator AI 翻译完成', '已完成 ${mergedResult.where((e) => e.target?.isNotEmpty == true).length} / ${mergedResult.length} 条，结果已保存'); } catch (_) {}
       }
+      _lastRunSucceeded = mergedResult.every((entry) => entry.target?.trim().isNotEmpty == true);
       if (mounted) setState(() { message = '翻译完成：${mergedResult.where((e) => e.target?.isNotEmpty == true).length} / ${mergedResult.length} 条；结果已导出'; messageOk = true; });
       if (mounted && export.translatedCount > 0) {
         final shouldReplace = await showDialog<bool>(
