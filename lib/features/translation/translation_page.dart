@@ -303,7 +303,11 @@ class TranslationPageState extends ConsumerState<TranslationPage> {
     }
   }
 
-  Future<void> writeBackFromAgent() => _writeBack(confirm: true);
+  Future<bool> writeBackFromAgent() async {
+    if (mounted) setState(() => messageOk = null);
+    await _writeBack(confirm: true);
+    return messageOk == true;
+  }
 
   Future<bool> _startWithRecovery({int maxAttempts = 3}) async {
     if (running) return await (_activeRunCompleter?.future ?? Future<bool>.value(false));
