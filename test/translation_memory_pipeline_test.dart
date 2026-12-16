@@ -19,6 +19,18 @@ class _FakeClient extends LlmClient {
   }
 }
 
+class _EmptyOutputClient extends _FakeClient {
+  @override
+  Future<List<String>> translateBatch(List<Map<String, String>> items, {
+    required String sourceLanguage,
+    required String targetLanguage,
+    Map<String, String> glossary = const {},
+  }) async {
+    calls++;
+    return List<String>.filled(items.length, '');
+  }
+}
+
 class _FailsFirstBatchClient extends _FakeClient {
   int attempts = 0;
   @override
@@ -172,6 +184,27 @@ void main() {
       expect(batchFailure.entryIndexes, [0]);
       expect(client.attempts, 3);
       expect(saved, containsAll(['2', '3']));
+    });
+
+    test('does not mark an empty model translation as completed', () async {
+      final client = _EmptyOutputClient();
+      await expectLater(
+        TranslationService(client).translate(
+          entries: [_entry('empty', 'Text that must be translated')],
+          sourceLanguage: 'English',
+          targetLanguage: '简体中文',
+          batchSize: 1,
+          maxRetries: 0,
+          maxConcurrentBatches: 1,
+          contextWindow: 0,
+        ),
+        throwsA(isA<TranslationBatchException>().having(
+          (error) => error.entryIndexes,
+          'failed entry indexes',
+          [0],
+        )),
+      );
+      expect(client.calls, 1);
     });
 
     test('normalizes line endings, non-breaking spaces and repeated whitespace', () {
