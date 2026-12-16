@@ -182,11 +182,17 @@ class AgentProofreadSuggestion {
     required this.suggestedTranslation,
     required this.issue,
     required this.explanation,
+    this.severity = '一般',
+    this.score = 0,
+    this.category = '表达质量',
   });
   final TranslationEntry entry;
   final String suggestedTranslation;
   final String issue;
   final String explanation;
+  final String severity;
+  final int score;
+  final String category;
 }
 
 class AgentRunControl {
@@ -310,6 +316,7 @@ class GameTranslationAgent {
   Future<List<AgentProofreadSuggestion>> proofread({
     required List<AgentQualityFinding> findings,
     required AgentMode mode,
+    bool allowStylePolish = true,
   }) async {
     if (findings.isEmpty) return const [];
     final allowed = {for (final finding in findings) finding.entry.id: finding.entry};
@@ -328,14 +335,21 @@ class GameTranslationAgent {
     }).toList();
     final response = await client.complete(
       systemPrompt: '''
-你是严谨的游戏本地化校对员。只检查给定条目。
-检查语义、自然度、漏译、语气、术语、数字、变量和控制符。
-不得臆造上下文。成人向内容按原文准确处理，不净化、不扩写。
-只返回合法 JSON，不要 Markdown 代码围栏，不要添加 JSON 以外的文字。
-格式必须是：{"suggestions":[{"id":"原条目ID","issue":"问题类型","explanation":"简短原因","suggestedTranslation":"建议译文"}]}
+你是资深游戏本地化主编与严谨的译文质量审校员。逐条对照原文、当前译文、说话人、场景上下文和本批次信息；只评估提供的内容，不得虚构剧情、人物关系或设定。
+按以下维度检查：
+1. 语义准确：信息、逻辑、否定、条件、时态、语气强度、人物关系是否忠实；有无错译、漏译、增译。
+2. 中文自然度：语序、搭配、翻译腔、口语/书面语是否符合文本场景。
+3. 上下文与角色：称谓、人物口吻、前后衔接是否一致；不因单句偏好而强行统一所有角色。
+4. 术语与格式：术语表、专名、数字、占位符、变量、控制标签、转义符和换行是否安全。
+5. 表达与情绪：对白节奏、情绪和场景是否合适，但不得擅自增加原文没有的信息。
+风格润色权限：${allowStylePolish ? '允许在完全忠实原意、人物设定和语气的前提下进行必要润色；正确且自然的译文不要为了换一种说法而修改。' : '关闭。只修复明确错误、歧义或明显生硬表达；禁止纯风格改写。'}
+修改原则：宁可不改，也不要过度改写；不要把所有对白都改成同一种口吻；成人向文本按原文准确处理，不净化、不扩写；同意、拒绝、非自愿等关键语义必须准确。
+严重问题优先：错译/漏译/语义反转/变量或标签损坏为严重；术语、角色关系明显错误为重要；不自然表达为一般；纯偏好性建议为可选。纯可选且原译文已经自然准确时不要返回建议。
+总分按语义30、自然度25、上下文角色20、术语格式15、表达情绪10计算，0-100整数。只返回合法 JSON，不要 Markdown。
+格式：{"suggestions":[{"id":"原条目ID","category":"语义/自然度/角色上下文/术语格式/表达情绪","severity":"严重/重要/一般/可选","score":0,"issue":"具体问题","explanation":"简短说明修改理由","suggestedTranslation":"建议译文"}]}
 没有需要修改的条目时返回 {"suggestions":[]}。
 ''',
-      userPrompt: '请校对以下最多 20 条可疑译文。只给出确实需要修改的建议，严格保留原文中的占位符、变量、标签和数字：\n${jsonEncode(payload)}',
+      userPrompt: '请逐条审校以下最多 20 条游戏文本。优先保证忠实原意，再判断是否需要润色。评分仅供参考，不得为了提高分数而强行改写。每条只返回一个最有价值的修订版本，并严格保留占位符、变量、标签、数字及其出现次数：\n${jsonEncode(payload)}',
       temperature: 0.1,
       maxTokens: mode == AgentMode.deep ? 3000 : 1800,
     );
@@ -378,6 +392,9 @@ class GameTranslationAgent {
         suggestedTranslation: suggested,
         issue: item['issue']?.toString() ?? '译文质量',
         explanation: item['explanation']?.toString() ?? '',
+        severity: const ['严重', '重要', '一般', '可选'].contains(item['severity']?.toString()) ? item['severity'].toString() : '一般',
+        score: ((item['score'] as num?)?.toInt() ?? 0).clamp(0, 100),
+        category: item['category']?.toString() ?? '表达质量',
       ));
     }
     return results;
