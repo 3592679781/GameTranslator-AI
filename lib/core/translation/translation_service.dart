@@ -416,6 +416,18 @@ class TranslationService {
     if (failedIndexes.isNotEmpty) {
       throw TranslationBatchException(failedIndexes.toList()..sort(), firstBatchError!);
     }
+    final incompleteIndexes = <int>[
+      for (var i = 0; i < output.length; i++)
+        if (output[i].source.trim().isNotEmpty &&
+            output[i].target?.trim().isNotEmpty != true)
+          i,
+    ];
+    if (incompleteIndexes.isNotEmpty) {
+      throw TranslationBatchException(
+        incompleteIndexes,
+        StateError('翻译流水线结束时仍有 ${incompleteIndexes.length} 条文本没有有效译文；任务不得标记为完成。'),
+      );
+    }
     return output;
   }
 
@@ -448,6 +460,11 @@ class TranslationService {
           throw FormatException(
             '模型返回 ${translated.length} 条，当前批次需要 ${payload.length} 条。',
           );
+        }
+        for (var i = 0; i < translated.length; i++) {
+          if (translated[i].trim().isEmpty) {
+            throw FormatException('模型返回第 ${i + 1} 条空译文；该批次不会计入完成，请重试或拆分批次。');
+          }
         }
         requestGate.onSuccess();
         return [
