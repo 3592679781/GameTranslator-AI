@@ -185,6 +185,11 @@ class AgentProofreadSuggestion {
     this.severity = '一般',
     this.score = 0,
     this.category = '表达质量',
+    this.semanticScore = 0,
+    this.naturalnessScore = 0,
+    this.contextScore = 0,
+    this.terminologyScore = 0,
+    this.expressionScore = 0,
   });
   final TranslationEntry entry;
   final String suggestedTranslation;
@@ -193,6 +198,13 @@ class AgentProofreadSuggestion {
   final String severity;
   final int score;
   final String category;
+  final int semanticScore;
+  final int naturalnessScore;
+  final int contextScore;
+  final int terminologyScore;
+  final int expressionScore;
+
+  int get calculatedScore => semanticScore + naturalnessScore + contextScore + terminologyScore + expressionScore;
 }
 
 class AgentRunControl {
@@ -317,6 +329,7 @@ class GameTranslationAgent {
     required List<AgentQualityFinding> findings,
     required AgentMode mode,
     bool allowStylePolish = true,
+    List<GlossaryTerm> glossary = const [],
   }) async {
     if (findings.isEmpty) return const [];
     final allowed = {for (final finding in findings) finding.entry.id: finding.entry};
@@ -345,8 +358,8 @@ class GameTranslationAgent {
 风格润色权限：${allowStylePolish ? '允许在完全忠实原意、人物设定和语气的前提下进行必要润色；正确且自然的译文不要为了换一种说法而修改。' : '关闭。只修复明确错误、歧义或明显生硬表达；禁止纯风格改写。'}
 修改原则：宁可不改，也不要过度改写；不要把所有对白都改成同一种口吻；成人向文本按原文准确处理，不净化、不扩写；同意、拒绝、非自愿等关键语义必须准确。
 严重问题优先：错译/漏译/语义反转/变量或标签损坏为严重；术语、角色关系明显错误为重要；不自然表达为一般；纯偏好性建议为可选。纯可选且原译文已经自然准确时不要返回建议。
-总分按语义30、自然度25、上下文角色20、术语格式15、表达情绪10计算，0-100整数。只返回合法 JSON，不要 Markdown。
-格式：{"suggestions":[{"id":"原条目ID","category":"语义/自然度/角色上下文/术语格式/表达情绪","severity":"严重/重要/一般/可选","score":0,"issue":"具体问题","explanation":"简短说明修改理由","suggestedTranslation":"建议译文"}]}
+分项评分必须分别返回：semanticScore 0-30、naturalnessScore 0-25、contextScore 0-20、terminologyScore 0-15、expressionScore 0-10；score 必须等于五项之和。评分只描述当前译文质量，不得为了低分而强行修改。只返回合法 JSON，不要 Markdown。
+格式：{"suggestions":[{"id":"原条目ID","category":"语义/自然度/角色上下文/术语格式/表达情绪","severity":"严重/重要/一般/可选","score":0,"scores":{"semantic":0,"naturalness":0,"context":0,"terminology":0,"expression":0},"issue":"具体问题","explanation":"简短说明修改理由","suggestedTranslation":"建议译文"}]}
 没有需要修改的条目时返回 {"suggestions":[]}。
 ''',
       userPrompt: '请逐条审校以下最多 20 条游戏文本。优先保证忠实原意，再判断是否需要润色。评分仅供参考，不得为了提高分数而强行改写。每条只返回一个最有价值的修订版本，并严格保留占位符、变量、标签、数字及其出现次数：\n${jsonEncode(payload)}',
@@ -387,6 +400,16 @@ class GameTranslationAgent {
           sourceNumbers.toSet().difference(suggestedNumbers.toSet()).isNotEmpty) {
         continue;
       }
+      final violatesGlossary = glossary.any((term) =>
+          term.enabled && entry.source.contains(term.source) && !suggested.contains(term.target));
+      if (violatesGlossary) continue;
+      final scores = item['scores'] is Map ? Map<String, dynamic>.from(item['scores'] as Map) : <String, dynamic>{};
+      int boundedScore(String key, int max) => ((scores[key] as num?)?.toInt() ?? 0).clamp(0, max);
+      final semanticScore = boundedScore('semantic', 30);
+      final naturalnessScore = boundedScore('naturalness', 25);
+      final contextScore = boundedScore('context', 20);
+      final terminologyScore = boundedScore('terminology', 15);
+      final expressionScore = boundedScore('expression', 10);
       results.add(AgentProofreadSuggestion(
         entry: entry,
         suggestedTranslation: suggested,
@@ -395,6 +418,12 @@ class GameTranslationAgent {
         severity: const ['严重', '重要', '一般', '可选'].contains(item['severity']?.toString()) ? item['severity'].toString() : '一般',
         score: ((item['score'] as num?)?.toInt() ?? 0).clamp(0, 100),
         category: item['category']?.toString() ?? '表达质量',
+        semanticScore: semanticScore,
+        naturalnessScore: naturalnessScore,
+        contextScore: contextScore,
+        terminologyScore: terminologyScore,
+        expressionScore: expressionScore,
+        score: semanticScore + naturalnessScore + contextScore + terminologyScore + expressionScore,
       ));
     }
     return results;
