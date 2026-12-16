@@ -445,9 +445,16 @@ class LlmClient {
       );
       final payload = decodeOpenAiChatResponse(response.data, operation: 'Agent 对话接口');
       final choices = payload['choices'];
-      final message = choices is List && choices.isNotEmpty && choices.first is Map
-          ? (choices.first as Map)['message']
-          : null;
+      final choice = choices is List && choices.isNotEmpty && choices.first is Map
+          ? Map<String, dynamic>.from(choices.first as Map)
+          : const <String, dynamic>{};
+      final finishReason = choice['finish_reason']?.toString();
+      if (finishReason == 'length') {
+        throw FormatException(
+          'Agent 模型输出被截断（finish_reason=length，max_tokens=$maxTokens）。请缩小校验批次或提高模型输出上限后重试。',
+        );
+      }
+      final message = choice['message'];
       final content = message is Map ? message['content'] : null;
       if (content is! String || content.trim().isEmpty) {
         throw const FormatException('Agent 模型没有返回有效文本');
