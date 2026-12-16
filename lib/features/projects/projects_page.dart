@@ -395,8 +395,13 @@ class _ProjectsPageState extends ConsumerState<ProjectsPage> {
             : '已打开 Android 安装程序。若提示签名冲突，请先备份存档并卸载原版游戏。'),
       ));
     } catch (error) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('无法启动安装程序：$error')),
+      if (!mounted) return;
+      setState(() => renpyApkReport = '安装预检查/启动失败：$error');
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          duration: const Duration(seconds: 8),
+          content: Text('安装失败，详细原因已保留在 APK 报告中：$error'),
+        ),
       );
     }
   }
