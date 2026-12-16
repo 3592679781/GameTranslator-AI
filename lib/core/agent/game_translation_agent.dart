@@ -452,6 +452,61 @@ class GameTranslationAgent {
     return results;
   }
 
+  Future<Set<String>> verifyProofreadSuggestions({
+    required List<AgentProofreadSuggestion> suggestions,
+    List<GlossaryTerm> glossary = const [],
+  }) async {
+    if (suggestions.isEmpty) return const {};
+    final approved = <String>{};
+    for (var offset = 0; offset < suggestions.length; offset += 20) {
+      final batch = suggestions.skip(offset).take(20).map((item) => {
+        'id': item.entry.id,
+        'source': item.entry.source,
+        'currentTranslation': item.entry.target,
+        'proposedTranslation': item.suggestedTranslation,
+        'speaker': item.entry.speaker,
+        'context': item.entry.context,
+        'category': item.category,
+        'severity': item.severity,
+        'glossary': glossary.where((term) =>
+          term.enabled && item.entry.source.contains(term.source))
+          .map((term) => {'source': term.source, 'target': term.target}).toList(),
+      }).toList();
+      final response = await client.complete(
+        systemPrompt: '''
+你是独立的游戏本地化终审员。你不是润色员，不要再次改写文本，只判断候选修改是否安全、忠实且确实优于当前译文。
+逐条对照原文、当前译文、建议译文及给定上下文：
+- 不得改变事实、逻辑、否定、条件、人物关系、同意/拒绝含义或成人内容语义。
+- 不得遗漏原文信息或添加原文没有的信息。
+- 必须遵守给出的术语；必须保留变量、占位符、标签、数字和格式。
+- 只有建议明显改善当前译文且没有引入新问题时才批准。
+- 如果原译文正确自然、建议只是个人偏好，必须拒绝。
+只返回 JSON：{"approvedIds":["id"],"rejected":[{"id":"id","reason":"简短原因"}]}。不得批准输入之外的 ID。
+''',
+        userPrompt: '请独立复核以下建议：\n${jsonEncode(batch)}',
+        temperature: 0,
+        maxTokens: 1600,
+      );
+      var normalized = response.trim();
+      if (normalized.startsWith('```')) {
+        final firstLineBreak = normalized.indexOf('\\n');
+        if (firstLineBreak >= 0) normalized = normalized.substring(firstLineBreak + 1);
+        if (normalized.trimRight().endsWith('```')) {
+          normalized = normalized.trimRight().substring(0, normalized.trimRight().length - 3);
+        }
+      }
+      final decoded = jsonDecode(normalized);
+      if (decoded is! Map || decoded['approvedIds'] is! List) {
+        throw const FormatException('二次复核返回格式错误：缺少 approvedIds 数组');
+      }
+      final allowedIds = batch.map((item) => item['id'] as String).toSet();
+      for (final id in (decoded['approvedIds'] as List).whereType<String>()) {
+        if (allowedIds.contains(id)) approved.add(id);
+      }
+    }
+    return approved;
+  }
+
   Future<String> respond({
     required String message,
     required AgentProjectContext context,
