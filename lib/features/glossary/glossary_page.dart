@@ -35,6 +35,7 @@ class _GlossaryPageState extends ConsumerState<GlossaryPage> with SingleTickerPr
   CacheUsage cacheUsage = const CacheUsage(entries: 0, bytes: 0);
   CachePolicy cachePolicy = const CachePolicy();
   int cacheOffset = 0;
+  int _cacheLoadGeneration = 0;
   static const int _pageSize = 100;
 
   @override
@@ -71,8 +72,9 @@ class _GlossaryPageState extends ConsumerState<GlossaryPage> with SingleTickerPr
   }
 
   Future<void> _loadCache({bool reset = false}) async {
+    final generation = ++_cacheLoadGeneration;
     if (reset) { cacheOffset = 0; cacheEntries = []; }
-    setState(() => cacheLoading = true);
+    if (mounted) setState(() => cacheLoading = true);
     try {
       final repo = ref.read(translationMemoryRepositoryProvider);
       final project = ref.read(projectSessionProvider).project;
@@ -82,7 +84,9 @@ class _GlossaryPageState extends ConsumerState<GlossaryPage> with SingleTickerPr
       final usage = await repo.usage();
       final policy = await repo.loadPolicy();
       final rows = await repo.list(limit: _pageSize, offset: cacheOffset, query: _cacheSearch.text);
-      if (mounted) setState(() {
+      // A slower initial/global read must never overwrite the newer project-scoped result.
+      if (!mounted || generation != _cacheLoadGeneration) return;
+      setState(() {
         cacheTotal = total;
         cacheUsage = usage;
         cachePolicy = policy;
@@ -90,8 +94,10 @@ class _GlossaryPageState extends ConsumerState<GlossaryPage> with SingleTickerPr
         cacheLoading = false;
       });
     } catch (e) {
-      if (mounted) setState(() => cacheLoading = false);
-      _snack('读取缓存失败：$e');
+      if (mounted && generation == _cacheLoadGeneration) {
+        setState(() => cacheLoading = false);
+        _snack('读取缓存失败：$e');
+      }
     }
   }
 
