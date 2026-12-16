@@ -138,7 +138,13 @@ class SettingsRepository {
   Future<void> _migrateAgentConversationHistoryIfNeeded() async {
     final index = await _storage.read(key: _agentConversationIndexKey);
     if (index != null && index.isNotEmpty) return;
-    final legacy = await _storage.read(key: _agentConversationsKey);
+    String? legacy;
+    try {
+      legacy = await _storage.read(key: _agentConversationsKey);
+    } catch (_) {
+      await _storage.write(key: _agentConversationIndexKey, value: '[]');
+      return;
+    }
     if (legacy == null || legacy.isEmpty) {
       await _storage.write(key: _agentConversationIndexKey, value: '[]');
       return;
