@@ -12,8 +12,9 @@ import '../../core/translation/llm_client.dart';
 import '../projects/project_session.dart';
 
 class AgentPage extends ConsumerStatefulWidget {
-  const AgentPage({super.key, this.onStartTranslation});
-  final Future<void> Function()? onStartTranslation;
+  const AgentPage({super.key, this.onStartTranslation, this.onWriteBackGame});
+  final Future<void> Function({bool deferWriteBack})? onStartTranslation;
+  final Future<void> Function()? onWriteBackGame;
 
   @override
   AgentPageState createState() => AgentPageState();
@@ -110,6 +111,7 @@ class AgentPageState extends ConsumerState<AgentPage> {
   }
 
   Future<void> _showConversationHistory() async {
+    await _persistQueue;
     var items = await ref.read(settingsRepositoryProvider).loadAgentConversations();
     if (!mounted) return;
     await showModalBottomSheet<void>(
@@ -145,7 +147,9 @@ class AgentPageState extends ConsumerState<AgentPage> {
                         leading: Icon(item.id == _conversationId ? Icons.chat : Icons.chat_bubble_outline),
                         title: Text(item.title, maxLines: 1, overflow: TextOverflow.ellipsis),
                         subtitle: Text(item.messages.isEmpty ? '空对话' : (item.messages.last['text'] as String? ?? ''), maxLines: 1, overflow: TextOverflow.ellipsis),
-                        onTap: () {
+                        onTap: () async {
+                          await _persistQueue;
+                          if (!mounted) return;
                           setState(() {
                             _conversationId = item.id;
                             _conversationTitle = item.title;
@@ -183,7 +187,7 @@ class AgentPageState extends ConsumerState<AgentPage> {
                               }
                             } else if (action == 'delete') {
                               await ref.read(settingsRepositoryProvider).deleteAgentConversation(item.id);
-                              if (item.id == _conversationId) _newChat();
+                              if (item.id == _conversationId) _newChat(persistCurrent: false);
                               items = await ref.read(settingsRepositoryProvider).loadAgentConversations();
                               refreshSheet(() {});
                             }
@@ -693,7 +697,7 @@ class AgentPageState extends ConsumerState<AgentPage> {
     if (approved != true || !mounted) return;
     _addMessage('已确认启动翻译任务。我会调用现有翻译流水线；每批结果仍按原有机制保存，写回游戏目录仍需单独确认。', user: false);
     await _recordAgentEvent('agent_translation_requested', '用户确认由 Agent 启动现有翻译流水线。');
-    await widget.onStartTranslation?.call();
+    await widget.onStartTranslation?.call(deferWriteBack: false);
   }
 
   Future<bool> _runAiProofread({bool autoApply = false, bool rethrowOnError = false, bool includeAllTranslated = false}) async {
@@ -1230,7 +1234,7 @@ class AgentPageState extends ConsumerState<AgentPage> {
       await _recordAgentEvent('agent_pipeline_started', '全自动流水线启动；模式：${mode.label}；待翻译：$pending。');
       final startTranslation = widget.onStartTranslation;
       if (startTranslation == null) throw StateError('当前页面未连接翻译任务入口，无法启动流水线。');
-      await startTranslation();
+      await startTranslation(deferWriteBack: true);
       if (!mounted) return;
       setState(() { _activeTaskStep = 2; _activeToolLabel = '正在执行本地检查'; });
       final repo = ref.read(entryRepositoryProvider);
@@ -1248,7 +1252,7 @@ class AgentPageState extends ConsumerState<AgentPage> {
         // Let the shared proofread action own its busy state while it runs.
         if (mounted) setState(() => _sending = false);
         final proofreadCompleted = await _runAiProofread(
-          autoApply: mode == AgentMode.deep,
+          autoApply: mode != AgentMode.fast,
           includeAllTranslated: mode == AgentMode.deep,
           rethrowOnError: true,
         );
@@ -1260,6 +1264,24 @@ class AgentPageState extends ConsumerState<AgentPage> {
         qualityContext = AgentProjectContext(projectName: project.name, engineName: project.engineName, entries: entries, glossary: glossary);
         findings = await qualityContext.qualityCandidates(limit: entries.length.clamp(1, 50000), scanLimit: entries.length);
         pendingReview = findings.length;
+        if (mode != AgentMode.fast && widget.onWriteBackGame != null) {
+          final shouldWriteBack = await showDialog<bool>(
+            context: context,
+            builder: (dialogContext) => AlertDialog(
+              title: const Text('AI 校对已应用，是否写回游戏？'),
+              content: const Text('通过第二轮独立安全复核的修改已保存到项目译文。现在可以先备份原文件，再把最新译文写回游戏目录。人工编辑内容不会被覆盖。'),
+              actions: [
+                TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('稍后')),
+                FilledButton(onPressed: () => Navigator.pop(dialogContext, true), child: const Text('备份并写回')),
+              ],
+            ),
+          );
+          if (shouldWriteBack == true && mounted) {
+            setState(() { _activeTaskStep = 4; _activeToolLabel = '正在备份并写回游戏文件'; _sending = false; });
+            await widget.onWriteBackGame!.call();
+            if (mounted) setState(() => _sending = true);
+          }
+        }
       }
       setState(() { _activeTaskStep = 4; _activeToolLabel = '正在生成独立译文文件'; });
       entries = await repo.loadEntries(projectId);
@@ -1305,7 +1327,10 @@ class AgentPageState extends ConsumerState<AgentPage> {
     }
   }
 
-  void _newChat() {
+  Future<void> _newChat({bool persistCurrent = true}) async {
+    await _persistQueue;
+    if (persistCurrent) await _persistConversation();
+    if (!mounted) return;
     setState(() {
       _messages.clear();
       _conversationId = 'agent-${DateTime.now().microsecondsSinceEpoch}';
@@ -1320,9 +1345,9 @@ class AgentPageState extends ConsumerState<AgentPage> {
   };
 
   String get _modeDetails => switch (_mode) {
-    AgentMode.fast => '速度：优先快速完成，尽量减少额外分析。成本：通常较低，但仍取决于所选模型和上下文长度。确认：涉及启动翻译等实际操作仍会单独询问；不会自动写回游戏文件。',
-    AgentMode.assisted => '速度：先分析再执行，兼顾效率。成本：中等，取决于模型调用量。确认：启动任务、上传校对样本和应用建议等步骤会要求你确认。',
-    AgentMode.deep => '速度：相对较慢，会进行更完整的推理和交叉检查。成本：通常更高，取决于模型计费。确认：只提出分析和修改建议；应用译文仍需你逐项确认，游戏文件不会被自动覆盖。',
+    AgentMode.fast => '速度：本地规则优先，不调用额外 AI 校对请求；不擅自改写译文。游戏写回仍需确认。',
+    AgentMode.assisted => '速度：只校对本地规则筛出的风险条目；候选修改经过第二轮独立复核后自动应用，写回游戏前仍需确认。',
+    AgentMode.deep => '速度：完整检查已翻译条目，并进行第二轮独立复核；安全通过的修改自动应用，写回游戏前仍需确认。',
   };
 
   Future<void> _showTools() async {
