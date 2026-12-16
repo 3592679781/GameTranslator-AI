@@ -82,14 +82,15 @@ class _AppShellState extends State<AppShell> {
       throw StateError('翻译任务未完整完成（可能遇到 API 限流、额度不足、网络故障或用户取消）。已保存的批次会保留；流水线已停止，不会跳过失败内容进入校对和导出。');
     }
   }
-  Future<void> _writeBackGameFromAgent() async {
+  Future<bool> _writeBackGameFromAgent() async {
     setState(() => index = 1);
     await WidgetsBinding.instance.endOfFrame;
-    await _translationPageKey.currentState?.writeBackFromAgent();
+    final completed = await _translationPageKey.currentState?.writeBackFromAgent() ?? false;
     if (mounted) {
       setState(() => index = 2);
       await WidgetsBinding.instance.endOfFrame;
     }
+    return completed;
   }
 
   static const labels = ['项目', '翻译', 'Agent', '已翻译文件', '术语表', '设置'];
