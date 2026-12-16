@@ -757,6 +757,7 @@ class AgentPageState extends ConsumerState<AgentPage> {
           mode: _mode,
           allowStylePolish: _allowStylePolish,
           glossary: projectContext.glossary,
+          contextEntries: projectContext.entries,
         ));
       }
       final route = llmClient.lastSuccessfulRoute ?? '${settings.provider} · ${settings.model}';
