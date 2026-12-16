@@ -756,6 +756,7 @@ class AgentPageState extends ConsumerState<AgentPage> {
           findings: findings.sublist(offset, end),
           mode: _mode,
           allowStylePolish: _allowStylePolish,
+          glossary: projectContext.glossary,
         ));
       }
       final route = llmClient.lastSuccessfulRoute ?? '${settings.provider} · ${settings.model}';
@@ -802,6 +803,7 @@ class AgentPageState extends ConsumerState<AgentPage> {
                                 Text('当前：${suggestion.entry.target ?? ''}'),
                                 Text('建议：${suggestion.suggestedTranslation}', style: const TextStyle(fontWeight: FontWeight.w600)),
                                 Text('问题维度：${suggestion.category}'),
+                                Text('分项评分：语义 ${suggestion.semanticScore}/30 · 自然度 ${suggestion.naturalnessScore}/25 · 上下文 ${suggestion.contextScore}/20 · 术语格式 ${suggestion.terminologyScore}/15 · 表达情绪 ${suggestion.expressionScore}/10'),
                                 if (suggestion.explanation.isNotEmpty) Text('修改理由：${suggestion.explanation}'),
                               ],
                             ),
