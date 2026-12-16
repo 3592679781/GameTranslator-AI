@@ -574,6 +574,7 @@ class _ProjectsPageState extends ConsumerState<ProjectsPage> {
              onPressed: busy || renpyApkWorkspace == null ? null : _extract,
              icon: const Icon(Icons.refresh),
              label: const Text('重新扫描已有 .rpy 翻译脚本'),
+            )),
            const SizedBox(height: 8),
            SizedBox(width: double.infinity, child: FilledButton.tonalIcon(
              onPressed: busy || renpyApkImport == null ? null : _rebuildRenpyApk,
