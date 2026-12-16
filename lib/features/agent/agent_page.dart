@@ -791,6 +791,19 @@ class AgentPageState extends ConsumerState<AgentPage> {
         }
         if (batchError != null) throw batchError;
       }
+      if (autoApply && suggestions.isNotEmpty) {
+        setState(() => _activeToolLabel = '正在进行第二轮独立语义与格式复核');
+        final approvedIds = await agent.verifyProofreadSuggestions(
+          suggestions: suggestions,
+          glossary: projectContext.glossary,
+        );
+        final beforeVerification = suggestions.length;
+        suggestions.removeWhere((item) => !approvedIds.contains(item.entry.id));
+        await _recordAgentEvent(
+          'agent_proofread_second_pass',
+          '二次复核完成；候选建议：$beforeVerification；通过：${suggestions.length}；拒绝或未获批准：${beforeVerification - suggestions.length}。',
+        );
+      }
       final route = llmClient.lastSuccessfulRoute ?? '${settings.provider} · ${settings.model}';
       if (mounted) setState(() => _modelLabel = '实际使用：$route');
       await _recordAgentEvent('agent_ai_proofread', 'AI 抽查校对完成；候选：${findings.length}；有效建议：${suggestions.length}；实际线路：$route；尝试线路：${llmClient.lastAttemptedRoutes.join(' → ')}。');
