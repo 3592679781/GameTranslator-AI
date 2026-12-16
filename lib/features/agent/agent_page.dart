@@ -733,7 +733,7 @@ class AgentPageState extends ConsumerState<AgentPage> {
         context: context,
         builder: (dialogContext) => AlertDialog(
           title: const Text('确认 AI 抽查校对'),
-          content: Text(includeAllTranslated ? '将对最多 5000 条已有译文执行完整 AI 语言检查，覆盖语义、自然度、语病、翻译腔和术语一致性；跳过人工编辑锁定的条目。按每批 5 条调用模型，只发送当前批次的文本和必要上下文，不会上传整个项目。\\n\\n是否继续？' : '本地规则从项目文本中筛出 ${findings.length} 条可疑译文。将按每批 20 条调用模型，只发送候选条目的原文、译文和必要上下文，不会上传整个项目。辅助模式最多处理 200 条候选。\\n\\n是否继续？'),
+          content: Text(includeAllTranslated ? '将对最多 5000 条已有译文执行完整 AI 语言检查，覆盖语义、自然度、语病、翻译腔和术语一致性；跳过人工编辑锁定的条目。按每批 5 条调用模型，只发送当前批次的文本和必要上下文，不会上传整个项目。\\n\\n是否继续？' : '本地规则从项目文本中筛出 ${findings.length} 条可疑译文。将按每批 5 条调用模型，只发送候选条目的原文、译文和必要上下文，不会上传整个项目。辅助模式最多处理 200 条候选。\\n\\n是否继续？'),
           actions: [
             TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('取消')),
             FilledButton(onPressed: () => Navigator.pop(dialogContext, true), child: const Text('开始校对')),
@@ -954,7 +954,7 @@ class AgentPageState extends ConsumerState<AgentPage> {
             'type': 'agent_qa',
             'fingerprint': fingerprint,
             'projectRoot': projectRootAtStart,
-            'totalBatches': (findings.length + 19) ~/ 20,
+            'totalBatches': (findings.length + 4) ~/ 5,
             'completedBatches': completedBatches.toList()..sort(),
             'assessments': assessments.map((item) => {
               'id': item.entry.id,
