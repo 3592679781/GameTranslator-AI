@@ -19,6 +19,18 @@ class _FakeClient extends LlmClient {
   }
 }
 
+class _FailsFirstBatchClient extends _FakeClient {
+  int attempts = 0;
+  @override
+  Future<List<String>> translateBatch(List<Map<String, String>> items, {
+    required String sourceLanguage, required String targetLanguage, Map<String, String> glossary = const {},
+  }) async {
+    attempts++;
+    if (attempts == 1) throw StateError('模拟单批次失败');
+    return items.map((item) => '译:${item['source']}').toList();
+  }
+}
+
 class _RateLimitedOnceClient extends _FakeClient {
   int attempts = 0;
   int active = 0;
@@ -133,6 +145,33 @@ void main() {
       expect(result.map((entry) => entry.target).toList(), ['译:Hello', '译:World']);
       expect(client.attempts, 3);
       expect(client.peakActive, lessThanOrEqualTo(2));
+    });
+
+    test('continues later batches after one batch fails and reports only failed rows', () async {
+      final client = _FailsFirstBatchClient();
+      final saved = <String>[];
+      Object? failure;
+      try {
+        await TranslationService(client).translate(
+          entries: [_entry('1', 'First'), _entry('2', 'Second'), _entry('3', 'Third')],
+          sourceLanguage: 'English',
+          targetLanguage: '简体中文',
+          batchSize: 1,
+          maxRetries: 0,
+          maxConcurrentBatches: 1,
+          contextWindow: 0,
+          onBatchCompleted: (entries) async {
+            saved.addAll(entries.where((entry) => entry.target?.isNotEmpty == true).map((entry) => entry.id));
+          },
+        );
+      } catch (error) {
+        failure = error;
+      }
+      expect(failure, isA<TranslationBatchException>());
+      final batchFailure = failure as TranslationBatchException;
+      expect(batchFailure.entryIndexes, [0]);
+      expect(client.attempts, 3);
+      expect(saved, containsAll(['2', '3']));
     });
 
     test('normalizes line endings, non-breaking spaces and repeated whitespace', () {
