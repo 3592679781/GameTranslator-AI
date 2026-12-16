@@ -761,11 +761,11 @@ class AgentPageState extends ConsumerState<AgentPage> {
           savedCheckpoint['fingerprint'] == fingerprint &&
           savedCheckpoint['suggestions'] is List;
       final completedBatches = <int>{
-        if (checkpointValid && savedCheckpoint?['completedBatches'] is List)
-          ...(savedCheckpoint!['completedBatches'] as List).whereType<num>().map((value) => value.toInt()),
+        if (checkpointValid && savedCheckpoint['completedBatches'] is List)
+          ...(savedCheckpoint['completedBatches'] as List).whereType<num>().map((value) => value.toInt()),
       };
       if (checkpointValid) {
-        for (final raw in savedCheckpoint!['suggestions'] as List) {
+        for (final raw in savedCheckpoint['suggestions'] as List) {
           if (raw is! Map) continue;
           final entry = findingById[raw['id']?.toString()];
           if (entry == null) continue;
