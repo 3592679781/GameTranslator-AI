@@ -875,8 +875,8 @@ class AgentPageState extends ConsumerState<AgentPage> {
       final route = llmClient.lastSuccessfulRoute ?? '${settings.provider} · ${settings.model}';
       if (mounted) setState(() => _modelLabel = '实际使用：$route');
       await _recordAgentEvent('agent_ai_proofread', 'AI 抽查校对完成；候选：${findings.length}；有效建议：${suggestions.length}；实际线路：$route；尝试线路：${llmClient.lastAttemptedRoutes.join(' → ')}。');
-      await settingsRepository.clearAgentTaskCheckpoint('qa-$_conversationId');
       if (suggestions.isEmpty) {
+        await settingsRepository.clearAgentTaskCheckpoint('qa-$_conversationId');
         _addMessage('AI 校对完成，没有返回通过安全检查的修改建议。没有改动任何译文。', user: false);
         return true;
       }
@@ -975,6 +975,7 @@ class AgentPageState extends ConsumerState<AgentPage> {
       await repository.saveEntries(projectId, updates);
       ref.read(projectSessionProvider.notifier).updateEntries(updatedSessionEntries);
       await _recordAgentEvent('agent_proofread_applied', '用户确认应用 AI 校对建议；已更新 ${updates.length} 条应用内译文记录。');
+      await settingsRepository.clearAgentTaskCheckpoint('qa-$_conversationId');
       _addMessage('已应用 ${updates.length} 条校对建议到应用内译文记录。游戏原文件没有被覆盖；如需生成游戏文件，请到翻译/导出流程继续操作。', user: false);
       return true;
     } catch (error) {
