@@ -7,6 +7,51 @@ import 'package:game_translator_ai/core/translation/llm_client.dart';
 
 void main() {
 
+  group('Agent glossary safety rules', () {
+    const protectedFlag = GlossaryTerm(
+      id: 1, source: 'No', target: 'No', protect: true,
+    );
+    const protectedCategory = GlossaryTerm(
+      id: 2, source: 'KEEP', target: 'KEEP', category: 'protect',
+    );
+    const protectedLanguage = GlossaryTerm(
+      id: 3, source: 'KEEP', target: 'KEEP', lang: 'protect',
+    );
+    const softByContext = GlossaryTerm(
+      id: 4, source: 'Cum', target: '精液', note: '按语境可译',
+    );
+    const softAlternative = GlossaryTerm(
+      id: 5, source: 'NTR', target: '被绿', note: '亦可译“被绿”',
+    );
+    const notSoft = GlossaryTerm(
+      id: 6, source: 'Term', target: '术语', note: '不可译',
+    );
+
+    test('recognizes protected terms from all persisted markers', () {
+      expect(AgentGlossaryRules.isProtected(protectedFlag), isTrue);
+      expect(AgentGlossaryRules.isProtected(protectedCategory), isTrue);
+      expect(AgentGlossaryRules.isProtected(protectedLanguage), isTrue);
+      expect(AgentGlossaryRules.isEnforced(protectedFlag), isFalse);
+    });
+
+    test('treats contextual and alternative notes as soft, not hard rules', () {
+      expect(AgentGlossaryRules.isSoft(softByContext), isTrue);
+      expect(AgentGlossaryRules.isSoft(softAlternative), isTrue);
+      expect(AgentGlossaryRules.isEnforced(softByContext), isFalse);
+      expect(AgentGlossaryRules.isSoft(notSoft), isFalse);
+      expect(AgentGlossaryRules.isEnforced(notSoft), isTrue);
+    });
+
+    test('uses English word boundaries instead of unsafe substring matches', () {
+      expect(AgentGlossaryRules.contains('Nooo…', 'No'), isFalse);
+      expect(AgentGlossaryRules.contains('Nothiiiing!', 'Nothing'), isFalse);
+      expect(AgentGlossaryRules.contains('Brat.', 'Brat'), isTrue);
+      expect(AgentGlossaryRules.contains('YOUR cum', 'cum'), isTrue);
+      expect(AgentGlossaryRules.contains('your CUM!', 'cum'), isTrue);
+    });
+  });
+
+
 
   group('WorkBuddy SSE chat response normalization', () {
     test('collects streamed assistant text into a chat completion', () {
