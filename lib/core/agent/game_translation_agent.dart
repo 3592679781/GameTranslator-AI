@@ -114,6 +114,8 @@ class AgentProjectContext {
     var scanned = 0;
     for (final entry in entries) {
       final target = entry.target?.trim();
+      // Manual edits are user-locked; automated QA must never propose overwriting them.
+      if (entry.status == EntryStatus.edited) continue;
       if (target == null || target.isEmpty) continue;
       if (scanned >= scanLimit) break;
       scanned++;
