@@ -694,7 +694,7 @@ class _AgentPageState extends ConsumerState<AgentPage> {
     await widget.onStartTranslation?.call();
   }
 
-  Future<bool> _runAiProofread({bool autoApply = false, bool rethrowOnError = false}) async {
+  Future<bool> _runAiProofread({bool autoApply = false, bool rethrowOnError = false, bool includeAllTranslated = false}) async {
     if (_sending) return false;
     final projectRootAtStart = ref.read(projectSessionProvider).project?.rootUri;
     if (projectRootAtStart == null) {
@@ -704,11 +704,25 @@ class _AgentPageState extends ConsumerState<AgentPage> {
     setState(() => _sending = true);
     try {
       final projectContext = await _loadContext();
-      final projectEntryCount = ref.read(projectSessionProvider).entries.length;
-      final findings = await projectContext.qualityCandidates(
-        limit: autoApply ? 5000 : 200,
-        scanLimit: projectEntryCount,
-      );
+      final currentEntries = ref.read(projectSessionProvider).entries;
+      final projectEntryCount = currentEntries.length;
+      // Deep mode checks translated rows directly so fluency issues are not
+      // limited to entries already caught by local heuristics.
+      final findings = includeAllTranslated
+          ? currentEntries
+              .where((entry) =>
+                  entry.status != EntryStatus.edited &&
+                  entry.target?.trim().isNotEmpty == true)
+              .take(5000)
+              .map((entry) => AgentQualityFinding(
+                    entry: entry,
+                    reasons: const ['完整语言质量检查：语义、自然度、语病、翻译腔与术语一致性'],
+                  ))
+              .toList()
+          : await projectContext.qualityCandidates(
+              limit: autoApply ? 5000 : 200,
+              scanLimit: projectEntryCount,
+            );
       if (findings.isEmpty) {
         _addMessage('本地规则没有筛出明显风险文本。没有命中不代表所有译文都完美。', user: false);
         return true;
@@ -717,7 +731,7 @@ class _AgentPageState extends ConsumerState<AgentPage> {
         context: context,
         builder: (dialogContext) => AlertDialog(
           title: const Text('确认 AI 抽查校对'),
-          content: Text('本地规则从最多 50000 条文本中筛出 ${findings.length} 条可疑译文。将按每批 20 条调用模型，只发送候选条目的原文、译文和必要上下文，不会上传整个项目。辅助模式最多处理 200 条候选；深度模式最多处理 5000 条候选。\\n\\n是否继续？'),
+          content: Text(includeAllTranslated ? '将对最多 5000 条已有译文执行完整 AI 语言检查，覆盖语义、自然度、语病、翻译腔和术语一致性；跳过人工编辑锁定的条目。按每批 20 条调用模型，只发送当前批次的文本和必要上下文，不会上传整个项目。\\n\\n是否继续？' : '本地规则从项目文本中筛出 ${findings.length} 条可疑译文。将按每批 20 条调用模型，只发送候选条目的原文、译文和必要上下文，不会上传整个项目。辅助模式最多处理 200 条候选。\\n\\n是否继续？'),
           actions: [
             TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('取消')),
             FilledButton(onPressed: () => Navigator.pop(dialogContext, true), child: const Text('开始校对')),
@@ -816,7 +830,8 @@ class _AgentPageState extends ConsumerState<AgentPage> {
       final updatedSessionEntries = session.entries.map((entry) {
         if (!selected.contains(entry.id)) return entry;
         final suggestion = suggestionById[entry.id];
-        if (suggestion == null ||
+        if (entry.status == EntryStatus.edited ||
+            suggestion == null ||
             entry.source != suggestion.entry.source ||
             entry.target != suggestion.entry.target) {
           return entry;
@@ -896,6 +911,7 @@ class _AgentPageState extends ConsumerState<AgentPage> {
         if (mounted) setState(() => _sending = false);
         final proofreadCompleted = await _runAiProofread(
           autoApply: mode == AgentMode.deep,
+          includeAllTranslated: mode == AgentMode.deep,
           rethrowOnError: true,
         );
         if (!proofreadCompleted) {
