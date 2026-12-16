@@ -74,7 +74,7 @@ class _AppShellState extends State<AppShell> {
     await _agentPageKey.currentState?.runAutoPipelineFromTranslation();
   }
 
-  Future<void> _startTranslationFromAgent({bool deferWriteBack = false}) async {
+  Future<void> _startTranslationFromAgent(bool deferWriteBack) async {
     setState(() => index = 1);
     await WidgetsBinding.instance.endOfFrame;
     final completed = await _translationPageKey.currentState?.startFromAgent(deferWriteBack: deferWriteBack) ?? false;
