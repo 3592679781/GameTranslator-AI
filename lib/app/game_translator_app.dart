@@ -70,7 +70,10 @@ class _AppShellState extends State<AppShell> {
   Future<void> _startTranslationFromAgent() async {
     setState(() => index = 1);
     await WidgetsBinding.instance.endOfFrame;
-    await _translationPageKey.currentState?.startFromAgent();
+    final completed = await _translationPageKey.currentState?.startFromAgent() ?? false;
+    if (!completed) {
+      throw StateError('翻译任务未完整完成（可能遇到 API 限流、额度不足、网络故障或用户取消）。已保存的批次会保留；流水线已停止，不会跳过失败内容进入校对和导出。');
+    }
   }
   static const labels = ['项目', '翻译', 'Agent', '已翻译文件', '术语表', '设置'];
   static const icons = [Icons.folder_outlined, Icons.translate, Icons.smart_toy_outlined, Icons.snippet_folder_outlined, Icons.menu_book_outlined, Icons.tune];
