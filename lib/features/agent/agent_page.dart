@@ -747,6 +747,7 @@ class AgentPageState extends ConsumerState<AgentPage> {
       final llmClient = LlmClient(settings.toLlmConfig());
       final agent = GameTranslationAgent(llmClient);
       final suggestions = <AgentProofreadSuggestion>[];
+      final assessments = <AgentQualityAssessment>[];
       final findingById = {for (final finding in findings) finding.entry.id: finding.entry};
       final fingerprint = jsonEncode({
         'projectRoot': projectRootAtStart,
@@ -755,6 +756,10 @@ class AgentPageState extends ConsumerState<AgentPage> {
         ]).toList(),
         'mode': _mode.name,
         'includeAllTranslated': includeAllTranslated,
+        'allowStylePolish': _allowStylePolish,
+        'provider': settings.provider,
+        'model': settings.model,
+        'glossary': projectContext.glossary.map((term) => [term.source, term.target, term.enabled]).toList(),
       });
       final savedCheckpoint = await settingsRepository.loadAgentTaskCheckpoint('qa-$_conversationId');
       final checkpointValid = savedCheckpoint != null &&
@@ -765,6 +770,24 @@ class AgentPageState extends ConsumerState<AgentPage> {
           ...(savedCheckpoint['completedBatches'] as List).whereType<num>().map((value) => value.toInt()),
       };
       if (checkpointValid) {
+        final rawAssessments = savedCheckpoint['assessments'];
+        if (rawAssessments is List) {
+          for (final raw in rawAssessments) {
+            if (raw is! Map) continue;
+            final entry = findingById[raw['id']?.toString()];
+            if (entry == null) continue;
+            assessments.add(AgentQualityAssessment(
+              entry: entry,
+              score: (raw['score'] as num?)?.toInt() ?? 0,
+              semanticScore: (raw['semanticScore'] as num?)?.toInt() ?? 0,
+              naturalnessScore: (raw['naturalnessScore'] as num?)?.toInt() ?? 0,
+              contextScore: (raw['contextScore'] as num?)?.toInt() ?? 0,
+              terminologyScore: (raw['terminologyScore'] as num?)?.toInt() ?? 0,
+              expressionScore: (raw['expressionScore'] as num?)?.toInt() ?? 0,
+              summary: raw['summary']?.toString() ?? '',
+            ));
+          }
+        }
         for (final raw in savedCheckpoint['suggestions'] as List) {
           if (raw is! Map) continue;
           final entry = findingById[raw['id']?.toString()];
@@ -807,6 +830,7 @@ class AgentPageState extends ConsumerState<AgentPage> {
               allowStylePolish: _allowStylePolish,
               glossary: projectContext.glossary,
               contextEntries: projectContext.entries,
+              assessments: assessments,
             );
             suggestions.addAll(batchSuggestions);
             batchError = null;
@@ -842,6 +866,16 @@ class AgentPageState extends ConsumerState<AgentPage> {
           'projectRoot': projectRootAtStart,
           'totalBatches': (findings.length + 19) ~/ 20,
           'completedBatches': completedBatches.toList()..sort(),
+          'assessments': assessments.map((item) => {
+            'id': item.entry.id,
+            'score': item.score,
+            'semanticScore': item.semanticScore,
+            'naturalnessScore': item.naturalnessScore,
+            'contextScore': item.contextScore,
+            'terminologyScore': item.terminologyScore,
+            'expressionScore': item.expressionScore,
+            'summary': item.summary,
+          }).toList(),
           'suggestions': suggestions.map((item) => {
             'id': item.entry.id,
             'suggestedTranslation': item.suggestedTranslation,
@@ -879,17 +913,26 @@ class AgentPageState extends ConsumerState<AgentPage> {
         for (final severity in ['严重', '重要', '一般', '可选'])
           severity: suggestions.where((item) => item.severity == severity).length,
       };
-      final averageScore = suggestions.isEmpty
+      final averageScore = assessments.isEmpty
           ? 0
-          : (suggestions.fold<int>(0, (sum, item) => sum + item.score) / suggestions.length).round();
+          : (assessments.fold<int>(0, (sum, item) => sum + item.score) / assessments.length).round();
+      final scoreBands = <String, int>{
+        '优秀（90-100）': assessments.where((item) => item.score >= 90).length,
+        '良好（80-89）': assessments.where((item) => item.score >= 80 && item.score < 90).length,
+        '合格（60-79）': assessments.where((item) => item.score >= 60 && item.score < 80).length,
+        '待改进（0-59）': assessments.where((item) => item.score < 60).length,
+      };
+      final assessmentCoverage = assessments.map((item) => item.entry.id).toSet().length;
       final manualLockedCount = currentEntries.where((entry) => entry.status == EntryStatus.edited).length;
       final report = [
         'Agent 校对质量报告',
         '本次检查条目：${findings.length}（完整语言检查最多 5000 条）',
         '人工编辑保护：跳过 $manualLockedCount 条',
+        '已获得质量评分：$assessmentCoverage / ${findings.length} 条',
+        '全体已评分译文平均分：$averageScore / 100',
+        '质量分布：${scoreBands.entries.map((item) => '${item.key} ${item.value} 条').join(' · ')}',
         '通过安全检查的修改建议：${suggestions.length}',
         '建议严重度：严重 ${severityCounts['严重']} · 重要 ${severityCounts['重要']} · 一般 ${severityCounts['一般']} · 可选 ${severityCounts['可选']}',
-        '建议项平均原译评分：$averageScore / 100（仅统计有修改建议且通过二次复核的条目，不代表全项目平均分）',
         '评分维度：语义 30 · 自然度 25 · 上下文 20 · 术语格式 15 · 表达情绪 10',
         '模型线路：$route',
       ].join('\n');
