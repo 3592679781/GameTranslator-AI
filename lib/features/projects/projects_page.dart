@@ -291,6 +291,23 @@ class _ProjectsPageState extends ConsumerState<ProjectsPage> {
       renpySignatureResult = null;
     });
     try {
+      final activeProject = ref.read(projectSessionProvider).project;
+      final translatedEntries = ref.read(projectSessionProvider).entries;
+      if (activeProject == null ||
+          !activeProject.rootUri.startsWith('renpy-apk://') ||
+          activeProject.localPath != imported.directory.path) {
+        throw StateError('当前活动项目与所选 APK 工作区不一致，请重新选择 APK 项目。');
+      }
+      if (translatedEntries.isEmpty ||
+          !translatedEntries.any((entry) => entry.target?.trim().isNotEmpty == true)) {
+        throw StateError('当前没有可写入 APK 的译文。请先完成文本提取和翻译。');
+      }
+      setState(() => renpyApkReport = '正在将已翻译文本合并到 APK 工作区脚本…');
+      await ref.read(safGameProjectServiceProvider).writeBack(
+        activeProject,
+        translatedEntries,
+        targetLanguage: 'chinese',
+      );
       final rebuilt = await ref.read(safGameProjectServiceProvider).rebuildRenpyApk(
         imported: imported,
         onProgress: (completed, total, path) {
