@@ -292,11 +292,12 @@ class TranslationPageState extends ConsumerState<TranslationPage> {
   }
 
   /// Starts the existing translation pipeline after explicit Agent confirmation.
-  Future<bool> startFromAgent() async {
+  Future<bool> startFromAgent() => _startWithRecovery();
+
+  Future<bool> _startWithRecovery({int maxAttempts = 3}) async {
     if (running) return await (_activeRunCompleter?.future ?? Future<bool>.value(false));
     _lastRunSucceeded = false;
-    const maxRecoveryAttempts = 3;
-    for (var attempt = 0; attempt < maxRecoveryAttempts; attempt++) {
+    for (var attempt = 0; attempt < maxAttempts; attempt++) {
       final current = ref.read(projectSessionProvider).entries;
       final pending = <int>{
         for (var i = 0; i < current.length; i++)
@@ -306,7 +307,7 @@ class TranslationPageState extends ConsumerState<TranslationPage> {
       if (pending.isEmpty) return true;
       if (mounted && attempt > 0) {
         setState(() {
-          message = '检测到 ${pending.length} 条未完成文本，正在自动续跑（第 ${attempt + 1}/$maxRecoveryAttempts 次）…';
+          message = '检测到 ${pending.length} 条未完成文本，正在自动续跑（第 ${attempt + 1}/$maxAttempts 次）…';
           messageOk = null;
         });
       }
@@ -334,7 +335,7 @@ class TranslationPageState extends ConsumerState<TranslationPage> {
       await run();
       return;
     }
-    await _start();
+    await _startWithRecovery();
   }
 
   Future<void> _start({Set<int>? retryOnly}) async {
@@ -461,6 +462,8 @@ class TranslationPageState extends ConsumerState<TranslationPage> {
         LlmClient(settings.toLlmConfig(), fallbackClients: alternateClients),
         cache: cacheRepository,
       );
+      if (mounted) setState(() { message = '正在建立批次与缓存索引…'; messageOk = null; });
+      await Future<void>.delayed(Duration.zero);
       final result = await service.translate(
         entries: entriesToTranslate,
         sourceLanguage: sourceLanguage.trim().isEmpty ? 'auto' : sourceLanguage.trim(),
