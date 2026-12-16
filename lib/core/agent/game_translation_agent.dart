@@ -330,11 +330,34 @@ class GameTranslationAgent {
     required AgentMode mode,
     bool allowStylePolish = true,
     List<GlossaryTerm> glossary = const [],
+    List<TranslationEntry> contextEntries = const [],
   }) async {
     if (findings.isEmpty) return const [];
     final allowed = {for (final finding in findings) finding.entry.id: finding.entry};
+    final positions = <String, int>{};
+    for (var i = 0; i < contextEntries.length; i++) {
+      positions[contextEntries[i].id] = i;
+    }
     final payload = findings.take(20).map((finding) {
       final entry = finding.entry;
+      final position = positions[entry.id];
+      final nearby = <Map<String, String?>>[];
+      if (position != null) {
+        for (var offset = -2; offset <= 2; offset++) {
+          if (offset == 0) continue;
+          final index = position + offset;
+          if (index < 0 || index >= contextEntries.length) continue;
+          final neighbor = contextEntries[index];
+          if (neighbor.file != entry.file) continue;
+          nearby.add({
+            'relation': offset < 0 ? '前文' : '后文',
+            'speaker': neighbor.speaker,
+            'source': neighbor.source,
+            'translation': neighbor.target,
+            'isManualEdit': neighbor.status == EntryStatus.edited ? 'true' : 'false',
+          });
+        }
+      }
       return {
         'id': entry.id,
         'file': entry.file,
@@ -344,11 +367,12 @@ class GameTranslationAgent {
         'source': entry.source,
         'currentTranslation': entry.target,
         'localRisks': finding.reasons,
+        'nearbyDialogue': nearby,
       };
     }).toList();
     final response = await client.complete(
       systemPrompt: '''
-你是资深游戏本地化主编与严谨的译文质量审校员。逐条对照原文、当前译文、说话人、场景上下文和本批次信息；只评估提供的内容，不得虚构剧情、人物关系或设定。
+你是资深游戏本地化主编与严谨的译文质量审校员。逐条对照原文、当前译文、说话人、场景上下文和本批次信息；只评估提供的内容，不得虚构剧情、人物关系或设定。前后文仅用于理解衔接，不得修改前后文；人工编辑的相邻译文只能作为参考，不能据此推断必须统一措辞。
 按以下维度检查：
 1. 语义准确：信息、逻辑、否定、条件、时态、语气强度、人物关系是否忠实；有无错译、漏译、增译。
 2. 中文自然度：语序、搭配、翻译腔、口语/书面语是否符合文本场景。
