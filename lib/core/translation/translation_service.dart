@@ -192,9 +192,6 @@ class TranslationService {
         final source = TranslationTextNormalizer.normalize(entry.source);
         if (source.isNotEmpty) untranslatedSet.add(source);
       }
-      if (i > 0 && i % 300 == 0) {
-        await Future<void>.delayed(const Duration(milliseconds: 1));
-      }
     }
     final allUntranslated = untranslatedSet.toList();
     final lockedTranslations = _cache is LockAwareTranslationCache
@@ -205,6 +202,9 @@ class TranslationService {
     final duplicateKeys = <int, String>{};
     final normalizedByKey = <String, String>{};
     for (var i = 0; i < output.length; i++) {
+      if (i > 0 && i % 300 == 0) {
+        await Future<void>.delayed(const Duration(milliseconds: 1));
+      }
       final entry = output[i];
       if (entry.target?.isNotEmpty == true) continue;
       final normalized = TranslationTextNormalizer.normalize(entry.source);
