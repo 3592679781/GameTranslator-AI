@@ -239,6 +239,54 @@ class ApkSigningBridge(private val activity: Activity) {
             activity.startActivity(settingsIntent)
             return mapOf("status" to "permission_required")
         }
+        // Preflight the package and signing identity before launching Android's
+        // installer. A rebuilt Ren'Py APK is re-signed with this app's local
+        // certificate, so it cannot update an already-installed original APK.
+        val signingFlags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            android.content.pm.PackageManager.GET_SIGNING_CERTIFICATES
+        } else {
+            @Suppress("DEPRECATION")
+            android.content.pm.PackageManager.GET_SIGNATURES
+        }
+        @Suppress("DEPRECATION")
+        val archiveInfo = activity.packageManager.getPackageArchiveInfo(
+            apk.absolutePath,
+            signingFlags
+        ) ?: throw IllegalStateException("Android 无法解析已签名 APK；文件可能损坏或签名结构不受支持")
+        val installedInfo = try {
+            @Suppress("DEPRECATION")
+            activity.packageManager.getPackageInfo(archiveInfo.packageName, signingFlags)
+        } catch (_: android.content.pm.PackageManager.NameNotFoundException) {
+            null
+        }
+        if (installedInfo != null) {
+            val apkCertificates = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                archiveInfo.signingInfo?.apkContentsSigners?.map { it.toByteArray() } ?: emptyList()
+            } else {
+                @Suppress("DEPRECATION")
+                archiveInfo.signatures?.map { it.toByteArray() } ?: emptyList()
+            }
+            val installedCertificates = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                installedInfo.signingInfo?.apkContentsSigners?.map { it.toByteArray() } ?: emptyList()
+            } else {
+                @Suppress("DEPRECATION")
+                installedInfo.signatures?.map { it.toByteArray() } ?: emptyList()
+            }
+            val sameSigner = apkCertificates.isNotEmpty() &&
+                installedCertificates.isNotEmpty() &&
+                apkCertificates.any { apkCert ->
+                    installedCertificates.any { installedCert ->
+                        MessageDigest.isEqual(apkCert, installedCert)
+                    }
+                }
+            if (!sameSigner) {
+                throw IllegalStateException(
+                    "安装被阻止：手机中已安装同包名游戏 ${archiveInfo.packageName}，" +
+                    "但它的签名证书与重建 APK 不同。Android 不允许用新证书覆盖旧应用。" +
+                    "请先备份存档，再卸载原版后安装；如果不想卸载，请勿继续安装。"
+                )
+            }
+        }
         val uri = FileProvider.getUriForFile(
             activity,
             "${activity.packageName}.fileprovider",
