@@ -704,9 +704,10 @@ class _AgentPageState extends ConsumerState<AgentPage> {
     setState(() => _sending = true);
     try {
       final projectContext = await _loadContext();
+      final projectEntryCount = ref.read(projectSessionProvider).entries.length;
       final findings = await projectContext.qualityCandidates(
-        limit: autoApply ? 50000 : 200,
-        scanLimit: entries.length,
+        limit: autoApply ? 5000 : 200,
+        scanLimit: projectEntryCount,
       );
       if (findings.isEmpty) {
         _addMessage('本地规则没有筛出明显风险文本。没有命中不代表所有译文都完美。', user: false);
