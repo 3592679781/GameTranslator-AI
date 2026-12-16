@@ -836,9 +836,12 @@ class _AgentPageState extends ConsumerState<AgentPage> {
             entry.target != suggestion.entry.target) {
           return entry;
         }
+        // AI-applied text is not a user-authored manual edit. Keep it
+        // eligible for future QA passes; EntryStatus.edited is reserved for
+        // translations explicitly edited by the user.
         final updated = entry.copyWith(
           target: suggestion.suggestedTranslation,
-          status: EntryStatus.edited,
+          status: EntryStatus.translated,
         );
         updates.add(updated);
         return updated;
