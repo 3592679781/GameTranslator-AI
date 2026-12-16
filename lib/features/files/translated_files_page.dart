@@ -89,7 +89,7 @@ class _TranslatedFilesPageState extends ConsumerState<TranslatedFilesPage> {
 
   Future<void> _importTranslationJson() async {
     try {
-      final picked = await FilePicker.platform.pickFiles(
+      final picked = await FilePicker().pickFiles(
         type: FileType.custom,
         allowedExtensions: const ['json'],
         withData: true,
