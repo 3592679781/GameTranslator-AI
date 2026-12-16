@@ -163,8 +163,15 @@ class ApkSigningBridge(private val activity: Activity) {
 
             stage = "核对签名证书"
             stageCode = "CERTIFICATE_MISMATCH"
-            val verifiedCertificate = verification.signerCertificates.firstOrNull()
-                ?: throw IllegalStateException("签名验证通过，但 APK 中没有签名证书")
+            // ApkVerifier exposes certificates per signing scheme. On V2-only APKs
+            // signerCertificates may be empty on some apksig versions even though
+            // the V2 block was successfully verified. Prefer the V2 signer list.
+            val verifiedCertificate = verification.v2SignerCertificates.firstOrNull()
+                ?: verification.signerCertificates.firstOrNull()
+                ?: throw IllegalStateException(
+                    "V2 签名验证通过，但验证器未返回 V2 签名者证书；" +
+                    "请检查 apksig 版本及 APK Signing Block"
+                )
             if (!MessageDigest.isEqual(certificate.encoded, verifiedCertificate.encoded)) {
                 throw IllegalStateException("签名验证证书与本机签名身份不一致")
             }
