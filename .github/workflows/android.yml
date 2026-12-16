@@ -78,7 +78,7 @@ jobs:
           manifest.write_text(text)
           xml_dir = Path('build_app/android/app/src/main/res/xml')
           xml_dir.mkdir(parents=True, exist_ok=True)
-          (xml_dir / 'file_paths.xml').write_text('''<paths><files-path name="app_files" path="."/></paths>''')
+          (xml_dir / 'file_paths.xml').write_text('''<paths>\n    <files-path name="app_files" path="."/>\n    <cache-path name="apk_installer" path="installer/"/>\n</paths>''')
           gradle = Path('build_app/android/app/build.gradle.kts')
           if gradle.exists():
               gradle_text = gradle.read_text().replace('minSdk = flutter.minSdkVersion', 'minSdk = 24')
