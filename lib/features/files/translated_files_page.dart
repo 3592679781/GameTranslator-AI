@@ -93,7 +93,7 @@ class _TranslatedFilesPageState extends ConsumerState<TranslatedFilesPage> {
         type: FileType.custom,
         allowedExtensions: const ['json'],
       );
-      if (picked == null || picked.isEmpty) return;
+      if (picked.isEmpty) return;
       final selected = picked.single;
       final selectedPath = selected.path;
       if (selectedPath == null || selectedPath.isEmpty) {
