@@ -694,12 +694,12 @@ class _AgentPageState extends ConsumerState<AgentPage> {
     await widget.onStartTranslation?.call();
   }
 
-  Future<void> _runAiProofread({bool autoApply = false}) async {
+  Future<bool> _runAiProofread({bool autoApply = false, bool rethrowOnError = false}) async {
     if (_sending) return;
     final projectRootAtStart = ref.read(projectSessionProvider).project?.rootUri;
     if (projectRootAtStart == null) {
       _addMessage('请先选择一个游戏项目，再运行 AI 校对。', user: false, error: true);
-      return;
+      return false;
     }
     setState(() => _sending = true);
     try {
@@ -707,7 +707,7 @@ class _AgentPageState extends ConsumerState<AgentPage> {
       final findings = await projectContext.qualityCandidates(limit: 20, scanLimit: 5000);
       if (findings.isEmpty) {
         _addMessage('本地规则没有筛出明显风险文本。没有命中不代表所有译文都完美。', user: false);
-        return;
+        return true;
       }
       final approved = await showDialog<bool>(
         context: context,
@@ -720,7 +720,7 @@ class _AgentPageState extends ConsumerState<AgentPage> {
           ],
         ),
       );
-      if (approved != true || !mounted) return;
+      if (approved != true || !mounted) return false;
       final settings = await ref.read(settingsRepositoryProvider).loadAgentModel();
       if (settings.apiKey.trim().isEmpty) throw StateError('请先到「设置 → Agent 模型」配置独立 API Key。');
       final llmClient = LlmClient(settings.toLlmConfig());
@@ -731,7 +731,7 @@ class _AgentPageState extends ConsumerState<AgentPage> {
       await _recordAgentEvent('agent_ai_proofread', 'AI 抽查校对完成；候选：${findings.length}；有效建议：${suggestions.length}；实际线路：$route；尝试线路：${llmClient.lastAttemptedRoutes.join(' → ')}。');
       if (suggestions.isEmpty) {
         _addMessage('AI 校对完成，没有返回通过安全检查的修改建议。没有改动任何译文。', user: false);
-        return;
+        return true;
       }
       final selectedIds = suggestions.map((item) => item.entry.id).toSet();
       final selected = autoApply ? selectedIds : await showDialog<Set<String>>(
@@ -791,7 +791,7 @@ class _AgentPageState extends ConsumerState<AgentPage> {
       );
       if (selected == null || selected.isEmpty || !mounted) {
         _addMessage('已取消应用校对建议，没有修改译文。', user: false);
-        return;
+        return false;
       }
       final session = ref.read(projectSessionProvider);
       final project = session.project;
@@ -815,7 +815,7 @@ class _AgentPageState extends ConsumerState<AgentPage> {
       }).toList();
       if (updates.isEmpty) {
         _addMessage('项目内容在校对期间发生变化，未应用过期建议。请重新运行校对。', user: false, error: true);
-        return;
+        return false;
       }
       final repository = ref.read(entryRepositoryProvider);
       final projectId = repository.projectIdFor(project.rootUri);
@@ -823,9 +823,12 @@ class _AgentPageState extends ConsumerState<AgentPage> {
       ref.read(projectSessionProvider.notifier).updateEntries(updatedSessionEntries);
       await _recordAgentEvent('agent_proofread_applied', '用户确认应用 AI 校对建议；已更新 ${updates.length} 条应用内译文记录。');
       _addMessage('已应用 ${updates.length} 条校对建议到应用内译文记录。游戏原文件没有被覆盖；如需生成游戏文件，请到翻译/导出流程继续操作。', user: false);
+      return true;
     } catch (error) {
       await _recordAgentEvent('agent_ai_proofread_error', 'AI 抽查校对失败：$error');
       _addMessage('AI 抽查校对失败：$error', user: false, error: true);
+      if (rethrowOnError) rethrow;
+      return false;
     } finally {
       if (mounted) setState(() => _sending = false);
     }
@@ -876,7 +879,13 @@ class _AgentPageState extends ConsumerState<AgentPage> {
         setState(() { _activeTaskStep = 3; _activeToolLabel = 'Agent 正在校对风险条目'; });
         // Let the shared proofread action own its busy state while it runs.
         if (mounted) setState(() => _sending = false);
-        await _runAiProofread(autoApply: mode == AgentMode.deep);
+        final proofreadCompleted = await _runAiProofread(
+          autoApply: mode == AgentMode.deep,
+          rethrowOnError: true,
+        );
+        if (!proofreadCompleted) {
+          throw StateError('AI 校对未完成或已取消，流水线已暂停；不会跳过校对继续导出。');
+        }
         if (mounted) setState(() => _sending = true);
         entries = await repo.loadEntries(projectId);
         qualityContext = AgentProjectContext(projectName: project.name, engineName: project.engineName, entries: entries, glossary: glossary);
