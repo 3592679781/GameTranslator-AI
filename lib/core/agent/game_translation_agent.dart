@@ -648,6 +648,16 @@ class GameTranslationAgent {
       AgentMode.assisted => '先分析，再给出步骤清晰、可验证的建议。',
       AgentMode.deep => '进行深入分析，列出风险、证据、优先级和验证方法；不要假装执行了工具。',
     };
+    final sampleLimit = switch (mode) {
+      AgentMode.fast => 8,
+      AgentMode.assisted => 16,
+      AgentMode.deep => 30,
+    };
+    final glossaryLimit = switch (mode) {
+      AgentMode.fast => 40,
+      AgentMode.assisted => 80,
+      AgentMode.deep => 150,
+    };
     final prompt = '''
 当前工作模式：${mode.label}
 模式要求：$modeInstruction
@@ -655,11 +665,11 @@ class GameTranslationAgent {
 当前项目上下文：
 ${context.summary}
 
-用户已翻译文本样例（最多 30 条）：
-${context.entries.where((e) => e.target?.isNotEmpty == true).take(30).map((e) => '原文：${e.source}\n译文：${e.target}\n角色：${e.speaker ?? '未知'}\n上下文：${e.context ?? ''}').join('\n---\n')}
+用户已翻译文本样例（最多 $sampleLimit 条）：
+${context.entries.where((e) => e.target?.isNotEmpty == true).take(sampleLimit).map((e) => '原文：${e.source}\n译文：${e.target}\n角色：${e.speaker ?? '未知'}\n上下文：${e.context ?? ''}').join('\n---\n')}
 
-当前术语表（最多 150 条）：
-${context.glossary.where((t) => t.enabled).take(150).map((t) => '${t.source} = ${t.target}（${t.category}）').join('\n')}
+当前术语表（最多 $glossaryLimit 条）：
+${context.glossary.where((t) => t.enabled).take(glossaryLimit).map((t) => '${t.source} = ${t.target}（${t.category}）').join('\n')}
 
 最近对话记录（按时间从旧到新，可能为空）：
 ${conversationHistory.take(8).join('\n---\n')}
@@ -671,7 +681,7 @@ $message
       systemPrompt: systemPrompt,
       userPrompt: prompt,
       temperature: mode == AgentMode.deep ? 0.15 : 0.25,
-      maxTokens: mode == AgentMode.deep ? 2600 : 1800,
+      maxTokens: switch (mode) { AgentMode.fast => 1000, AgentMode.assisted => 1500, AgentMode.deep => 2600 },
     );
   }
 }
