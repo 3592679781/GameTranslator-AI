@@ -262,6 +262,19 @@ void main() {
       expect(context.glossaryAudit(), contains('未发现明显不一致'));
     });
   });
+  group('Agent proofread score normalization', () {
+    test('falls back to the same entry assessment when a suggestion omits scores', () {
+      expect(AgentScoreNormalizer.resolve(null, max: 30, fallback: 24), 24);
+      expect(AgentScoreNormalizer.resolve('not-a-number', max: 25, fallback: 18), 18);
+      expect(AgentScoreNormalizer.resolve(12, max: 20, fallback: 18), 12);
+    });
+
+    test('clamps model scores to the documented dimension range', () {
+      expect(AgentScoreNormalizer.resolve(99, max: 30, fallback: 0), 30);
+      expect(AgentScoreNormalizer.resolve(-4, max: 25, fallback: 0), 0);
+    });
+  });
+
   group('Agent Function Calling protocol', () {
     test('publishes all six tools using standard OpenAI function schema', () {
       final tools = AgentToolProtocol.openAiTools;
