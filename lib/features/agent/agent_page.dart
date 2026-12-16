@@ -731,7 +731,7 @@ class AgentPageState extends ConsumerState<AgentPage> {
                   ))
               .toList()
           : await projectContext.qualityCandidates(
-              limit: autoApply ? 5000 : 200,
+              limit: includeAllTranslated ? 5000 : 200,
               scanLimit: projectEntryCount,
             );
       if (findings.isEmpty) {
