@@ -712,11 +712,11 @@ class _AgentPageState extends ConsumerState<AgentPage> {
         _addMessage('本地规则没有筛出明显风险文本。没有命中不代表所有译文都完美。', user: false);
         return true;
       }
-      final approved = await showDialog<bool>(
+      final approved = autoApply ? true : await showDialog<bool>(
         context: context,
         builder: (dialogContext) => AlertDialog(
           title: const Text('确认 AI 抽查校对'),
-          content: Text('本地规则从最多 5000 条已翻译文本中筛出 ${findings.length} 条可疑译文。只会发送这些条目的原文、译文和必要上下文，不会上传整个项目。AI 建议会先预览，不会自动修改。\n\n是否继续？'),
+          content: Text('本地规则从最多 50000 条文本中筛出 ${findings.length} 条可疑译文。将按每批 20 条调用模型，只发送候选条目的原文、译文和必要上下文，不会上传整个项目。辅助模式最多处理 200 条候选；深度模式最多处理 5000 条候选。\\n\\n是否继续？'),
           actions: [
             TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('取消')),
             FilledButton(onPressed: () => Navigator.pop(dialogContext, true), child: const Text('开始校对')),
