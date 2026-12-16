@@ -299,11 +299,24 @@ class TranslationPageState extends ConsumerState<TranslationPage> {
     _lastRunSucceeded = false;
     for (var attempt = 0; attempt < maxAttempts; attempt++) {
       final current = ref.read(projectSessionProvider).entries;
-      final pending = <int>{
-        for (var i = 0; i < current.length; i++)
-          if (current[i].source.trim().isNotEmpty &&
-              current[i].target?.trim().isNotEmpty != true) i,
-      };
+      final pending = <int>{};
+      if (mounted && attempt == 0) {
+        setState(() {
+          message = '正在扫描待翻译条目…';
+          messageOk = null;
+        });
+      }
+      await Future<void>.delayed(Duration.zero);
+      for (var i = 0; i < current.length; i++) {
+        final entry = current[i];
+        if (entry.source.trim().isNotEmpty &&
+            entry.target?.trim().isNotEmpty != true) {
+          pending.add(i);
+        }
+        if (i > 0 && i % 400 == 0) {
+          await Future<void>.delayed(Duration.zero);
+        }
+      }
       if (pending.isEmpty) return true;
       if (mounted && attempt > 0) {
         setState(() {
@@ -311,7 +324,7 @@ class TranslationPageState extends ConsumerState<TranslationPage> {
           messageOk = null;
         });
       }
-      await _start(retryOnly: attempt == 0 ? null : pending);
+      await _start(retryOnly: pending);
       if (_lastRunSucceeded) return true;
       if (!mounted) return false;
     }
