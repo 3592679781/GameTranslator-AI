@@ -109,43 +109,6 @@ class AgentProjectContext {
 
   Future<List<AgentQualityFinding>> qualityCandidates({int limit = 20, int scanLimit = 5000}) async {
     final findings = <AgentQualityFinding>[];
-    final rawAssessments = decoded is Map ? decoded['assessments'] : null;
-    if (rawAssessments is List && assessments != null) {
-      final seenAssessments = <String>{};
-      for (final raw in rawAssessments) {
-        if (raw is! Map) continue;
-        final id = raw['id']?.toString() ?? '';
-        final entry = allowed[id];
-        if (entry == null || !seenAssessments.add(id)) continue;
-        final scoreMap = raw['scores'] is Map
-            ? Map<String, dynamic>.from(raw['scores'] as Map)
-            : <String, dynamic>{};
-        int scorePart(String key, int max) =>
-            ((scoreMap[key] as num?)?.toInt() ?? 0).clamp(0, max);
-        final semantic = scorePart('semantic', 30);
-        final naturalness = scorePart('naturalness', 25);
-        final context = scorePart('context', 20);
-        final terminology = scorePart('terminology', 15);
-        final expression = scorePart('expression', 10);
-        assessments.add(AgentQualityAssessment(
-          entry: entry,
-          score: semantic + naturalness + context + terminology + expression,
-          semanticScore: semantic,
-          naturalnessScore: naturalness,
-          contextScore: context,
-          terminologyScore: terminology,
-          expressionScore: expression,
-          summary: raw['summary']?.toString() ?? '',
-        ));
-      }
-    }
-    if (assessments != null) {
-      final receivedIds = assessments.map((item) => item.entry.id).toSet();
-      final missingIds = allowed.keys.where((id) => !receivedIds.contains(id)).toList();
-      if (missingIds.isNotEmpty) {
-        throw FormatException('质量评分不完整：本批 ${allowed.length} 条，缺少 ${missingIds.length} 条评分。');
-      }
-    }
     final tokenPattern = RegExp(r'\{[^{}]+\}|%[A-Za-z0-9_]+%|<[^>]+>|\\[A-Za-z_]+');
     final numberPattern = RegExp(r'\d+(?:[.,]\d+)?');
     var scanned = 0;
@@ -461,6 +424,43 @@ class GameTranslationAgent {
     final rawSuggestions = decoded is Map ? decoded['suggestions'] : decoded;
     if (rawSuggestions is! List) {
       throw const FormatException('校对模型返回格式错误：缺少 suggestions 数组');
+    }
+    final rawAssessments = decoded is Map ? decoded['assessments'] : null;
+    if (rawAssessments is List && assessments != null) {
+      final seenAssessments = <String>{};
+      for (final raw in rawAssessments) {
+        if (raw is! Map) continue;
+        final id = raw['id']?.toString() ?? '';
+        final entry = allowed[id];
+        if (entry == null || !seenAssessments.add(id)) continue;
+        final scoreMap = raw['scores'] is Map
+            ? Map<String, dynamic>.from(raw['scores'] as Map)
+            : <String, dynamic>{};
+        int scorePart(String key, int max) =>
+            ((scoreMap[key] as num?)?.toInt() ?? 0).clamp(0, max);
+        final semantic = scorePart('semantic', 30);
+        final naturalness = scorePart('naturalness', 25);
+        final context = scorePart('context', 20);
+        final terminology = scorePart('terminology', 15);
+        final expression = scorePart('expression', 10);
+        assessments.add(AgentQualityAssessment(
+          entry: entry,
+          score: semantic + naturalness + context + terminology + expression,
+          semanticScore: semantic,
+          naturalnessScore: naturalness,
+          contextScore: context,
+          terminologyScore: terminology,
+          expressionScore: expression,
+          summary: raw['summary']?.toString() ?? '',
+        ));
+      }
+    }
+    if (assessments != null) {
+      final receivedIds = assessments.map((item) => item.entry.id).toSet();
+      final missingIds = allowed.keys.where((id) => !receivedIds.contains(id)).toList();
+      if (missingIds.isNotEmpty) {
+        throw FormatException('质量评分不完整：本批 ${allowed.length} 条，缺少 ${missingIds.length} 条评分。');
+      }
     }
     final tokenPattern = RegExp(r'\{[^{}]+\}|%[A-Za-z0-9_]+%|<[^>]+>|\\[A-Za-z_]+');
     final numberPattern = RegExp(r'\d+(?:[.,]\d+)?');
