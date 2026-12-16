@@ -489,7 +489,7 @@ class GameTranslationAgent {
       );
       var normalized = response.trim();
       if (normalized.startsWith('```')) {
-        final firstLineBreak = normalized.indexOf('\\n');
+        final firstLineBreak = normalized.indexOf('\n');
         if (firstLineBreak >= 0) normalized = normalized.substring(firstLineBreak + 1);
         if (normalized.trimRight().endsWith('```')) {
           normalized = normalized.trimRight().substring(0, normalized.trimRight().length - 3);
