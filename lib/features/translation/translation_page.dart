@@ -60,6 +60,7 @@ class TranslationPageState extends ConsumerState<TranslationPage> {
   bool paused = false;
   translation.TranslationTaskControl? _control;
   bool writingBack = false;
+  bool _lastRunSucceeded = false;
   bool _showTaskHistory = false;
   int completed = 0;
   int total = 0;
@@ -288,12 +289,15 @@ class TranslationPageState extends ConsumerState<TranslationPage> {
   }
 
   /// Starts the existing translation pipeline after explicit Agent confirmation.
-  Future<void> startFromAgent() async {
-    if (running) return;
+  Future<bool> startFromAgent() async {
+    if (running) return false;
+    _lastRunSucceeded = false;
     await _start();
+    return _lastRunSucceeded;
   }
 
   Future<void> _start({Set<int>? retryOnly}) async {
+    _lastRunSucceeded = false;
     final session = ref.read(projectSessionProvider);
     final project = session.project;
     if (project == null || session.entries.isEmpty) {
@@ -345,6 +349,7 @@ class TranslationPageState extends ConsumerState<TranslationPage> {
       } else {
         setState(() { message = '没有可重新翻译的失败条目。'; messageOk = true; });
       }
+      _lastRunSucceeded = retryOnly == null && mounted && messageOk == true;
       return;
     }
     final control = translation.TranslationTaskControl();
@@ -505,6 +510,7 @@ class TranslationPageState extends ConsumerState<TranslationPage> {
         if (shouldReplace == true && mounted) await _writeBack(confirm: false);
       }
     } catch (error) {
+      _lastRunSucceeded = false;
       final wasCancelled = error is TranslationCancelledException;
       if (error is TranslationBatchException) {
         _failedEntryIndexes = error.entryIndexes
