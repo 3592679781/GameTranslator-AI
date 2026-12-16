@@ -95,12 +95,15 @@ class _TranslatedFilesPageState extends ConsumerState<TranslatedFilesPage> {
       );
       if (picked == null || picked.isEmpty) return;
       final selected = picked.single;
-      final bytes = selected.bytes ??
-          (selected.path == null ? null : await File(selected.path!).readAsBytes());
-      if (bytes == null || bytes.isEmpty) {
-        throw StateError('无法读取所选 JSON 文件。请重新选择文件。');
+      final selectedPath = selected.path;
+      if (selectedPath == null || selectedPath.isEmpty) {
+        throw StateError('文件选择器没有返回可读取的文件路径，请重新选择本地 JSON 文件。');
       }
-      final decoded = jsonDecode(utf8.decode(bytes));
+      final selectedFile = File(selectedPath);
+      if (!await selectedFile.exists()) {
+        throw StateError('所选文件已不存在或无法访问，请重新选择。');
+      }
+      final decoded = jsonDecode(await selectedFile.readAsString(encoding: utf8));
       if (decoded is! Map<String, dynamic> ||
           decoded['app'] != 'GameTranslator-AI' ||
           decoded['entries'] is! List) {
