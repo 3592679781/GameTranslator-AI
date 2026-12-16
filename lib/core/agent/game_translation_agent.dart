@@ -416,7 +416,6 @@ class GameTranslationAgent {
         issue: item['issue']?.toString() ?? '译文质量',
         explanation: item['explanation']?.toString() ?? '',
         severity: const ['严重', '重要', '一般', '可选'].contains(item['severity']?.toString()) ? item['severity'].toString() : '一般',
-        score: ((item['score'] as num?)?.toInt() ?? 0).clamp(0, 100),
         category: item['category']?.toString() ?? '表达质量',
         semanticScore: semanticScore,
         naturalnessScore: naturalnessScore,
