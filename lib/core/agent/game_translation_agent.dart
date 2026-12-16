@@ -24,8 +24,7 @@ class AgentGlossaryRules {
 
   static bool contains(String text, String term) {
     if (term.isEmpty) return false;
-    if (RegExp(r'^[A-Za-z0-9 _+.-]+
-bool _sameTokenMultiset(List<String> left, List<String> right) {
+    if (RegExp(r'^[A-Za-z0-9 _+.-]+bool _sameTokenMultiset(List<String> left, List<String> right) {
   if (left.length != right.length) return false;
   final counts = <String, int>{};
   for (final token in left) {
@@ -187,13 +186,13 @@ class AgentProjectContext {
   }
 
   String glossaryAudit() {
-    final enabled = glossary.where((t) => t.enabled && !t.protect).toList();
+    final enabled = glossary.where(AgentGlossaryRules.isEnforced).toList();
     final findings = <String>[];
     for (final entry in entries) {
       final target = entry.target;
       if (target == null || target.isEmpty) continue;
       for (final term in enabled) {
-        if (entry.source.contains(term.source) && !target.contains(term.target)) {
+        if (AgentGlossaryRules.contains(entry.source, term.source) && !AgentGlossaryRules.contains(target, term.target)) {
           findings.add('文件：${entry.file}；原文术语「${term.source}」应译为「${term.target}」，当前译文未包含该译法。');
           if (findings.length >= 80) break;
         }
@@ -561,7 +560,7 @@ class GameTranslationAgent {
         'category': item.category,
         'severity': item.severity,
         'glossary': glossary.where((term) =>
-          term.enabled && !_isProtectedGlossaryTerm(term) && item.entry.source.contains(term.source))
+          AgentGlossaryRules.isEnforced(term) && AgentGlossaryRules.contains(item.entry.source, term.source))
           .map((term) => {'source': term.source, 'target': term.target}).toList(),
       }).toList();
       final response = await client.complete(
@@ -794,8 +793,8 @@ class AgentProjectContext {
       if (target.length < 2 && entry.source.trim().length >= 5) {
         reasons.add('译文异常短，可能存在漏译');
       }
-      for (final term in glossary.where((t) => t.enabled && !_isProtectedGlossaryTerm(t))) {
-        if (entry.source.contains(term.source) && !target.contains(term.target)) {
+      for (final term in glossary.where(AgentGlossaryRules.isEnforced)) {
+        if (AgentGlossaryRules.contains(entry.source, term.source) && !AgentGlossaryRules.contains(target, term.target)) {
           reasons.add('术语「${term.source}」未使用规定译名「${term.target}」');
           break;
         }
@@ -809,13 +808,13 @@ class AgentProjectContext {
   }
 
   String glossaryAudit() {
-    final enabled = glossary.where((t) => t.enabled && !t.protect).toList();
+    final enabled = glossary.where(AgentGlossaryRules.isEnforced).toList();
     final findings = <String>[];
     for (final entry in entries) {
       final target = entry.target;
       if (target == null || target.isEmpty) continue;
       for (final term in enabled) {
-        if (entry.source.contains(term.source) && !target.contains(term.target)) {
+        if (AgentGlossaryRules.contains(entry.source, term.source) && !AgentGlossaryRules.contains(target, term.target)) {
           findings.add('文件：${entry.file}；原文术语「${term.source}」应译为「${term.target}」，当前译文未包含该译法。');
           if (findings.length >= 80) break;
         }
@@ -1139,7 +1138,7 @@ class GameTranslationAgent {
         continue;
       }
       final violatesGlossary = glossary.any((term) =>
-          term.enabled && !_isProtectedGlossaryTerm(term) && entry.source.contains(term.source) && !suggested.contains(term.target));
+          AgentGlossaryRules.isEnforced(term) && AgentGlossaryRules.contains(entry.source, term.source) && !AgentGlossaryRules.contains(suggested, term.target));
       if (violatesGlossary) continue;
       final scores = item['scores'] is Map ? Map<String, dynamic>.from(item['scores'] as Map) : <String, dynamic>{};
       int boundedScore(String key, int max) => ((scores[key] as num?)?.toInt() ?? 0).clamp(0, max);
@@ -1183,7 +1182,7 @@ class GameTranslationAgent {
         'category': item.category,
         'severity': item.severity,
         'glossary': glossary.where((term) =>
-          term.enabled && !_isProtectedGlossaryTerm(term) && item.entry.source.contains(term.source))
+          AgentGlossaryRules.isEnforced(term) && AgentGlossaryRules.contains(item.entry.source, term.source))
           .map((term) => {'source': term.source, 'target': term.target}).toList(),
       }).toList();
       final response = await client.complete(
