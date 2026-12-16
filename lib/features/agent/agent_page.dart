@@ -704,7 +704,7 @@ class _AgentPageState extends ConsumerState<AgentPage> {
     setState(() => _sending = true);
     try {
       final projectContext = await _loadContext();
-      final currentEntries = ref.read(projectSessionProvider).entries;
+      final currentEntries = projectContext.entries;
       final projectEntryCount = currentEntries.length;
       // Deep mode checks translated rows directly so fluency issues are not
       // limited to entries already caught by local heuristics.
