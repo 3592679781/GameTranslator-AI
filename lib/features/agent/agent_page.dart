@@ -14,7 +14,7 @@ import '../projects/project_session.dart';
 class AgentPage extends ConsumerStatefulWidget {
   const AgentPage({super.key, this.onStartTranslation, this.onWriteBackGame});
   final Future<void> Function(bool deferWriteBack)? onStartTranslation;
-  final Future<void> Function()? onWriteBackGame;
+  final Future<bool> Function()? onWriteBackGame;
 
   @override
   AgentPageState createState() => AgentPageState();
@@ -103,9 +103,10 @@ class AgentPageState extends ConsumerState<AgentPage> {
       messages: _messages.map((item) => {'text':item.text,'user':item.user,'error':item.error}).toList(),
       updatedAt: DateTime.now().millisecondsSinceEpoch,
     );
+    final repository = ref.read(settingsRepositoryProvider);
     _persistQueue = _persistQueue.then((_) async {
       try {
-        await ref.read(settingsRepositoryProvider).saveAgentConversation(snapshot);
+        await repository.saveAgentConversation(snapshot);
       } catch (_) {
         // Persistence errors must not recursively create more messages.
       }
@@ -190,7 +191,7 @@ class AgentPageState extends ConsumerState<AgentPage> {
                               }
                             } else if (action == 'delete') {
                               await ref.read(settingsRepositoryProvider).deleteAgentConversation(item.id);
-                              if (item.id == _conversationId) _newChat(persistCurrent: false);
+                              if (item.id == _conversationId) await _newChat(persistCurrent: false);
                               items = await ref.read(settingsRepositoryProvider).loadAgentConversations();
                               refreshSheet(() {});
                             }
@@ -1309,8 +1310,11 @@ class AgentPageState extends ConsumerState<AgentPage> {
           );
           if (shouldWriteBack == true && mounted) {
             setState(() { _activeTaskStep = 4; _activeToolLabel = '正在备份并写回游戏文件'; _sending = false; });
-            await widget.onWriteBackGame!.call();
+            final writeBackCompleted = await widget.onWriteBackGame!.call();
             if (mounted) setState(() => _sending = true);
+            if (!writeBackCompleted) {
+              _addMessage('游戏写回没有完成或已取消。应用内校对结果和导出文件仍已保留，你可以稍后在「翻译任务」中再次写回。', user: false);
+            }
           }
         }
       }
