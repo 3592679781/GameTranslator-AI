@@ -376,6 +376,8 @@ class _ProjectsPageState extends ConsumerState<ProjectsPage> {
         renpyApkReport = [
           'APK 已完成重建、签名和签名验证。',
           '输出文件：$signedPath',
+          '目标游戏包名：${signing['packageName'] ?? '未知'}',
+          '译文目录：tl/chinese；若游戏未自动显示中文，请在游戏内语言设置选择 Chinese / 简体中文。',
           '签名验证：通过',
           'V1：${signing['v1Verified'] == true ? '通过' : '未启用/未验证'}',
           'V2：${signing['v2Verified'] == true ? '通过' : '未启用/未验证'}',
@@ -407,7 +409,7 @@ class _ProjectsPageState extends ConsumerState<ProjectsPage> {
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(
         content: Text(status == 'permission_required'
             ? '请在系统设置中允许 GameTranslator AI 安装未知应用，然后返回再次点击安装。'
-            : '已打开 Android 安装程序。若提示签名冲突，请先备份存档并卸载原版游戏。'),
+            : '已打开 Android 安装程序，APK 目标包名：${result?['packageName'] ?? '未知'}。系统会按所选 APK 的包名安装，不会按已安装游戏列表顺序挑选。若提示签名冲突，请先备份存档并卸载原版游戏。'),
       ));
     } catch (error) {
       if (!mounted) return;
