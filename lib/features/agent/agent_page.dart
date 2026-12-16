@@ -16,10 +16,11 @@ class AgentPage extends ConsumerStatefulWidget {
   final Future<void> Function()? onStartTranslation;
 
   @override
-  ConsumerState<AgentPage> createState() => _AgentPageState();
+  AgentPageState createState() => AgentPageState();
 }
 
-class _AgentPageState extends ConsumerState<AgentPage> {
+class AgentPageState extends ConsumerState<AgentPage> {
+  Future<void> runAutoPipelineFromTranslation() => _runAutoPipeline();
   final _controller = TextEditingController();
   final _scrollController = ScrollController();
   final List<_AgentMessage> _messages = [];
