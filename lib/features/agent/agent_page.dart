@@ -882,7 +882,11 @@ class AgentPageState extends ConsumerState<AgentPage> {
         };
       }
 
-      Future<void> saveQaCheckpoint() async {
+      Future<void> saveQaCheckpoint({
+        String? verificationFingerprint,
+        Set<int>? verificationCompletedBatches,
+        Set<String>? approvedSuggestionIds,
+      }) async {
         await settingsRepository.saveAgentTaskCheckpoint('qa-$_conversationId', {
           'type': 'agent_qa',
           'fingerprint': fingerprint,
@@ -913,6 +917,9 @@ class AgentPageState extends ConsumerState<AgentPage> {
             'terminologyScore': item.terminologyScore,
             'expressionScore': item.expressionScore,
           }).toList(),
+          if (verificationFingerprint != null) 'verificationFingerprint': verificationFingerprint,
+          if (verificationCompletedBatches != null) 'verificationCompletedBatches': verificationCompletedBatches.toList()..sort(),
+          if (approvedSuggestionIds != null) 'approvedSuggestionIds': approvedSuggestionIds.toList()..sort(),
           'updatedAt': DateTime.now().toIso8601String(),
         });
       }
@@ -971,57 +978,45 @@ class AgentPageState extends ConsumerState<AgentPage> {
                 .map((value) => value.toString()),
         };
         final verificationBatchCount = (suggestions.length + 19) ~/ 20;
-        for (var offset = 0; offset < suggestions.length; offset += 20) {
+        Future<Map<String, Object?>> processVerificationBatch(int offset) async {
           final batchIndex = offset ~/ 20;
-          if (verificationCompletedBatches.contains(batchIndex)) continue;
-          if (!mounted) return false;
           final end = (offset + 20).clamp(0, suggestions.length).toInt();
-          final batch = suggestions.sublist(offset, end);
-          setState(() => _activeToolLabel =
-              '第二轮复核中 ${end} / ${suggestions.length}（第 ${batchIndex + 1} / $verificationBatchCount 批）');
-          final batchApprovedIds = await agent.verifyProofreadSuggestions(
-            suggestions: batch,
-            glossary: projectContext.glossary,
+          try {
+            final approvedIds = await agent.verifyProofreadSuggestions(
+              suggestions: suggestions.sublist(offset, end),
+              glossary: projectContext.glossary,
+            );
+            return {'index': batchIndex, 'approved': approvedIds, 'error': null};
+          } catch (error) {
+            return {'index': batchIndex, 'approved': <String>{}, 'error': error};
+          }
+        }
+
+        for (var offset = 0; offset < suggestions.length; offset += 40) {
+          final offsets = <int>[
+            offset,
+            if (offset + 20 < suggestions.length) offset + 20,
+          ].where((value) => !verificationCompletedBatches.contains(value ~/ 20)).toList();
+          if (offsets.isEmpty) continue;
+          if (!mounted) return false;
+          final results = await Future.wait(offsets.map(processVerificationBatch));
+          Object? firstVerificationError;
+          for (final result in results) {
+            final batchIndex = result['index'] as int;
+            final error = result['error'];
+            if (error == null) {
+              approvedSuggestionIds.addAll(result['approved'] as Set<String>);
+              verificationCompletedBatches.add(batchIndex);
+            } else {
+              firstVerificationError ??= error;
+            }
+          }
+          await saveQaCheckpoint(
+            verificationFingerprint: verificationFingerprint,
+            verificationCompletedBatches: verificationCompletedBatches,
+            approvedSuggestionIds: approvedSuggestionIds,
           );
-          approvedSuggestionIds.addAll(batchApprovedIds);
-          verificationCompletedBatches.add(batchIndex);
-          // Persist only after a batch returned successfully. If the process
-          // is interrupted, completed batches are skipped on the next run.
-          await settingsRepository.saveAgentTaskCheckpoint('qa-$_conversationId', {
-            'type': 'agent_qa',
-            'fingerprint': fingerprint,
-            'projectRoot': projectRootAtStart,
-            'totalBatches': (findings.length + 4) ~/ 5,
-            'completedBatches': completedBatches.toList()..sort(),
-            'assessments': assessments.map((item) => {
-              'id': item.entry.id,
-              'score': item.score,
-              'semanticScore': item.semanticScore,
-              'naturalnessScore': item.naturalnessScore,
-              'contextScore': item.contextScore,
-              'terminologyScore': item.terminologyScore,
-              'expressionScore': item.expressionScore,
-              'summary': item.summary,
-            }).toList(),
-            'suggestions': suggestions.map((item) => {
-              'id': item.entry.id,
-              'suggestedTranslation': item.suggestedTranslation,
-              'issue': item.issue,
-              'explanation': item.explanation,
-              'severity': item.severity,
-              'category': item.category,
-              'score': item.score,
-              'semanticScore': item.semanticScore,
-              'naturalnessScore': item.naturalnessScore,
-              'contextScore': item.contextScore,
-              'terminologyScore': item.terminologyScore,
-              'expressionScore': item.expressionScore,
-            }).toList(),
-            'verificationFingerprint': verificationFingerprint,
-            'verificationCompletedBatches': verificationCompletedBatches.toList()..sort(),
-            'approvedSuggestionIds': approvedSuggestionIds.toList()..sort(),
-            'updatedAt': DateTime.now().toIso8601String(),
-          });
+          if (firstVerificationError != null) throw firstVerificationError;
         }
         suggestions.removeWhere((item) => !approvedSuggestionIds.contains(item.entry.id));
         await _recordAgentEvent(
