@@ -292,7 +292,18 @@ class TranslationPageState extends ConsumerState<TranslationPage> {
   }
 
   /// Starts the existing translation pipeline after explicit Agent confirmation.
-  Future<bool> startFromAgent() => _startWithRecovery();
+  bool _deferWriteBackForAgent = false;
+
+  Future<bool> startFromAgent({bool deferWriteBack = false}) async {
+    _deferWriteBackForAgent = deferWriteBack;
+    try {
+      return await _startWithRecovery();
+    } finally {
+      _deferWriteBackForAgent = false;
+    }
+  }
+
+  Future<void> writeBackFromAgent() => _writeBack(confirm: true);
 
   Future<bool> _startWithRecovery({int maxAttempts = 3}) async {
     if (running) return await (_activeRunCompleter?.future ?? Future<bool>.value(false));
@@ -593,7 +604,7 @@ class TranslationPageState extends ConsumerState<TranslationPage> {
       }
       _lastRunSucceeded = mergedResult.every((entry) => entry.source.trim().isEmpty || entry.target?.trim().isNotEmpty == true);
       if (mounted) setState(() { message = '翻译完成：${mergedResult.where((e) => e.target?.isNotEmpty == true).length} / ${mergedResult.length} 条；结果已导出'; messageOk = true; });
-      if (mounted && export.translatedCount > 0) {
+      if (mounted && export.translatedCount > 0 && !_deferWriteBackForAgent) {
         final shouldReplace = await showDialog<bool>(
           context: context,
           builder: (dialogContext) => AlertDialog(
