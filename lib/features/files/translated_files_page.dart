@@ -1,13 +1,22 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-class TranslatedFilesPage extends StatefulWidget {
+import '../../core/models/entry.dart';
+import '../../core/storage/storage_providers.dart';
+import '../projects/project_session.dart';
+
+class TranslatedFilesPage extends ConsumerStatefulWidget {
   const TranslatedFilesPage({super.key});
   @override
-  State<TranslatedFilesPage> createState() => _TranslatedFilesPageState();
+  ConsumerState<TranslatedFilesPage> createState() => _TranslatedFilesPageState();
 }
 
-class _TranslatedFilesPageState extends State<TranslatedFilesPage> {
+class _TranslatedFilesPageState extends ConsumerState<TranslatedFilesPage> {
   static const MethodChannel _channel = MethodChannel('game_translator_ai/files');
   late Future<List<Map<String, dynamic>>> _filesFuture;
   bool _refreshing = false;
@@ -75,12 +84,105 @@ class _TranslatedFilesPageState extends State<TranslatedFilesPage> {
     }
   }
 
+  String _entryKey(String file, String locator, String source) =>
+      '${file.trim()}\\u0000${locator.trim()}\\u0000${source}';
+
+  Future<void> _importTranslationJson() async {
+    try {
+      final picked = await FilePicker.platform.pickFiles(
+        type: FileType.custom,
+        allowedExtensions: const ['json'],
+        withData: true,
+      );
+      if (picked == null || picked.files.isEmpty) return;
+      final selected = picked.files.single;
+      final bytes = selected.bytes ??
+          (selected.path == null ? null : await File(selected.path!).readAsBytes());
+      if (bytes == null || bytes.isEmpty) {
+        throw StateError('无法读取所选 JSON 文件。请重新选择文件。');
+      }
+      final decoded = jsonDecode(utf8.decode(bytes));
+      if (decoded is! Map<String, dynamic> ||
+          decoded['app'] != 'GameTranslator-AI' ||
+          decoded['entries'] is! List) {
+        throw const FormatException('文件不是 GameTranslator-AI 导出的 translation_result.json。');
+      }
+      final session = ref.read(projectSessionProvider);
+      final project = session.project;
+      if (project == null) throw StateError('请先到「项目」页面选择目标游戏项目，再导入译文。');
+      final engineId = decoded['engineId']?.toString();
+      if (engineId != null && engineId.isNotEmpty && engineId != project.engineId) {
+        throw StateError('译文引擎为 $engineId，当前项目引擎为 ${project.engineId}，为避免错写已停止导入。');
+      }
+      final repository = ref.read(entryRepositoryProvider);
+      final projectId = repository.projectIdFor(project.rootUri);
+      final current = session.entries.isNotEmpty
+          ? session.entries
+          : await repository.loadEntries(projectId);
+      if (current.isEmpty) throw StateError('当前项目还没有提取文本，无法匹配译文定位信息。');
+
+      final queues = <String, List<int>>{};
+      for (var i = 0; i < current.length; i++) {
+        final entry = current[i];
+        queues.putIfAbsent(_entryKey(entry.file, entry.locator, entry.source), () => []).add(i);
+      }
+      final updated = [...current];
+      var imported = 0;
+      var unmatched = 0;
+      var protectedManual = 0;
+      final rows = decoded['entries'] as List<dynamic>;
+      for (final raw in rows) {
+        if (raw is! Map) { unmatched++; continue; }
+        final file = raw['file']?.toString() ?? '';
+        final locator = raw['locator']?.toString() ?? '';
+        final source = raw['source']?.toString() ?? '';
+        final target = raw['target']?.toString() ?? '';
+        if (file.isEmpty || locator.isEmpty || source.isEmpty || target.trim().isEmpty) {
+          unmatched++;
+          continue;
+        }
+        final candidates = queues[_entryKey(file, locator, source)];
+        if (candidates == null || candidates.isEmpty) {
+          unmatched++;
+          continue;
+        }
+        final index = candidates.removeAt(0);
+        final existing = updated[index];
+        if (existing.status == EntryStatus.edited && existing.target?.trim().isNotEmpty == true) {
+          protectedManual++;
+          continue;
+        }
+        updated[index] = existing.copyWith(
+          target: target,
+          status: EntryStatus.translated,
+        );
+        imported++;
+      }
+      if (imported == 0) {
+        throw StateError('没有匹配并导入任何译文（未匹配 $unmatched 条，受保护的手动修改 $protectedManual 条）。请确认选择的是同一游戏项目的导出文件。');
+      }
+      await repository.saveEntries(projectId, updated);
+      ref.read(projectSessionProvider.notifier).updateEntries(updated);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        duration: const Duration(seconds: 6),
+        content: Text('已导入 $imported 条译文；未匹配 $unmatched 条；保留手动修改 $protectedManual 条。现在可直接到翻译页或 Agent 重新校验，不需要重新机翻。'),
+      ));
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('导入翻译失败：$error')),
+      );
+    }
+  }
+
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(
       title: const Text('已翻译文件'),
       actions: [
         IconButton(tooltip: '刷新', onPressed: _refreshing ? null : _refresh, icon: _refreshing ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.refresh)),
+        IconButton(tooltip: '导入已有译文到当前项目', onPressed: _importTranslationJson, icon: const Icon(Icons.file_download_outlined)),
         IconButton(tooltip: '打开下载目录', onPressed: _openFolder, icon: const Icon(Icons.folder_open)),
       ],
     ),
