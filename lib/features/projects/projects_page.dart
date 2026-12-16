@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:open_filex/open_filex.dart';
 import '../../core/models/entry.dart';
 import '../../core/storage/saf_game_project_service.dart';
 import 'project_providers.dart';
@@ -81,6 +82,23 @@ class _ProjectsPageState extends ConsumerState<ProjectsPage> {
       });
     } finally {
       if (mounted) setState(() => busy = false);
+    }
+  }
+
+  Future<void> _openWorkspaceFile(File file) async {
+    try {
+      final result = await OpenFilex.open(file.path);
+      if (!mounted) return;
+      if (result.type.toString() != 'ResultType.done') {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('没有可用的外部应用打开该文件：${result.message}')),
+        );
+      }
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('调用外部应用失败：$error')),
+      );
     }
   }
 
@@ -176,6 +194,8 @@ class _ProjectsPageState extends ConsumerState<ProjectsPage> {
                                                     leading: Icon(file.path.toLowerCase().endsWith('.apk') ? Icons.android : Icons.insert_drive_file_outlined),
                                                     title: Text(file.path.substring(item.directory.path.length + 1), maxLines: 2, overflow: TextOverflow.ellipsis),
                                                     subtitle: Text(snapshot.hasData ? _formatBytes(snapshot.data!) : '读取大小…'),
+                                                    trailing: const Icon(Icons.open_in_new),
+                                                    onTap: () => _openWorkspaceFile(file),
                                                   ),
                                                 )).toList(),
                                               ),
