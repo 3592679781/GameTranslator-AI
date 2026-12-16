@@ -456,6 +456,13 @@ class TranslationPageState extends ConsumerState<TranslationPage> {
             if (targetIndex < 0 || targetIndex >= merged.length) continue;
             final candidate = updated[i];
             final previous = merged[targetIndex];
+            // A concurrent worker may have persisted this row after the
+            // current snapshot was created. Never let an older empty snapshot
+            // erase a translation that is already present in the live session.
+            if (candidate.target?.trim().isEmpty != false &&
+                previous.target?.trim().isNotEmpty == true) {
+              continue;
+            }
             if (previous.target == candidate.target &&
                 previous.status == candidate.status) {
               continue;
