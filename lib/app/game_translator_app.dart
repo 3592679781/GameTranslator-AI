@@ -62,7 +62,7 @@ class _AppShellState extends State<AppShell> {
   late final pages = <Widget>[
     const ProjectsPage(),
     TranslationPage(key: _translationPageKey, onRunAgentPipeline: _runAgentPipelineFromTranslation),
-    AgentPage(key: _agentPageKey, onStartTranslation: _startTranslationFromAgent),
+    AgentPage(key: _agentPageKey, onStartTranslation: _startTranslationFromAgent, onWriteBackGame: _writeBackGameFromAgent),
     const TranslatedFilesPage(),
     const GlossaryPage(),
     const SettingsPage(),
@@ -74,14 +74,24 @@ class _AppShellState extends State<AppShell> {
     await _agentPageKey.currentState?.runAutoPipelineFromTranslation();
   }
 
-  Future<void> _startTranslationFromAgent() async {
+  Future<void> _startTranslationFromAgent({bool deferWriteBack = false}) async {
     setState(() => index = 1);
     await WidgetsBinding.instance.endOfFrame;
-    final completed = await _translationPageKey.currentState?.startFromAgent() ?? false;
+    final completed = await _translationPageKey.currentState?.startFromAgent(deferWriteBack: deferWriteBack) ?? false;
     if (!completed) {
       throw StateError('翻译任务未完整完成（可能遇到 API 限流、额度不足、网络故障或用户取消）。已保存的批次会保留；流水线已停止，不会跳过失败内容进入校对和导出。');
     }
   }
+  Future<void> _writeBackGameFromAgent() async {
+    setState(() => index = 1);
+    await WidgetsBinding.instance.endOfFrame;
+    await _translationPageKey.currentState?.writeBackFromAgent();
+    if (mounted) {
+      setState(() => index = 2);
+      await WidgetsBinding.instance.endOfFrame;
+    }
+  }
+
   static const labels = ['项目', '翻译', 'Agent', '已翻译文件', '术语表', '设置'];
   static const icons = [Icons.folder_outlined, Icons.translate, Icons.smart_toy_outlined, Icons.snippet_folder_outlined, Icons.menu_book_outlined, Icons.tune];
 
