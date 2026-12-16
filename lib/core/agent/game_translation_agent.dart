@@ -241,6 +241,16 @@ class AgentQualityAssessment {
   final String summary;
 }
 
+/// Uses the model's per-entry assessment as a fallback when a suggestion
+/// omits one or more score dimensions. Values are always bounded to the
+/// documented dimension range.
+class AgentScoreNormalizer {
+  static int resolve(Object? raw, {required int max, required int fallback}) {
+    final value = raw is num ? raw.toInt() : fallback;
+    return value.clamp(0, max);
+  }
+}
+
 class AgentProofreadSuggestion {
   const AgentProofreadSuggestion({
     required this.entry,
@@ -506,6 +516,10 @@ class GameTranslationAgent {
         throw FormatException('质量评分不完整：本批 ${allowed.length} 条，缺少 ${missingIds.length} 条评分。');
       }
     }
+    final assessmentById = <String, AgentQualityAssessment>{
+      for (final assessment in assessments ?? const <AgentQualityAssessment>[])
+        assessment.entry.id: assessment,
+    };
     final tokenPattern = RegExp(r'\{[^{}]+\}|%[A-Za-z0-9_]+%|<[^>]+>|\\[A-Za-z_]+');
     final numberPattern = RegExp(r'\d+(?:[.,]\d+)?');
     final results = <AgentProofreadSuggestion>[];
@@ -529,12 +543,22 @@ class GameTranslationAgent {
           AgentGlossaryRules.isEnforced(term) && AgentGlossaryRules.contains(entry.source, term.source) && !AgentGlossaryRules.contains(suggested, term.target));
       if (violatesGlossary) continue;
       final scores = item['scores'] is Map ? Map<String, dynamic>.from(item['scores'] as Map) : <String, dynamic>{};
-      int boundedScore(String key, int max) => ((scores[key] as num?)?.toInt() ?? 0).clamp(0, max);
-      final semanticScore = boundedScore('semantic', 30);
-      final naturalnessScore = boundedScore('naturalness', 25);
-      final contextScore = boundedScore('context', 20);
-      final terminologyScore = boundedScore('terminology', 15);
-      final expressionScore = boundedScore('expression', 10);
+      final assessment = assessmentById[id];
+      final semanticScore = AgentScoreNormalizer.resolve(
+        scores['semantic'], max: 30, fallback: assessment?.semanticScore ?? 0,
+      );
+      final naturalnessScore = AgentScoreNormalizer.resolve(
+        scores['naturalness'], max: 25, fallback: assessment?.naturalnessScore ?? 0,
+      );
+      final contextScore = AgentScoreNormalizer.resolve(
+        scores['context'], max: 20, fallback: assessment?.contextScore ?? 0,
+      );
+      final terminologyScore = AgentScoreNormalizer.resolve(
+        scores['terminology'], max: 15, fallback: assessment?.terminologyScore ?? 0,
+      );
+      final expressionScore = AgentScoreNormalizer.resolve(
+        scores['expression'], max: 10, fallback: assessment?.expressionScore ?? 0,
+      );
       results.add(AgentProofreadSuggestion(
         entry: entry,
         suggestedTranslation: suggested,
