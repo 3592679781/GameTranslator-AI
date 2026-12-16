@@ -139,6 +139,13 @@ class AgentProjectContext {
         ));
       }
     }
+    if (assessments != null) {
+      final receivedIds = assessments.map((item) => item.entry.id).toSet();
+      final missingIds = allowed.keys.where((id) => !receivedIds.contains(id)).toList();
+      if (missingIds.isNotEmpty) {
+        throw FormatException('质量评分不完整：本批 ${allowed.length} 条，缺少 ${missingIds.length} 条评分。');
+      }
+    }
     final tokenPattern = RegExp(r'\{[^{}]+\}|%[A-Za-z0-9_]+%|<[^>]+>|\\[A-Za-z_]+');
     final numberPattern = RegExp(r'\d+(?:[.,]\d+)?');
     var scanned = 0;
