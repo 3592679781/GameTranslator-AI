@@ -287,10 +287,25 @@ class ApkSigningBridge(private val activity: Activity) {
                 )
             }
         }
+        // Flutter's application documents directory may resolve to app_flutter/
+        // directly under the app data root, which is intentionally outside the
+        // configured files-path. Stage a private copy under cacheDir instead;
+        // only this installer subdirectory is exposed by FileProvider.
+        val installerDir = File(activity.cacheDir, "installer").apply {
+            if (!exists() && !mkdirs()) {
+                throw IllegalStateException("无法创建 APK 安装临时目录：${absolutePath}")
+            }
+        }
+        val stagedApk = File(installerDir, apk.name)
+        apk.copyTo(stagedApk, overwrite = true)
+        if (!stagedApk.isFile || stagedApk.length() != apk.length()) {
+            stagedApk.delete()
+            throw IllegalStateException("APK 安装临时副本校验失败")
+        }
         val uri = FileProvider.getUriForFile(
             activity,
             "${activity.packageName}.fileprovider",
-            apk
+            stagedApk
         )
         val installIntent = Intent(Intent.ACTION_VIEW).apply {
             setDataAndType(uri, "application/vnd.android.package-archive")
