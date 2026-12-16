@@ -109,6 +109,36 @@ class AgentProjectContext {
 
   Future<List<AgentQualityFinding>> qualityCandidates({int limit = 20, int scanLimit = 5000}) async {
     final findings = <AgentQualityFinding>[];
+    final rawAssessments = decoded is Map ? decoded['assessments'] : null;
+    if (rawAssessments is List && assessments != null) {
+      final seenAssessments = <String>{};
+      for (final raw in rawAssessments) {
+        if (raw is! Map) continue;
+        final id = raw['id']?.toString() ?? '';
+        final entry = allowed[id];
+        if (entry == null || !seenAssessments.add(id)) continue;
+        final scoreMap = raw['scores'] is Map
+            ? Map<String, dynamic>.from(raw['scores'] as Map)
+            : <String, dynamic>{};
+        int scorePart(String key, int max) =>
+            ((scoreMap[key] as num?)?.toInt() ?? 0).clamp(0, max);
+        final semantic = scorePart('semantic', 30);
+        final naturalness = scorePart('naturalness', 25);
+        final context = scorePart('context', 20);
+        final terminology = scorePart('terminology', 15);
+        final expression = scorePart('expression', 10);
+        assessments.add(AgentQualityAssessment(
+          entry: entry,
+          score: semantic + naturalness + context + terminology + expression,
+          semanticScore: semantic,
+          naturalnessScore: naturalness,
+          contextScore: context,
+          terminologyScore: terminology,
+          expressionScore: expression,
+          summary: raw['summary']?.toString() ?? '',
+        ));
+      }
+    }
     final tokenPattern = RegExp(r'\{[^{}]+\}|%[A-Za-z0-9_]+%|<[^>]+>|\\[A-Za-z_]+');
     final numberPattern = RegExp(r'\d+(?:[.,]\d+)?');
     var scanned = 0;
@@ -174,6 +204,27 @@ class AgentQualityFinding {
   const AgentQualityFinding({required this.entry, required this.reasons});
   final TranslationEntry entry;
   final List<String> reasons;
+}
+
+class AgentQualityAssessment {
+  const AgentQualityAssessment({
+    required this.entry,
+    required this.score,
+    required this.semanticScore,
+    required this.naturalnessScore,
+    required this.contextScore,
+    required this.terminologyScore,
+    required this.expressionScore,
+    this.summary = '',
+  });
+  final TranslationEntry entry;
+  final int score;
+  final int semanticScore;
+  final int naturalnessScore;
+  final int contextScore;
+  final int terminologyScore;
+  final int expressionScore;
+  final String summary;
 }
 
 class AgentProofreadSuggestion {
@@ -331,6 +382,7 @@ class GameTranslationAgent {
     bool allowStylePolish = true,
     List<GlossaryTerm> glossary = const [],
     List<TranslationEntry> contextEntries = const [],
+    List<AgentQualityAssessment>? assessments,
   }) async {
     if (findings.isEmpty) return const [];
     final allowed = {for (final finding in findings) finding.entry.id: finding.entry};
@@ -382,9 +434,9 @@ class GameTranslationAgent {
 风格润色权限：${allowStylePolish ? '允许在完全忠实原意、人物设定和语气的前提下进行必要润色；正确且自然的译文不要为了换一种说法而修改。' : '关闭。只修复明确错误、歧义或明显生硬表达；禁止纯风格改写。'}
 修改原则：宁可不改，也不要过度改写；不要把所有对白都改成同一种口吻；成人向文本按原文准确处理，不净化、不扩写；同意、拒绝、非自愿等关键语义必须准确。
 严重问题优先：错译/漏译/语义反转/变量或标签损坏为严重；术语、角色关系明显错误为重要；不自然表达为一般；纯偏好性建议为可选。纯可选且原译文已经自然准确时不要返回建议。
-分项评分必须分别返回：semanticScore 0-30、naturalnessScore 0-25、contextScore 0-20、terminologyScore 0-15、expressionScore 0-10；score 必须等于五项之和。评分只描述当前译文质量，不得为了低分而强行修改。只返回合法 JSON，不要 Markdown。
-格式：{"suggestions":[{"id":"原条目ID","category":"语义/自然度/角色上下文/术语格式/表达情绪","severity":"严重/重要/一般/可选","score":0,"scores":{"semantic":0,"naturalness":0,"context":0,"terminology":0,"expression":0},"issue":"具体问题","explanation":"简短说明修改理由","suggestedTranslation":"建议译文"}]}
-没有需要修改的条目时返回 {"suggestions":[]}。
+分项评分必须分别返回：semanticScore 0-30、naturalnessScore 0-25、contextScore 0-20、terminologyScore 0-15、expressionScore 0-10；score 必须等于五项之和。评分只描述当前译文质量，不得为了低分而强行修改。每条输入都必须在 assessments 中返回评分，即使完全正确、无需修改也不能漏掉。suggestions 只放确实需要修正的条目，assessment 的 id 必须来自输入。只返回合法 JSON，不要 Markdown。
+格式：{"assessments":[{"id":"原条目ID","scores":{"semantic":30,"naturalness":25,"context":20,"terminology":15,"expression":10},"summary":"简短质量评价"}],"suggestions":[{"id":"原条目ID","category":"语义/自然度/角色上下文/术语格式/表达情绪","severity":"严重/重要/一般/可选","score":0,"scores":{"semantic":0,"naturalness":0,"context":0,"terminology":0,"expression":0},"issue":"具体问题","explanation":"简短说明修改理由","suggestedTranslation":"建议译文"}]}
+没有修改建议时返回 {"suggestions":[]}，但 assessments 仍必须包含全部输入条目。
 ''',
       userPrompt: '请逐条审校以下最多 20 条游戏文本。优先保证忠实原意，再判断是否需要润色。评分仅供参考，不得为了提高分数而强行改写。每条只返回一个最有价值的修订版本，并严格保留占位符、变量、标签、数字及其出现次数：\n${jsonEncode(payload)}',
       temperature: 0.1,
