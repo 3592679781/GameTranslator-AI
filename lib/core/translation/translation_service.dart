@@ -244,7 +244,11 @@ class TranslationService {
       final requiredTerms = normalizedGlossary.entries
           .where((term) => _containsGlossaryTerm(normalized, term.key))
           .map((term) => term.value)
-          .where((value) => value.isNotEmpty);
+          .where((value) => value.isNotEmpty)
+          .toList();
+      if (requiredTerms.isNotEmpty) {
+        glossaryHits += indexes.length;
+      }
       final cacheConflictsWithGlossary = cached != null &&
           requiredTerms.any((required) => !cached.contains(required));
       if (cached != null && cached.isNotEmpty && !cacheConflictsWithGlossary) {
