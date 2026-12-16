@@ -562,7 +562,6 @@ class _ProjectsPageState extends ConsumerState<ProjectsPage> {
             onPressed: busy ? null : _showApkWorkspaceManager,
             icon: const Icon(Icons.folder_open),
             label: const Text('APK 工作区：查看、管理与删除'),
-          )),
           const SizedBox(height: 12),
           SizedBox(width: double.infinity, child: FilledButton.tonalIcon(
             onPressed: busy ? null : _extractRenpyApk,
