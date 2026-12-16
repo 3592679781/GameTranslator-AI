@@ -166,7 +166,7 @@ class ApkSigningBridge(private val activity: Activity) {
             // ApkVerifier exposes certificates per signing scheme. On V2-only APKs
             // signerCertificates may be empty on some apksig versions even though
             // the V2 block was successfully verified. Prefer the V2 signer list.
-            val verifiedCertificate = verification.v2SignerCertificates.firstOrNull()
+            val verifiedCertificate = verification.v2SchemeSigners.firstOrNull()?.certificate
                 ?: verification.signerCertificates.firstOrNull()
                 ?: throw IllegalStateException(
                     "V2 签名验证通过，但验证器未返回 V2 签名者证书；" +
