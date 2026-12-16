@@ -705,8 +705,8 @@ class _AgentPageState extends ConsumerState<AgentPage> {
     try {
       final projectContext = await _loadContext();
       final findings = await projectContext.qualityCandidates(
-        limit: autoApply ? 5000 : 200,
-        scanLimit: 50000,
+        limit: autoApply ? 50000 : 200,
+        scanLimit: entries.length,
       );
       if (findings.isEmpty) {
         _addMessage('本地规则没有筛出明显风险文本。没有命中不代表所有译文都完美。', user: false);
@@ -886,7 +886,7 @@ class _AgentPageState extends ConsumerState<AgentPage> {
       translatedCount = entries.where((e) => e.target?.trim().isNotEmpty == true).length;
       final glossary = await ref.read(glossaryRepositoryProvider).load();
       var qualityContext = AgentProjectContext(projectName: project.name, engineName: project.engineName, entries: entries, glossary: glossary);
-      var findings = await qualityContext.qualityCandidates(limit: entries.length.clamp(1, 5000), scanLimit: 50000);
+      var findings = await qualityContext.qualityCandidates(limit: entries.length.clamp(1, 50000), scanLimit: entries.length);
       pendingReview = findings.length;
       await _recordAgentEvent('agent_pipeline_local_check', '本地规则检查完成；已译：$translatedCount；风险条目：$pendingReview。');
       if (mode != AgentMode.fast && findings.isNotEmpty) {
@@ -903,7 +903,7 @@ class _AgentPageState extends ConsumerState<AgentPage> {
         if (mounted) setState(() => _sending = true);
         entries = await repo.loadEntries(projectId);
         qualityContext = AgentProjectContext(projectName: project.name, engineName: project.engineName, entries: entries, glossary: glossary);
-        findings = await qualityContext.qualityCandidates(limit: entries.length.clamp(1, 5000), scanLimit: 50000);
+        findings = await qualityContext.qualityCandidates(limit: entries.length.clamp(1, 50000), scanLimit: entries.length);
         pendingReview = findings.length;
       }
       setState(() { _activeTaskStep = 4; _activeToolLabel = '正在生成独立译文文件'; });
