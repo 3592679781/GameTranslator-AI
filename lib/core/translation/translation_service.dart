@@ -180,8 +180,23 @@ class TranslationService {
       publishStats();
     }
 
-    final allUntranslated = output.where((entry) => entry.target?.isNotEmpty != true)
-        .map((entry) => TranslationTextNormalizer.normalize(entry.source)).where((source) => source.isNotEmpty).toSet().toList();
+    // Build the locked-cache lookup incrementally so very large projects yield
+    // to the UI instead of monopolizing the main isolate during task startup.
+    final untranslatedSet = <String>{};
+    for (var i = 0; i < output.length; i++) {
+      if (i > 0 && i % 300 == 0) {
+        await Future<void>.delayed(const Duration(milliseconds: 1));
+      }
+      final entry = output[i];
+      if (entry.target?.isNotEmpty != true) {
+        final source = TranslationTextNormalizer.normalize(entry.source);
+        if (source.isNotEmpty) untranslatedSet.add(source);
+      }
+      if (i > 0 && i % 300 == 0) {
+        await Future<void>.delayed(const Duration(milliseconds: 1));
+      }
+    }
+    final allUntranslated = untranslatedSet.toList();
     final lockedTranslations = _cache is LockAwareTranslationCache
         ? await (_cache as LockAwareTranslationCache).lookupLockedMany(allUntranslated, sourceLanguage, targetLanguage)
         : const <String, String>{};
@@ -207,9 +222,6 @@ class TranslationService {
         output[i] = entry.copyWith(target: fixed, status: EntryStatus.translated);
         continue;
       }
-      if (normalizedGlossary.keys.any((term) => _containsGlossaryTerm(entry.source, term))) {
-        glossaryHits++;
-      }
       final key = '$sourceLanguage|$targetLanguage|$normalized';
       duplicateGroups.putIfAbsent(key, () => <int>[]).add(i);
       normalizedByKey[key] = normalized;
@@ -220,7 +232,11 @@ class TranslationService {
     final cachedTranslations = _cache != null && cacheCandidates.isNotEmpty
         ? await _cache.lookupMany(cacheCandidates, sourceLanguage, targetLanguage)
         : const <String, String>{};
+    var groupIndex = 0;
     for (final groupEntry in duplicateGroups.entries) {
+      if (groupIndex++ > 0 && groupIndex % 300 == 0) {
+        await Future<void>.delayed(const Duration(milliseconds: 1));
+      }
       final key = groupEntry.key;
       final indexes = groupEntry.value;
       final normalized = normalizedByKey[key]!;
