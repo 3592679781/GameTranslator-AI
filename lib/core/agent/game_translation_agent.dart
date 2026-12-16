@@ -480,6 +480,7 @@ class GameTranslationAgent {
       throw const FormatException('校对模型返回格式错误：缺少 suggestions 数组');
     }
     final rawAssessments = decoded is Map ? decoded['assessments'] : null;
+    final batchAssessments = <AgentQualityAssessment>[];
     if (rawAssessments is List && assessments != null) {
       final seenAssessments = <String>{};
       for (final raw in rawAssessments) {
@@ -490,14 +491,17 @@ class GameTranslationAgent {
         final scoreMap = raw['scores'] is Map
             ? Map<String, dynamic>.from(raw['scores'] as Map)
             : <String, dynamic>{};
-        int scorePart(String key, int max) =>
-            ((scoreMap[key] as num?)?.toInt() ?? 0).clamp(0, max);
+        int scorePart(String key, int max) {
+          final rawScore = scoreMap[key];
+          final parsed = rawScore is num ? rawScore : num.tryParse(rawScore?.toString() ?? '');
+          return (parsed?.toInt() ?? 0).clamp(0, max);
+        }
         final semantic = scorePart('semantic', 30);
         final naturalness = scorePart('naturalness', 25);
         final context = scorePart('context', 20);
         final terminology = scorePart('terminology', 15);
         final expression = scorePart('expression', 10);
-        assessments.add(AgentQualityAssessment(
+        batchAssessments.add(AgentQualityAssessment(
           entry: entry,
           score: semantic + naturalness + context + terminology + expression,
           semanticScore: semantic,
@@ -510,11 +514,12 @@ class GameTranslationAgent {
       }
     }
     if (assessments != null) {
-      final receivedIds = assessments.map((item) => item.entry.id).toSet();
+      final receivedIds = batchAssessments.map((item) => item.entry.id).toSet();
       final missingIds = allowed.keys.where((id) => !receivedIds.contains(id)).toList();
       if (missingIds.isNotEmpty) {
         throw FormatException('质量评分不完整：本批 ${allowed.length} 条，缺少 ${missingIds.length} 条评分。');
       }
+      assessments.addAll(batchAssessments);
     }
     final assessmentById = <String, AgentQualityAssessment>{
       for (final assessment in assessments ?? const <AgentQualityAssessment>[])
