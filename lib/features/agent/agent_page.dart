@@ -912,9 +912,20 @@ class _AgentPageState extends ConsumerState<AgentPage> {
         projectName: project.name, engineId: project.engineId, engineName: project.engineName,
         sourceLanguage: 'auto', targetLanguage: 'zh-CN', entries: entries,
       );
-      final skipped = entries.length - entries.where((e) => e.target?.trim().isNotEmpty == true).length;
-      await _recordAgentEvent('agent_pipeline_completed', '流水线完成；译文：$translatedCount；待确认：$pendingReview；未翻译/跳过：$skipped；导出：${result.resultFilePath}。');
-      _addMessage('全自动流水线完成。\n翻译条数：$translatedCount\n待人工确认：$pendingReview\n未翻译/跳过：$skipped\n输出文件：${result.resultFilePath}\n\n导出为独立文件，没有修改游戏原文件。', user: false);
+      final skipped = entries.where((e) => e.target?.trim().isNotEmpty != true).length;
+      final translated = entries.length - skipped;
+      final hasOutstanding = pendingReview > 0 || skipped > 0;
+      final outcome = hasOutstanding ? 'completed_with_review' : 'completed_clean';
+      await _recordAgentEvent(
+        'agent_pipeline_$outcome',
+        '流水线处理结束；已译：$translated/${entries.length}；待人工确认：$pendingReview；未翻译：$skipped；导出：${result.resultFilePath}。',
+      );
+      _addMessage(
+        hasOutstanding
+            ? '流水线已处理结束，但还有条目不能视为合格。\n已译：$translated / ${entries.length}\n待人工确认：$pendingReview\n未翻译：$skipped\n输出文件：${result.resultFilePath}\n\n请先处理待确认和未翻译条目。文件为独立输出，没有修改游戏原文件。'
+            : '全自动流水线完成，当前没有待确认或未翻译条目。\n已译：$translated / ${entries.length}\n输出文件：${result.resultFilePath}\n\n文件为独立输出，没有修改游戏原文件。',
+        user: false,
+      );
     } catch (error) {
       await _recordAgentEvent('agent_pipeline_failed', '流水线中断：$error');
       _addMessage('全自动流水线中断：$error\n已完成批次由原翻译任务保存；可重新启动继续未完成条目。', user: false, error: true);
