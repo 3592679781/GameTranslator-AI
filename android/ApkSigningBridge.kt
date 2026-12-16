@@ -184,8 +184,12 @@ class ApkSigningBridge(private val activity: Activity) {
             val fingerprint = MessageDigest.getInstance("SHA-256")
                 .digest(verifiedCertificate.encoded)
                 .joinToString("") { "%02X".format(it) }
+            @Suppress("DEPRECATION")
+            val packageName = activity.packageManager.getPackageArchiveInfo(output.absolutePath, 0)?.packageName
+                ?: throw IllegalStateException("签名后的 APK 无法读取游戏包名")
             return mapOf(
                 "verified" to true,
+                "packageName" to packageName,
                 "outputPath" to output.absolutePath,
                 "outputBytes" to output.length(),
                 "certificateSha256" to fingerprint,
@@ -313,7 +317,10 @@ class ApkSigningBridge(private val activity: Activity) {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
         activity.startActivity(installIntent)
-        return mapOf("status" to "installer_opened")
+        return mapOf(
+            "status" to "installer_opened",
+            "packageName" to archiveInfo.packageName
+        )
     }
 
     fun launchInstalledGame(apkPath: String?): Map<String, String> {
