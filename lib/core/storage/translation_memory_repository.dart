@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:isolate';
 import 'package:crypto/crypto.dart';
@@ -83,8 +84,21 @@ class TranslationMemoryRepository implements TranslationCache, LockAwareTranslat
   static const _activeProjectKey = 'translation_cache_active_project_v1';
   CachePolicy? _cachedPolicy;
   int _pendingSaves = 0;
+  Future<void> _activationQueue = Future<void>.value();
 
-  Future<void> activateProject(String projectId) async {
+  Future<void> activateProject(String projectId) {
+    final completer = Completer<void>();
+    _activationQueue = _activationQueue.then((_) async {
+      await _activateProjectNow(projectId);
+    }).then((_) {
+      if (!completer.isCompleted) completer.complete();
+    }, onError: (Object error, StackTrace stack) {
+      if (!completer.isCompleted) completer.completeError(error, stack);
+    });
+    return completer.future;
+  }
+
+  Future<void> _activateProjectNow(String projectId) async {
     final policy = await loadPolicy();
     if (policy.mode == CacheRetentionMode.session) {
       if (!_sessionInitialized) {
