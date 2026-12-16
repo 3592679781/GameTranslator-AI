@@ -89,13 +89,12 @@ class _TranslatedFilesPageState extends ConsumerState<TranslatedFilesPage> {
 
   Future<void> _importTranslationJson() async {
     try {
-      final picked = await FilePicker().pickFiles(
+      final picked = await FilePicker.pickFiles(
         type: FileType.custom,
         allowedExtensions: const ['json'],
-        withData: true,
       );
-      if (picked == null || picked.files.isEmpty) return;
-      final selected = picked.files.single;
+      if (picked == null || picked.isEmpty) return;
+      final selected = picked.single;
       final bytes = selected.bytes ??
           (selected.path == null ? null : await File(selected.path!).readAsBytes());
       if (bytes == null || bytes.isEmpty) {
