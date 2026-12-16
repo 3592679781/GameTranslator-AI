@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -294,7 +293,7 @@ class _ProjectsPageState extends ConsumerState<ProjectsPage> {
       try {
         const channel = MethodChannel('game_translator_ai/renpy');
         rpycBridgeSummary = await channel.invokeMethod<String>('extractRpycTranslations', {'workspace': workspace.path, 'language': 'chinese'});
-        rpycBridgeAvailable = rpycBridgeSummary != null && rpycBridgeSummary!.trim().isNotEmpty;
+        rpycBridgeAvailable = rpycBridgeSummary?.trim().isNotEmpty == true;
       } catch (error) {
         if (mounted) setState(() => renpyApkReport = '部分 .rpyc 未能自动反编译：$error；仍会尝试读取 APK 中已有的 .rpy 翻译脚本。');
       } finally {
