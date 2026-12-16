@@ -923,6 +923,24 @@ class AgentPageState extends ConsumerState<AgentPage> {
         '待改进（0-59）': assessments.where((item) => item.score < 60).length,
       };
       final assessmentCoverage = assessments.map((item) => item.entry.id).toSet().length;
+      int dimensionAverage(int Function(AgentQualityAssessment) value) =>
+          assessments.isEmpty
+              ? 0
+              : (assessments.fold<int>(0, (sum, item) => sum + value(item)) /
+                      assessments.length)
+                  .round();
+      final dimensionSummary = [
+        '语义 ${dimensionAverage((item) => item.semanticScore)}/30',
+        '自然度 ${dimensionAverage((item) => item.naturalnessScore)}/25',
+        '上下文 ${dimensionAverage((item) => item.contextScore)}/20',
+        '术语格式 ${dimensionAverage((item) => item.terminologyScore)}/15',
+        '表达情绪 ${dimensionAverage((item) => item.expressionScore)}/10',
+      ].join(' · ');
+      final lowestAssessments = [...assessments]
+        ..sort((a, b) => a.score.compareTo(b.score));
+      final needsReviewSummary = lowestAssessments.take(10).map((item) =>
+        '${item.score}分｜${item.entry.file}｜${item.entry.locator}｜${item.summary}'
+      ).join('\\n');
       final manualLockedCount = currentEntries.where((entry) => entry.status == EntryStatus.edited).length;
       final report = [
         'Agent 校对质量报告',
@@ -930,11 +948,13 @@ class AgentPageState extends ConsumerState<AgentPage> {
         '人工编辑保护：跳过 $manualLockedCount 条',
         '已获得质量评分：$assessmentCoverage / ${findings.length} 条',
         '全体已评分译文平均分：$averageScore / 100',
+        '维度平均分：$dimensionSummary',
         '质量分布：${scoreBands.entries.map((item) => '${item.key} ${item.value} 条').join(' · ')}',
         '通过安全检查的修改建议：${suggestions.length}',
         '建议严重度：严重 ${severityCounts['严重']} · 重要 ${severityCounts['重要']} · 一般 ${severityCounts['一般']} · 可选 ${severityCounts['可选']}',
         '评分维度：语义 30 · 自然度 25 · 上下文 20 · 术语格式 15 · 表达情绪 10',
         '模型线路：$route',
+        if (needsReviewSummary.isNotEmpty) '优先复查的低分条目（最多 10 条）：\\n$needsReviewSummary',
       ].join('\n');
       await _recordAgentEvent('agent_quality_report', report);
       String? qualityReportUri;
