@@ -73,8 +73,10 @@ class AgentPageState extends ConsumerState<AgentPage> {
 
   Future<void> _restoreLatestConversation() async {
     try {
+      final restoreConversationId = _conversationId;
       final items = await ref.read(settingsRepositoryProvider).loadAgentConversations();
-      if (!mounted || items.isEmpty) return;
+      if (!mounted || items.isEmpty || _messages.isNotEmpty ||
+          _conversationId != restoreConversationId) return;
       final latest = items.first;
       setState(() {
         _conversationId = latest.id;
@@ -88,7 +90,7 @@ class AgentPageState extends ConsumerState<AgentPage> {
           )));
       });
       final checkpoint = await ref.read(settingsRepositoryProvider).loadAgentTaskCheckpoint(latest.id);
-      if (mounted) setState(() => _hasPendingCheckpoint = checkpoint != null);
+      if (mounted && _conversationId == latest.id) setState(() => _hasPendingCheckpoint = checkpoint != null);
     } catch (_) {
       // A damaged history must not prevent Agent from opening.
     }
