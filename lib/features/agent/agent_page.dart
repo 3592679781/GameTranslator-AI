@@ -937,7 +937,50 @@ class AgentPageState extends ConsumerState<AgentPage> {
         '模型线路：$route',
       ].join('\n');
       await _recordAgentEvent('agent_quality_report', report);
-      _addMessage(report, user: false);
+      String? qualityReportUri;
+      try {
+        final projectName = ref.read(projectSessionProvider).project?.name ?? 'GameTranslator';
+        qualityReportUri = await TranslationExportService().saveQualityReport(
+          projectName: projectName,
+          reportText: report,
+          assessments: assessments.map((item) => <String, Object?>{
+            'entryId': item.entry.id,
+            'file': item.entry.file,
+            'locator': item.entry.locator,
+            'speaker': item.entry.speaker,
+            'source': item.entry.source,
+            'translation': item.entry.target,
+            'score': item.score,
+            'semanticScore': item.semanticScore,
+            'naturalnessScore': item.naturalnessScore,
+            'contextScore': item.contextScore,
+            'terminologyScore': item.terminologyScore,
+            'expressionScore': item.expressionScore,
+            'summary': item.summary,
+          }).toList(),
+          suggestions: suggestions.map((item) => <String, Object?>{
+            'entryId': item.entry.id,
+            'file': item.entry.file,
+            'locator': item.entry.locator,
+            'source': item.entry.source,
+            'currentTranslation': item.entry.target,
+            'suggestedTranslation': item.suggestedTranslation,
+            'issue': item.issue,
+            'explanation': item.explanation,
+            'severity': item.severity,
+            'category': item.category,
+            'score': item.calculatedScore,
+          }).toList(),
+        );
+      } catch (error) {
+        await _recordAgentEvent('agent_quality_report_export_failed', error.toString());
+      }
+      _addMessage(
+        qualityReportUri == null
+            ? report
+            : '$report\\n\\n质量报告已导出：$qualityReportUri',
+        user: false,
+      );
 
       if (suggestions.isEmpty) {
         await settingsRepository.clearAgentTaskCheckpoint('qa-$_conversationId');
