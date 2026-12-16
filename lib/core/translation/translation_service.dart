@@ -270,12 +270,13 @@ class TranslationService {
       for (var start = 0; start < uniqueIndexes.length; start += batchSize) start,
     ];
     var nextBatch = 0;
-    var stopped = false;
+    final failedIndexes = <int>{};
+    Object? firstBatchError;
     final requestGate = _AdaptiveConcurrencyGate(maxConcurrentBatches.clamp(1, 10).toInt());
     Future<void> saveQueue = Future<void>.value();
 
     Future<void> worker() async {
-      while (!stopped) {
+      while (true) {
         await control?.checkpoint();
         final batchNumber = nextBatch++;
         if (batchNumber >= batchStarts.length) return;
@@ -395,8 +396,11 @@ class TranslationService {
           });
           await saveQueue;
         } catch (error) {
-          stopped = true;
-          throw TranslationBatchException(indexes, error);
+          // A single bad batch must not discard the remaining work. Keep a
+          // record of the failed representatives and let workers finish all
+          // other batches; the caller can then retry only the unfinished rows.
+          failedIndexes.addAll(indexes);
+          firstBatchError ??= error;
         }
       }
     }
@@ -405,6 +409,9 @@ class TranslationService {
     await Future.wait([
       for (var i = 0; i < workerCount; i++) worker(),
     ]);
+    if (failedIndexes.isNotEmpty) {
+      throw TranslationBatchException(failedIndexes.toList()..sort(), firstBatchError);
+    }
     return output;
   }
 
