@@ -980,7 +980,6 @@ class AgentPageState extends ConsumerState<AgentPage> {
             ...(savedCheckpoint['approvedSuggestionIds'] as List)
                 .map((value) => value.toString()),
         };
-        final verificationBatchCount = (suggestions.length + 19) ~/ 20;
         Future<Map<String, Object?>> processVerificationBatch(int offset) async {
           final batchIndex = offset ~/ 20;
           final end = (offset + 20).clamp(0, suggestions.length).toInt();
