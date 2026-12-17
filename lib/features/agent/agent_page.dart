@@ -756,6 +756,12 @@ class AgentPageState extends ConsumerState<AgentPage> {
   Future<bool> _runAiProofread({bool autoApply = false, bool rethrowOnError = false, bool includeAllTranslated = false}) async {
     if (_sending) return false;
     final projectRootAtStart = ref.read(projectSessionProvider).project?.rootUri;
+    // Freeze run settings and checkpoint identity for the whole async job. The
+    // user may switch chats or adjust preferences while requests are in flight.
+    final qaConversationId = _conversationId;
+    final qaConcurrency = _proofreadConcurrency.clamp(1, 6).toInt();
+    final qaMode = _mode;
+    final qaAllowStylePolish = _allowStylePolish;
     if (projectRootAtStart == null) {
       _addMessage('请先选择一个游戏项目，再运行 AI 校对。', user: false, error: true);
       return false;
@@ -825,16 +831,16 @@ class AgentPageState extends ConsumerState<AgentPage> {
           finding.entry.target,
           finding.entry.context,
         ]).toList(),
-        'mode': _mode.name,
+        'mode': qaMode.name,
         'includeAllTranslated': includeAllTranslated,
-        'allowStylePolish': _allowStylePolish,
+        'allowStylePolish': qaAllowStylePolish,
         'provider': settings.provider,
         'model': settings.model,
         'glossary': projectContext.glossary.map((term) => [
           term.source, term.target, term.note, term.category, term.lang, term.protect, term.enabled,
         ]).toList(),
       });
-      final savedCheckpoint = await settingsRepository.loadAgentTaskCheckpoint('qa-$_conversationId');
+      final savedCheckpoint = await settingsRepository.loadAgentTaskCheckpoint('qa-$qaConversationId');
       final checkpointValid = savedCheckpoint != null &&
           savedCheckpoint['fingerprint'] == fingerprint &&
           savedCheckpoint['suggestions'] is List;
@@ -883,7 +889,7 @@ class AgentPageState extends ConsumerState<AgentPage> {
         await _recordAgentEvent('agent_qa_checkpoint_restored',
           '恢复校对进度：已完成 ${completedBatches.length} / ${(findings.length + 4) ~/ 5} 批；已恢复 ${suggestions.length} 条候选建议。');
       } else if (savedCheckpoint != null) {
-        await settingsRepository.clearAgentTaskCheckpoint('qa-$_conversationId');
+        await settingsRepository.clearAgentTaskCheckpoint('qa-$qaConversationId');
       }
       Future<Map<String, Object?>> processQaBatch(int offset) async {
         final batchIndex = offset ~/ 5;
@@ -900,8 +906,8 @@ class AgentPageState extends ConsumerState<AgentPage> {
           try {
             batchSuggestions.addAll(await agent.proofread(
               findings: batch,
-              mode: _mode,
-              allowStylePolish: _allowStylePolish,
+              mode: qaMode,
+              allowStylePolish: qaAllowStylePolish,
               glossary: projectContext.glossary,
               contextEntries: projectContext.entries,
               assessments: batchAssessments,
@@ -950,7 +956,7 @@ class AgentPageState extends ConsumerState<AgentPage> {
         Set<int>? verificationCompletedBatches,
         Set<String>? approvedSuggestionIds,
       }) async {
-        await settingsRepository.saveAgentTaskCheckpoint('qa-$_conversationId', {
+        await settingsRepository.saveAgentTaskCheckpoint('qa-$qaConversationId', {
           'type': 'agent_qa',
           'fingerprint': fingerprint,
           'projectRoot': projectRootAtStart,
@@ -989,17 +995,17 @@ class AgentPageState extends ConsumerState<AgentPage> {
 
       // Keep each request small; independently schedule a configurable
       // number of batches so QA throughput does not depend on translation concurrency.
-      final qaWindowSize = _proofreadConcurrency * 5;
+      final qaWindowSize = qaConcurrency * 5;
       for (var offset = 0; offset < findings.length; offset += qaWindowSize) {
         if (!mounted || qaControl.isCancelled) throw StateError('AI 校对任务已取消');
         final remainingBatches = ((findings.length - offset) / 5).ceil();
         final offsets = List<int>.generate(
-          remainingBatches.clamp(0, _proofreadConcurrency).toInt(),
+          remainingBatches.clamp(0, qaConcurrency).toInt(),
           (index) => offset + index * 5,
         ).where((value) => !completedBatches.contains(value ~/ 5)).toList();
         if (offsets.isEmpty) continue;
         final doneBefore = completedBatches.length * 5;
-        setState(() => _activeToolLabel = '并发 AI 校对中 $doneBefore / ${findings.length}（每次最多 $_proofreadConcurrency 批）');
+        setState(() => _activeToolLabel = '并发 AI 校对中 $doneBefore / ${findings.length}（每次最多 $qaConcurrency 批）');
         final results = await Future.wait(offsets.map(processQaBatch));
         if (qaControl.isCancelled) throw StateError('AI 校对任务已取消');
         Object? firstBatchError;
@@ -1018,7 +1024,7 @@ class AgentPageState extends ConsumerState<AgentPage> {
         if (firstBatchError != null) throw firstBatchError;
       }
       if (autoApply && suggestions.isNotEmpty) {
-        setState(() => _activeToolLabel = '正在进行第二轮独立语义与格式复核（并发 $_proofreadConcurrency）');
+        setState(() => _activeToolLabel = '正在进行第二轮独立语义与格式复核（并发 $qaConcurrency）');
         final beforeVerification = suggestions.length;
         // Verification has its own fingerprint and per-batch checkpoint. A
         // changed candidate set invalidates only the second-pass progress.
@@ -1059,11 +1065,11 @@ class AgentPageState extends ConsumerState<AgentPage> {
           }
         }
 
-        final verificationWindowSize = _proofreadConcurrency * 20;
+        final verificationWindowSize = qaConcurrency * 20;
         for (var offset = 0; offset < suggestions.length; offset += verificationWindowSize) {
           final remainingBatches = ((suggestions.length - offset) / 20).ceil();
           final offsets = List<int>.generate(
-            remainingBatches.clamp(0, _proofreadConcurrency),
+            remainingBatches.clamp(0, qaConcurrency),
             (index) => offset + index * 20,
           ).where((value) => !verificationCompletedBatches.contains(value ~/ 20)).toList();
           if (offsets.isEmpty) continue;
@@ -1095,7 +1101,7 @@ class AgentPageState extends ConsumerState<AgentPage> {
         );
       }
       final route = llmClient.lastSuccessfulRoute ?? '${settings.provider} · ${settings.model}';
-      if (mounted) setState(() => _modelLabel = '实际使用：$route');
+      if (mounted) setState(() => qaModelLabel = '实际使用：$route');
       await _recordAgentEvent('agent_ai_proofread', 'AI 抽查校对完成；候选：${findings.length}；有效建议：${suggestions.length}；实际线路：$route；尝试线路：${llmClient.lastAttemptedRoutes.join(' → ')}。');
       final severityCounts = <String, int>{
         for (final severity in ['严重', '重要', '一般', '可选'])
@@ -1191,7 +1197,7 @@ class AgentPageState extends ConsumerState<AgentPage> {
       );
 
       if (suggestions.isEmpty) {
-        await settingsRepository.clearAgentTaskCheckpoint('qa-$_conversationId');
+        await settingsRepository.clearAgentTaskCheckpoint('qa-$qaConversationId');
         _addMessage('没有返回通过安全检查的修改建议，没有改动任何译文。', user: false);
         return true;
       }
@@ -1291,7 +1297,7 @@ class AgentPageState extends ConsumerState<AgentPage> {
       ref.read(projectSessionProvider.notifier).updateEntries(updatedSessionEntries);
       _lastProofreadAppliedChanges = true;
       await _recordAgentEvent('agent_proofread_applied', '用户确认应用 AI 校对建议；已更新 ${updates.length} 条应用内译文记录。');
-      await settingsRepository.clearAgentTaskCheckpoint('qa-$_conversationId');
+      await settingsRepository.clearAgentTaskCheckpoint('qa-$qaConversationId');
       _addMessage('已应用 ${updates.length} 条校对建议到应用内译文记录。游戏原文件没有被覆盖；如需生成游戏文件，请到翻译/导出流程继续操作。', user: false);
       return true;
     } catch (error) {
