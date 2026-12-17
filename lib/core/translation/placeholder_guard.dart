@@ -7,7 +7,11 @@ class ProtectedText {
 /// Protects engine control sequences from accidental model rewriting.
 class PlaceholderGuard {
   static final _patterns = <RegExp>[
-    RegExp(r'\\[A-Za-z]+(?:\[[^\]]*\])?'),
+    // RPG Maker / RenPy (uppercase) and WOLF (lowercase) control
+    // codes. WOLF is case-sensitive: \sysS is a distinct command, so
+    // both cases are enumerated rather than using a case-insensitive
+    // alternation that would also swallow prose like \EAh (\E + 'Ah').
+    RegExp(r'\\(?:C|V|N|I|P|G|T|W|cself|c|cdb|sdb|udb|sys|sysS|self|v|s|f|sp|E)(?:\[[^\]]*\])?'),
     RegExp(r'\[[A-Za-z_][A-Za-z0-9_.]*\]'),
     RegExp(r'\{/?[A-Za-z][^}]*\}'),
     RegExp(r'%(?:\d+\$)?[sdif]'),

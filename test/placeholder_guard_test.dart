@@ -23,5 +23,22 @@ void main() {
       final protected = guard.protect(r'\\C[1] one \\V[2] two');
       expect(() => guard.restore('⟦2⟧ one ⟦1⟧ two', protected), throwsFormatException);
     });
+
+    test('protects WOLF control codes without swallowing body prose', () {
+      const input = r'\\E【系统错误】\\c[1]战斗\\c[0]\\cdb[21:78:0]\\cself[8]\\f[12]';
+      final protected = guard.protect(input);
+      expect(protected.text, isNot(contains(r'\\c[1]')));
+      expect(protected.text, isNot(contains(r'\\cdb[21:78:0]')));
+      expect(protected.text, contains('【系统错误】'));
+      expect(protected.text, contains('战斗'));
+      expect(guard.restore(protected.text, protected), input);
+    });
+
+    test('\\E followed by English prose is not swallowed', () {
+      const input = r'\\EAh, welcome to the world of WOLF';
+      final protected = guard.protect(input);
+      expect(protected.text, contains('Ah, welcome'));
+      expect(guard.restore(protected.text, protected), input);
+    });
   });
 }
