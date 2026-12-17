@@ -787,7 +787,7 @@ class TranslationPageState extends ConsumerState<TranslationPage> {
     if (project == null || session.entries.every((e) => e.target?.isNotEmpty != true)) return;
     final approved = confirm ? await showDialog<bool>(context: context, builder: (context) => AlertDialog(
       title: const Text('写回游戏文件？'),
-      content: const Text('应用会先为所有将要修改的原文件创建备份，再写入译文。建议先关闭正在运行的游戏。'),
+      content: const Text('应用会先为所有将要修改的原文件创建备份，再写入译文。建议先关闭正在运行的游戏。\n\nWOLF 封包游戏：第一次写回会把解包后的 Data 目录展开到游戏文件夹，并把 Data.wolf 改名为 Data.wolf.game-translator-bak（不删除）。要恢复原版，改名回来即可。'),
       actions: [TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('取消')), FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('备份并写回'))],
     )) : true;
     if (approved != true) return;
