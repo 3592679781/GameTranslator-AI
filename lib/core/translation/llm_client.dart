@@ -263,7 +263,7 @@ class LlmClient {
       final client = clients[(first + offset) % clients.length];
       attempted.add('${client.config.provider} · ${client.config.model}');
       try {
-        final result = await client._completeOnce(
+        final result = await client._completeOnceWithRetry(
           systemPrompt: systemPrompt,
           userPrompt: userPrompt,
           temperature: temperature,
@@ -412,6 +412,87 @@ class LlmClient {
       rethrow;
     } finally {
       semaphore.release();
+    }
+  }
+
+  Future<String> _completeOnceWithRetry({
+    required String systemPrompt,
+    required String userPrompt,
+    required double temperature,
+    required int maxTokens,
+    CancelToken? cancelToken,
+  }) async {
+    const maxRetries = 3;
+    for (var attempt = 0; ; attempt++) {
+      if (cancelToken?.isCancelled == true) {
+        throw DioException(
+          requestOptions: RequestOptions(path: ''),
+          type: DioExceptionType.cancel,
+          message: 'Agent 请求已取消',
+        );
+      }
+      try {
+        return await _completeOnce(
+          systemPrompt: systemPrompt,
+          userPrompt: userPrompt,
+          temperature: temperature,
+          maxTokens: maxTokens,
+          cancelToken: cancelToken,
+        );
+      } on DioException catch (error) {
+        final status = error.response?.statusCode;
+        final retryable = status == 429 ||
+            status == 408 ||
+            status == 500 ||
+            status == 502 ||
+            status == 503 ||
+            status == 504 ||
+            error.type == DioExceptionType.connectionTimeout ||
+            error.type == DioExceptionType.receiveTimeout ||
+            error.type == DioExceptionType.sendTimeout ||
+            error.type == DioExceptionType.connectionError;
+        if (!retryable || attempt >= maxRetries) {
+          if (status == 429) {
+            final body = error.response?.data;
+            final detail = body is Map
+                ? (body['error'] is Map
+                    ? (body['error'] as Map)['message']
+                    : body['message'])
+                : body is String
+                    ? body.trim()
+                    : null;
+            final excerpt = detail?.toString();
+            throw StateError(
+              '模型服务触发请求限流（HTTP 429），已按服务端等待建议重试仍未恢复。'
+              '${excerpt == null || excerpt.isEmpty ? '' : '服务商说明：${excerpt.length > 240 ? excerpt.substring(0, 240) : excerpt}。'}'
+              '请稍后再试，或降低 Agent 抽查批次/并发、切换模型或 API Key；'
+              '若使用免费额度，请检查 RPM/TPM 与每日额度。',
+            );
+          }
+          rethrow;
+        }
+        final retryAfter = error.response?.headers.value('retry-after');
+        final seconds = int.tryParse(retryAfter ?? '');
+        final retryDate = retryAfter == null ? null : DateTime.tryParse(retryAfter);
+        final serverDelay = seconds != null
+            ? Duration(seconds: seconds.clamp(1, 60))
+            : retryDate != null
+                ? retryDate.difference(DateTime.now())
+                : null;
+        final delay = serverDelay != null && !serverDelay.isNegative
+            ? serverDelay > const Duration(seconds: 60)
+                ? const Duration(seconds: 60)
+                : serverDelay
+            : Duration(seconds: 1 << attempt);
+        await Future<void>.delayed(delay);
+        if (cancelToken?.isCancelled == true) {
+          throw DioException(
+            requestOptions: RequestOptions(path: ''),
+            type: DioExceptionType.cancel,
+            message: 'Agent 请求已取消',
+          );
+        }
+      }
     }
   }
 
