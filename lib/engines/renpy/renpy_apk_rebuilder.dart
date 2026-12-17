@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:archive/archive.dart';
@@ -48,6 +49,9 @@ class RenpyApkRebuilder {
     final translationFiles = <File>[];
     final translationArchivePaths = <String>{};
     final compiledTranslationArchivePaths = <String>{};
+    final gameRelative = p.relative(gameRoot.path, from: workspace.path).replaceAll('\\\\', '/');
+    final languageBootstrapPath = '${assetRoot}${gameRelative.isEmpty ? '' : '$gameRelative/'}zzzz_game_translator_language.rpy';
+    final languageBootstrapCompiledPath = '${languageBootstrapPath.substring(0, languageBootstrapPath.length - 4)}.rpyc';
     var translationBytes = 0;
     await for (final entity in translations.list(recursive: true, followLinks: false)) {
       if (entity is! File || !(entity.path.toLowerCase().endsWith('.rpy') || entity.path.toLowerCase().endsWith('.rpym'))) continue;
@@ -116,6 +120,9 @@ class RenpyApkRebuilder {
         } else if (translationArchivePaths.contains(normalizedEntryName)) {
           // Replace an existing source translation instead of appending a duplicate.
           archive.removeFile(entry);
+        } else if (normalizedEntryName == languageBootstrapPath ||
+            normalizedEntryName == languageBootstrapCompiledPath) {
+          archive.removeFile(entry);
         } else if (compiledTranslationArchivePaths.contains(normalizedEntryName)) {
           // Drop stale compiled translation bytecode so Ren'Py cannot keep
           // loading an older .rpyc/.rpymc instead of the newly-added source.
@@ -123,6 +130,12 @@ class RenpyApkRebuilder {
           removedCompiledTranslations++;
         }
       }
+
+      // Select the generated language at startup. config.language intentionally
+      // overrides a stale saved preference so the rebuilt APK actually opens in
+      // the language whose translation files were embedded.
+      final languageBootstrap = utf8.encode('define config.language = "chinese"\\n');
+      archive.addFile(ArchiveFile(languageBootstrapPath, languageBootstrap.length, languageBootstrap));
 
       // Materialize each bounded translation file before adding it. Stream-backed
       // ArchiveFile entries are not reliably readable through content after a
@@ -147,6 +160,7 @@ class RenpyApkRebuilder {
         originalBytes: sourceLength,
         rebuiltBytes: outputLength,
         translationsAdded: added,
+        languageBootstrapAdded: true,
         signaturesRemoved: removedSignatures,
         compiledTranslationsRemoved: removedCompiledTranslations,
         installable: false,
@@ -198,6 +212,7 @@ class RenpyApkRebuildResult {
     required this.originalBytes,
     required this.rebuiltBytes,
     required this.translationsAdded,
+    required this.languageBootstrapAdded,
     required this.signaturesRemoved,
     required this.compiledTranslationsRemoved,
     required this.installable,
@@ -211,6 +226,7 @@ class RenpyApkRebuildResult {
   final int originalBytes;
   final int rebuiltBytes;
   final int translationsAdded;
+  final bool languageBootstrapAdded;
   final int signaturesRemoved;
   final int compiledTranslationsRemoved;
 
