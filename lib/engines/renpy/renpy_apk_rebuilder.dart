@@ -50,7 +50,7 @@ class RenpyApkRebuilder {
     var translationBytes = 0;
     await for (final entity in translations.list(recursive: true, followLinks: false)) {
       if (entity is! File || !(entity.path.toLowerCase().endsWith('.rpy') || entity.path.toLowerCase().endsWith('.rpym'))) continue;
-      final relative = p.relative(entity.path, from: gameRoot.path).replaceAll('\\\\', '/');
+      final relative = p.relative(entity.path, from: workspace.path).replaceAll('\\\\', '/');
       if (relative.startsWith('../') || p.isAbsolute(relative)) {
         throw FormatException('翻译文件路径越界：$relative');
       }
@@ -115,7 +115,7 @@ class RenpyApkRebuilder {
       // second ZIP decode, which also made validation and CRC checks ambiguous.
       for (var i = 0; i < translationFiles.length; i++) {
         final file = translationFiles[i];
-        final relative = p.relative(file.path, from: gameRoot.path).replaceAll('\\\\', '/');
+        final relative = p.relative(file.path, from: workspace.path).replaceAll('\\\\', '/');
         final archivePath = '$assetRoot$relative';
         _validateArchivePath(archivePath);
         final bytes = await file.readAsBytes();
