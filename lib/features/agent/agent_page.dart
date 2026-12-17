@@ -845,6 +845,7 @@ class AgentPageState extends ConsumerState<AgentPage> {
       final checkpointValid = savedCheckpoint != null &&
           savedCheckpoint['fingerprint'] == fingerprint &&
           savedCheckpoint['suggestions'] is List &&
+          savedCheckpoint['assessments'] is List &&
           savedCheckpoint['completedBatchEntryIds'] is Map;
       final completedBatches = <int>{};
       if (checkpointValid && savedCheckpoint['completedBatches'] is List) {
@@ -904,6 +905,13 @@ class AgentPageState extends ConsumerState<AgentPage> {
             expressionScore: (raw['expressionScore'] as num?)?.toInt() ?? 0,
           ));
         }
+        final restoredAssessmentIds = assessments.map((item) => item.entry.id).toSet();
+        completedBatches.removeWhere((batchIndex) {
+          final start = batchIndex * 5;
+          final end = (start + 5).clamp(0, findings.length).toInt();
+          final expectedIds = findings.sublist(start, end).map((item) => item.entry.id).toSet();
+          return !restoredAssessmentIds.containsAll(expectedIds);
+        });
         await _recordAgentEvent('agent_qa_checkpoint_restored',
           '恢复校对进度：已完成 ${completedBatches.length} / ${(findings.length + 4) ~/ 5} 批；已恢复 ${suggestions.length} 条候选建议。');
       } else if (savedCheckpoint != null) {
