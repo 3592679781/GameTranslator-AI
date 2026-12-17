@@ -68,18 +68,20 @@ class TranslationProfile {
 
 
 class AgentModelSettings {
-  const AgentModelSettings({this.provider='ai', this.model='openrouter/free', this.apiKey='', this.baseUrl='https://openrouter.ai/api/v1'});
+  const AgentModelSettings({this.provider='ai', this.model='openrouter/free', this.apiKey='', this.baseUrl='https://openrouter.ai/api/v1', this.proofreadConcurrency=3});
   final String provider;
   final String model;
   final String apiKey;
   final String baseUrl;
+  final int proofreadConcurrency;
   LlmConfig toLlmConfig() => LlmConfig(provider: provider, model: model, apiKeys: apiKey.trim().isEmpty ? const [] : [apiKey.trim()], baseUrl: baseUrl);
-  Map<String,dynamic> toJson() => {'provider':provider,'model':model,'apiKey':apiKey,'baseUrl':baseUrl};
+  Map<String,dynamic> toJson() => {'provider':provider,'model':model,'apiKey':apiKey,'baseUrl':baseUrl,'proofreadConcurrency':proofreadConcurrency};
   factory AgentModelSettings.fromJson(Map<String,dynamic> json) => AgentModelSettings(
     provider: json['provider'] as String? ?? 'ai',
     model: json['model'] as String? ?? 'openrouter/free',
     apiKey: json['apiKey'] as String? ?? '',
     baseUrl: json['baseUrl'] as String? ?? 'https://openrouter.ai/api/v1',
+    proofreadConcurrency: ((json['proofreadConcurrency'] as num?)?.toInt() ?? 3).clamp(1, 6).toInt(),
   );
 }
 
