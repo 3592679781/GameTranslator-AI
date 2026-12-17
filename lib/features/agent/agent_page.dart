@@ -862,6 +862,10 @@ class AgentPageState extends ConsumerState<AgentPage> {
         final batchAssessments = <AgentQualityAssessment>[];
         Object? batchError;
         for (var attempt = 0; attempt < 3; attempt++) {
+          // Each retry is a fresh attempt. Never retain partial findings from
+          // a response that failed while parsing or validating its JSON.
+          batchSuggestions.clear();
+          batchAssessments.clear();
           try {
             batchSuggestions.addAll(await agent.proofread(
               findings: batch,
