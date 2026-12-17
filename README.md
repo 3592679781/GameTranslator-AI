@@ -14,7 +14,7 @@ The following matrix summarizes the current implementation work, including the o
 | **Godot / Visionaire Studio** | CSV and PO localization extraction/write-back; multiline PO strings and staged validation | Godot `.tscn` / `.tres` scenes and compiled `.translation` / `.mo` catalogs are unsupported. |
 | **TyranoScript / Kirikiri（KAG）** | Token-preserving script dialogue extraction and write-back | Custom tag/plugin dialects still need broader real-game validation. |
 | **SakiEngine（SKS）** | `.sks` quoted-string extraction and guarded write-back, including multiple strings on one line | Engine-version variants and real-game fixtures still need validation. |
-| **WOLF RPG Editor** | Loose UTF-8 `.txt`; legacy uncompressed UTF-8 `CommonEvent.dat` command-101 extraction/write-back; WOLF 3.5+ LZ4 CommonEvent extraction-only; paired modern UTF-8 database `.project` + legacy uncompressed `.dat` text-field extraction (read-only) | Database write-back, compressed database files, CP932/Shift-JIS, `.mps` maps and `.wolf` archive editing are unsupported. The database parser is bounded and rejects unknown layouts; real-game fixtures and round-trip validation are still required. |
+| **WOLF RPG Editor** | Loose UTF-8 and Shift-JIS/CP932 `.txt`; legacy uncompressed and WOLF 3.5+ LZ4 `CommonEvent.dat` command-101 extraction/write-back; paired database `.project` + legacy uncompressed `.dat` text-field extraction (read-only, UTF-8 or Shift-JIS) | Database write-back, compressed database files, `.mps` maps and `.wolf` archive editing are unsupported. The parsers are bounded and reject unknown layouts; real-game fixtures and round-trip validation are still required. |
 
 ### Development pull requests
 

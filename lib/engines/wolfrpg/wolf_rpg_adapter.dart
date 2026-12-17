@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:charset/charset.dart';
 import 'package:dart_lz4/dart_lz4.dart';
 
 import 'package:crypto/crypto.dart';
@@ -158,13 +159,19 @@ class WolfRpgAdapter implements EngineAdapter {
 
       final bytes = await entity.readAsBytes();
       final hasBom = _hasUtf8Bom(bytes);
+      final payload = hasBom ? bytes.sublist(3) : bytes;
       String text;
+      String encoding = 'utf-8';
       try {
-        text = utf8.decode(hasBom ? bytes.sublist(3) : bytes, allowMalformed: false);
+        text = utf8.decode(payload, allowMalformed: false);
       } on FormatException {
-        // Older WOLF projects commonly use Shift-JIS/CP932. Do not emit
-        // corrupted text or attempt unsafe write-back without a codec.
-        continue;
+        try {
+          text = shiftJis.decode(payload);
+          encoding = 'shift-jis';
+        } on FormatException {
+          // Neither UTF-8 nor Shift-JIS/CP932; do not emit corrupted text.
+          continue;
+        }
       }
       final lines = _splitLines(text);
       for (var index = 0; index < lines.length; index++) {
@@ -176,7 +183,7 @@ class WolfRpgAdapter implements EngineAdapter {
           file: relative,
           locator: locator,
           source: value,
-          context: 'WOLF RPG loose UTF-8 text resource',
+          context: 'WOLF RPG loose $encoding text resource',
         ));
       }
     }
@@ -249,7 +256,15 @@ class WolfRpgAdapter implements EngineAdapter {
       }
       final originalBytes = await file.readAsBytes();
       final hasBom = _hasUtf8Bom(originalBytes);
-      final original = utf8.decode(hasBom ? originalBytes.sublist(3) : originalBytes, allowMalformed: false);
+      final payload = hasBom ? originalBytes.sublist(3) : originalBytes;
+      String original;
+      var sourceEncoding = 'utf-8';
+      try {
+        original = utf8.decode(payload, allowMalformed: false);
+      } on FormatException {
+        original = shiftJis.decode(payload);
+        sourceEncoding = 'shift-jis';
+      }
       final lines = _splitLines(original);
 
       for (final entry in group.value) {
@@ -266,16 +281,25 @@ class WolfRpgAdapter implements EngineAdapter {
       }
 
       final updated = lines.map((line) => line.content + line.ending).join();
+      // Preserve the source encoding. Loose UTF-8 text keeps UTF-8; CP932 text
+      // keeps Shift-JIS bytes so the game still reads them correctly.
+      final encoded = sourceEncoding == 'shift-jis'
+          ? shiftJis.encode(updated)
+          : utf8.encode(updated);
       final backup = File('${file.path}.game-translator.bak');
       if (createBackup && !await backup.exists()) {
         await backup.writeAsBytes(originalBytes, flush: true);
       }
       final temp = File('${file.path}.game-translator.tmp');
-      final encoded = utf8.encode(updated);
-      await temp.writeAsBytes(hasBom ? [0xEF, 0xBB, 0xBF, ...encoded] : encoded, flush: true);
-      // Re-open and compare the intended replacements before atomic rename.
-      final check = await temp.readAsString(encoding: utf8);
-      if (check != updated) throw const FormatException('WOLF RPG 临时文件校验失败。');
+      await temp.writeAsBytes(
+        hasBom && sourceEncoding == 'utf-8' ? [0xEF, 0xBB, 0xBF, ...encoded] : encoded,
+        flush: true,
+      );
+      final checkBytes = await temp.readAsBytes();
+      final decodedCheck = sourceEncoding == 'shift-jis'
+          ? shiftJis.decode(checkBytes)
+          : utf8.decode(hasBom ? checkBytes.sublist(3) : checkBytes);
+      if (decodedCheck != updated) throw const FormatException('WOLF RPG 临时文件校验失败。');
       await temp.rename(file.path);
     }
   }

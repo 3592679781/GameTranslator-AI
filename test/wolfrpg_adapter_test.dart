@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:charset/charset.dart';
 import 'package:dart_lz4/dart_lz4.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:game_translator_ai/core/models/entry.dart';
@@ -341,14 +342,42 @@ void main() {
       );
     });
 
-    test('does not extract binary or Shift-JIS text as garbled UTF-8', () async {
-      final binary = File('${data.path}/Legacy.txt');
-      await binary.writeAsBytes([0x82, 0xA0, 0x82, 0xA2]);
+    test('extracts Shift-JIS loose text and skips undecodable binary', () async {
+      // 0x82 0xA0 = あ, 0x82 0xA2 = い in CP932.
+      final sjis = File('${data.path}/Legacy.txt');
+      await sjis.writeAsBytes([0x82, 0xA0, 0x82, 0xA2]);
+      final garbage = File('${data.path}/Binary.txt');
+      await garbage.writeAsBytes([0xFF, 0xFE, 0x00, 0x01]);
       await File('${data.path}/Readable.txt').writeAsString('valid UTF-8 line');
       final adapter = WolfRpgAdapter();
 
       final entries = await adapter.extract(root.path);
-      expect(entries.map((entry) => entry.source), ['valid UTF-8 line']);
+      final sources = entries.map((entry) => entry.source).toSet();
+      expect(sources, contains('あい'));
+      expect(sources, contains('valid UTF-8 line'));
+      expect(sources.any((source) => source.contains('\uFFFD')), isFalse);
+    });
+
+    test('writes back Shift-JIS loose text preserving encoding', () async {
+      final sjis = File('${data.path}/Legacy.txt');
+      await sjis.writeAsBytes([0x82, 0xA0, 0x82, 0xA2]);
+      final adapter = WolfRpgAdapter();
+      final entries = await adapter.extract(root.path);
+      final target = entries.singleWhere((entry) => entry.file.endsWith('Legacy.txt'));
+      expect(target.source, 'あい');
+      await adapter.apply(
+        root.path,
+        [target.copyWith(target: 'こんにちは')],
+        createBackup: true,
+      );
+      final after = await adapter.extract(root.path);
+      expect(
+        after.singleWhere((entry) => entry.file.endsWith('Legacy.txt')).source,
+        'こんにちは',
+      );
+      // The file must remain Shift-JIS, not UTF-8.
+      final raw = await sjis.readAsBytes();
+      expect(raw, shiftJis.encode('こんにちは'));
     });
   });
 }

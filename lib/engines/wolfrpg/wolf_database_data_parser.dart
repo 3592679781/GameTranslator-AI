@@ -1,12 +1,14 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:charset/charset.dart';
+
 import 'wolf_database_project_parser.dart';
 
 /// Conservative reader for legacy, uncompressed WOLF database .dat files.
 ///
-/// The compressed 3.5+ marker and CP932 encoding are deliberately rejected
-/// until the matching decoder/codec path has dedicated fixtures.
+/// Both UTF-8 and Shift-JIS/CP932 encoded databases are decoded. The
+/// compressed 3.5+ marker is rejected until recompression fixtures exist.
 class WolfDatabaseDataParser {
   const WolfDatabaseDataParser();
 
@@ -29,8 +31,8 @@ class WolfDatabaseDataParser {
         throw FormatException('Unknown WOLF database .dat signature at byte $i.');
       }
     }
-    if (bytes[6] != 0x55) {
-      throw const FormatException('WOLF database .dat uses unsupported non-UTF-8 encoding (CP932).');
+    if (bytes[6] != 0x55 && bytes[6] != 0x54) {
+      throw FormatException('WOLF database .dat uses unknown encoding marker 0x${bytes[6].toRadixString(16)}.');
     }
     if (bytes[7] != 0x46 || bytes[8] != 0x4d || bytes[9] != 0) {
       throw const FormatException('Unknown WOLF database .dat header.');
@@ -43,7 +45,7 @@ class WolfDatabaseDataParser {
       throw FormatException('Unsupported WOLF database .dat version marker: 0x${version.toRadixString(16)}.');
     }
 
-    final cursor = _DatabaseCursor(bytes, 11);
+    final cursor = _DatabaseCursor(bytes, 11, bytes[6] == 0x55);
     final typeCount = cursor.readCount(maxTypes, 'type');
     if (typeCount != project.types.length) {
       throw FormatException(
@@ -207,8 +209,9 @@ class WolfDatabaseStringValue {
 }
 
 class _DatabaseCursor {
-  _DatabaseCursor(this.bytes, [this.offset = 0]);
+  _DatabaseCursor(this.bytes, [this.offset = 0, this.utf8Encoded = true]);
   final Uint8List bytes;
+  final bool utf8Encoded;
   int offset;
 
   bool get isAtEnd => offset == bytes.length;
@@ -256,10 +259,17 @@ class _DatabaseCursor {
     if (raw.contains(0)) {
       throw FormatException('Embedded NUL in WOLF database .dat string near byte ${offset - length}.');
     }
+    if (utf8Encoded) {
+      try {
+        return utf8.decode(raw, allowMalformed: false);
+      } on FormatException {
+        throw FormatException('Invalid UTF-8 in WOLF database .dat string near byte ${offset - length}.');
+      }
+    }
     try {
-      return utf8.decode(raw, allowMalformed: false);
+      return shiftJis.decode(raw);
     } on FormatException {
-      throw FormatException('Invalid UTF-8 in WOLF database .dat string near byte ${offset - length}.');
+      throw FormatException('Invalid Shift-JIS/CP932 in WOLF database .dat string near byte ${offset - length}.');
     }
   }
 }
