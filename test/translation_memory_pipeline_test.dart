@@ -186,6 +186,25 @@ void main() {
       expect(saved, containsAll(['2', '3']));
     });
 
+    test('batch persistence callback receives only changed rows, not full task snapshots', () async {
+      final client = _FakeClient();
+      final savedIds = <String>[];
+      await TranslationService(client).translate(
+        entries: [_entry('1', 'Alpha'), _entry('2', 'Beta'), _entry('3', 'Gamma')],
+        sourceLanguage: 'English',
+        targetLanguage: '简体中文',
+        batchSize: 1,
+        maxRetries: 0,
+        maxConcurrentBatches: 1,
+        contextWindow: 0,
+        onBatchCompleted: (changed) async {
+          expect(changed, hasLength(1));
+          savedIds.add(changed.single.id);
+        },
+      );
+      expect(savedIds, ['1', '2', '3']);
+    });
+
     test('does not mark an empty model translation as completed', () async {
       final client = _EmptyOutputClient();
       await expectLater(
