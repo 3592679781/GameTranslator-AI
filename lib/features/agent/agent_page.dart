@@ -28,6 +28,7 @@ class AgentPageState extends ConsumerState<AgentPage> {
   AgentMode _mode = AgentMode.assisted;
   bool _sending = false;
   bool _allowStylePolish = true;
+  int _proofreadConcurrency = 3;
   int _callsToday = 0;
   final String _agentTaskId = 'agent-${DateTime.now().microsecondsSinceEpoch}';
   String _modelLabel = '读取模型配置中…';
@@ -238,9 +239,35 @@ class AgentPageState extends ConsumerState<AgentPage> {
     try {
       final settings = await ref.read(settingsRepositoryProvider).loadAgentModel();
       if (!mounted) return;
-      setState(() => _modelLabel = '${settings.model} · ${settings.provider}');
+      setState(() {
+        _modelLabel = '${settings.model} · ${settings.provider}';
+        _proofreadConcurrency = settings.proofreadConcurrency.clamp(1, 6);
+      });
     } catch (_) {
       if (mounted) setState(() => _modelLabel = '模型配置不可用');
+    }
+  }
+
+  Future<void> _setProofreadConcurrency(int value) async {
+    final next = value.clamp(1, 6);
+    if (next == _proofreadConcurrency) return;
+    setState(() => _proofreadConcurrency = next);
+    try {
+      final repository = ref.read(settingsRepositoryProvider);
+      final current = await repository.loadAgentModel();
+      await repository.saveAgentModel(AgentModelSettings(
+        provider: current.provider,
+        model: current.model,
+        apiKey: current.apiKey,
+        baseUrl: current.baseUrl,
+        proofreadConcurrency: next,
+      ));
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('保存校对并发设置失败：$error')),
+        );
+      }
     }
   }
 
@@ -789,6 +816,7 @@ class AgentPageState extends ConsumerState<AgentPage> {
       final fingerprint = jsonEncode({
         'projectRoot': projectRootAtStart,
         'qaBatchSize': 5,
+        'qaConcurrency': _proofreadConcurrency,
         'qaPromptVersion': 2,
         'entries': findings.map((finding) => [
           finding.entry.id,
@@ -961,17 +989,19 @@ class AgentPageState extends ConsumerState<AgentPage> {
         });
       }
 
-      // Two small batches in parallel reduce wait time without increasing
-      // per-request output size or risking oversized JSON.
-      for (var offset = 0; offset < findings.length; offset += 10) {
+      // Keep each request small; independently schedule a configurable
+      // number of batches so QA throughput does not depend on translation concurrency.
+      final qaWindowSize = _proofreadConcurrency * 5;
+      for (var offset = 0; offset < findings.length; offset += qaWindowSize) {
         if (!mounted || qaControl.isCancelled) throw StateError('AI 校对任务已取消');
-        final offsets = <int>[
-          offset,
-          if (offset + 5 < findings.length) offset + 5,
-        ].where((value) => !completedBatches.contains(value ~/ 5)).toList();
+        final remainingBatches = ((findings.length - offset) / 5).ceil();
+        final offsets = List<int>.generate(
+          remainingBatches.clamp(0, _proofreadConcurrency),
+          (index) => offset + index * 5,
+        ).where((value) => !completedBatches.contains(value ~/ 5)).toList();
         if (offsets.isEmpty) continue;
         final doneBefore = completedBatches.length * 5;
-        setState(() => _activeToolLabel = '并发 AI 校对中 $doneBefore / ${findings.length}（每次最多 2 批）');
+        setState(() => _activeToolLabel = '并发 AI 校对中 $doneBefore / ${findings.length}（每次最多 $_proofreadConcurrency 批）');
         final results = await Future.wait(offsets.map(processQaBatch));
         if (qaControl.isCancelled) throw StateError('AI 校对任务已取消');
         Object? firstBatchError;
@@ -990,7 +1020,7 @@ class AgentPageState extends ConsumerState<AgentPage> {
         if (firstBatchError != null) throw firstBatchError;
       }
       if (autoApply && suggestions.isNotEmpty) {
-        setState(() => _activeToolLabel = '正在进行第二轮独立语义与格式复核');
+        setState(() => _activeToolLabel = '正在进行第二轮独立语义与格式复核（并发 $_proofreadConcurrency）');
         final beforeVerification = suggestions.length;
         // Verification has its own fingerprint and per-batch checkpoint. A
         // changed candidate set invalidates only the second-pass progress.
@@ -1031,11 +1061,13 @@ class AgentPageState extends ConsumerState<AgentPage> {
           }
         }
 
-        for (var offset = 0; offset < suggestions.length; offset += 40) {
-          final offsets = <int>[
-            offset,
-            if (offset + 20 < suggestions.length) offset + 20,
-          ].where((value) => !verificationCompletedBatches.contains(value ~/ 20)).toList();
+        final verificationWindowSize = _proofreadConcurrency * 20;
+        for (var offset = 0; offset < suggestions.length; offset += verificationWindowSize) {
+          final remainingBatches = ((suggestions.length - offset) / 20).ceil();
+          final offsets = List<int>.generate(
+            remainingBatches.clamp(0, _proofreadConcurrency),
+            (index) => offset + index * 20,
+          ).where((value) => !verificationCompletedBatches.contains(value ~/ 20)).toList();
           if (offsets.isEmpty) continue;
           if (!mounted || qaControl.isCancelled) throw StateError('AI 校对任务已取消');
           final results = await Future.wait(offsets.map(processVerificationBatch));
@@ -1744,6 +1776,34 @@ class AgentPageState extends ConsumerState<AgentPage> {
               padding: const EdgeInsets.fromLTRB(16, 10, 16, 24),
               children: [
                 _buildAgentHeader(theme, session),
+                Card(
+                  margin: const EdgeInsets.only(top: 8),
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(children: [
+                          const Icon(Icons.speed, size: 19),
+                          const SizedBox(width: 8),
+                          const Expanded(child: Text('Agent 校对并发')),
+                          Text('$_proofreadConcurrency 路', style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700)),
+                        ]),
+                        Slider(
+                          value: _proofreadConcurrency.toDouble(),
+                          min: 1,
+                          max: 6,
+                          divisions: 5,
+                          label: '$_proofreadConcurrency',
+                          onChanged: _sending ? null : (value) => setState(() => _proofreadConcurrency = value.round()),
+                          onChangeEnd: _sending ? null : (value) => _setProofreadConcurrency(value.round()),
+                        ),
+                        Text('独立控制 AI 校对与二次复核的同时请求数，不影响普通翻译并发。免费模型建议 1–2；稳定付费接口可尝试 3–6。并发越高越容易触发服务商限流。',
+                          style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
+                      ],
+                    ),
+                  ),
+                ),
                 Card(
                   child: SwitchListTile.adaptive(
                     contentPadding: const EdgeInsets.symmetric(horizontal: 14),
