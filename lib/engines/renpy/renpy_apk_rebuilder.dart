@@ -46,12 +46,18 @@ class RenpyApkRebuilder {
     }
 
     final translationFiles = <File>[];
+    final translationArchivePaths = <String>{};
     var translationBytes = 0;
     await for (final entity in translations.list(recursive: true, followLinks: false)) {
       if (entity is! File || !entity.path.toLowerCase().endsWith('.rpy')) continue;
       final relative = p.relative(entity.path, from: gameRoot.path).replaceAll('\\\\', '/');
       if (relative.startsWith('../') || p.isAbsolute(relative)) {
         throw FormatException('翻译文件路径越界：$relative');
+      }
+      final archivePath = '$assetRoot$relative';
+      _validateArchivePath(archivePath);
+      if (!translationArchivePaths.add(archivePath)) {
+        throw FormatException('翻译目录中存在重复 APK 路径：$archivePath');
       }
       final length = await entity.length();
       translationBytes += length;
@@ -92,9 +98,15 @@ class RenpyApkRebuilder {
             ((entry.rawContent as ZipFile).flags & 0x1) != 0) {
           throw FormatException('APK 包含加密 ZIP 条目，无法安全重建：${entry.name}');
         }
+        final normalizedEntryName = entryName.replaceAll('\\\\', '/');
         if (_isSignatureEntry(entry.name)) {
           archive.removeFile(entry);
           removedSignatures++;
+        } else if (translationArchivePaths.contains(normalizedEntryName)) {
+          // Replace an existing translation entry instead of appending a
+          // duplicate ZIP path. Duplicate APK entries are ambiguous: Android
+          // ZIP readers and Ren'Py may select the stale original translation.
+          archive.removeFile(entry);
         }
       }
 
