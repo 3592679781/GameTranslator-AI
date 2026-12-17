@@ -105,10 +105,24 @@ class AgentPageState extends ConsumerState<AgentPage> {
     );
     final repository = ref.read(settingsRepositoryProvider);
     _persistQueue = _persistQueue.then((_) async {
-      try {
-        await repository.saveAgentConversation(snapshot);
-      } catch (_) {
-        // Persistence errors must not recursively create more messages.
+      Object? lastError;
+      for (var attempt = 0; attempt < 2; attempt++) {
+        try {
+          await repository.saveAgentConversation(snapshot);
+          lastError = null;
+          break;
+        } catch (error) {
+          lastError = error;
+          if (attempt == 0) {
+            await Future<void>.delayed(const Duration(milliseconds: 250));
+          }
+        }
+      }
+      if (lastError != null && mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text('Agent 历史对话保存失败，当前内容仍保留在页面中：$lastError'),
+          duration: const Duration(seconds: 5),
+        ));
       }
     });
     return _persistQueue;
@@ -164,7 +178,16 @@ class AgentPageState extends ConsumerState<AgentPage> {
                                 user: message['user'] == true,
                                 error: message['error'] == true,
                               )));
+                            _hasPendingCheckpoint = false;
+                            _activeTaskStep = 0;
+                            _activeToolLabel = null;
+                            _taskEvents.clear();
                           });
+                          final checkpoint = await ref.read(settingsRepositoryProvider)
+                              .loadAgentTaskCheckpoint(item.id);
+                          if (mounted && _conversationId == item.id) {
+                            setState(() => _hasPendingCheckpoint = checkpoint != null);
+                          }
                           Navigator.pop(sheetContext);
                         },
                         trailing: PopupMenuButton<String>(
@@ -1369,6 +1392,11 @@ class AgentPageState extends ConsumerState<AgentPage> {
       _messages.clear();
       _conversationId = 'agent-${DateTime.now().microsecondsSinceEpoch}';
       _conversationTitle = '新对话';
+      _hasPendingCheckpoint = false;
+      _activeTaskStep = 0;
+      _activeToolLabel = null;
+      _taskEvents.clear();
+      _lastProofreadAppliedChanges = false;
     });
   }
 
