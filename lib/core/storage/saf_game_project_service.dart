@@ -439,7 +439,7 @@ class SafGameProjectService {
     );
   }
 
-  Future<List<RenpyRpaBatchItem>> extractRenpyRpaArchives(
+  Future<RenpyRpaBatchResult> extractRenpyRpaArchives(
     Directory workspace, {
     void Function(int completed, int total, String path)? onProgress,
   }) async {
@@ -448,17 +448,24 @@ class SafGameProjectService {
     await for (final entity in workspace.list(recursive: true, followLinks: false)) {
       if (entity is File && entity.path.toLowerCase().endsWith('.rpa')) archives.add(entity);
     }
-    if (archives.isEmpty) return const [];
+    if (archives.isEmpty) {
+      return const RenpyRpaBatchResult(items: [], failures: []);
+    }
     final results = <RenpyRpaBatchItem>[];
+    final failures = <({File archive, String error})>[];
     for (var i = 0; i < archives.length; i++) {
       final archive = archives[i];
       final base = p.basenameWithoutExtension(archive.path);
       final output = Directory(p.join(archive.parent.path, '${base}_unpacked'));
       if (await output.exists()) {
-        throw FileSystemException('RPA 输出目录已存在，请先移走或删除旧目录', output.path);
+        failures.add((
+          archive: archive,
+          error: '输出目录已存在，未覆盖旧数据：${output.path}',
+        ));
+        continue;
       }
-      await output.create(recursive: true);
       try {
+        await output.create(recursive: true);
         final extracted = await RenpyRpaExtractor().extractScripts(
           archive,
           output,
@@ -469,12 +476,12 @@ class SafGameProjectService {
           ),
         );
         results.add(RenpyRpaBatchItem(archive: archive, directory: output, extraction: extracted));
-      } catch (_) {
+      } catch (error) {
         if (await output.exists()) await output.delete(recursive: true);
-        rethrow;
+        failures.add((archive: archive, error: error.toString()));
       }
     }
-    return results;
+    return RenpyRpaBatchResult(items: results, failures: failures);
   }
 
   EngineAdapter adapterFor(GameProjectWorkspace project) => _adapters.firstWhere((a) => a.id == project.engineId);
@@ -583,6 +590,12 @@ class RenpyRpaBatchItem {
   final File archive;
   final Directory directory;
   final RenpyRpaExtractionResult extraction;
+}
+
+class RenpyRpaBatchResult {
+  const RenpyRpaBatchResult({required this.items, required this.failures});
+  final List<RenpyRpaBatchItem> items;
+  final List<({File archive, String error})> failures;
 }
 
 
