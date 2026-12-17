@@ -2,17 +2,21 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:charset/charset.dart';
+import 'package:dart_lz4/dart_lz4.dart';
 
 /// Bounded, read-first parser for WOLF RPG `.mps` map files.
 ///
-/// Only the file header, event list, page headers and event-command streams
-/// are interpreted; tile pixel data is skipped by length. Strings are decoded
-/// as UTF-8 or Shift-JIS/CP932 depending on the version header. The parser
-/// records each command string's byte span so a future write-back can splice
-/// only the string payloads and leave every other record unchanged.
+/// Layout follows the community Kaitai schemas and fenriir (MIT/WTFPL):
+/// 20-byte magic (byte 16 selects UTF-8), u32 version, u8, title string,
+/// tileset, width, height, event count, and — from WOLF 3.5 — an explicit
+/// unknown/layer pair. WOLF 3.5+ maps LZ4-pack everything after a 25-byte
+/// header, so those files are unpacked before parsing.
 ///
-/// The format follows the community Kaitai schema
-/// (djytw/wolf-rpg-formats, MIT); this is an independent Dart implementation.
+/// Page commands are parsed so message (101) and choice (102) strings can be
+/// recorded with their byte spans. Comment (103), SetString (122), sound (140),
+/// picture (150), call/label (210/212/213) and database (250) payloads are
+/// deliberately skipped: they are resource paths or metadata, and rewriting
+/// them breaks the game.
 class WolfMpsParser {
   const WolfMpsParser();
 
@@ -24,11 +28,19 @@ class WolfMpsParser {
   static const int maxStringBytes = 4 * 1024 * 1024;
   static const int maxMapPixels = 2000 * 2000;
 
+  /// Version from which maps carry an explicit layer count and every command
+  /// ends with a length-prefixed blob.
+  static const int versionV35 = 0x67;
+
+  /// Command types whose string payloads are player-visible dialogue/choices.
+  static const Set<int> translatableCommandTypes = {101, 102};
+
   WolfMpsParseResult parse(Uint8List bytes) {
     if (bytes.length > maxFileBytes) {
       throw const FormatException('WOLF .mps 文件超过 128 MiB 安全上限。');
     }
-    final cursor = _MpsCursor(bytes);
+    final container = _decodeContainer(bytes);
+    final cursor = _MpsCursor(container.bytes);
     cursor.expectBytes(
       const [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x57, 0x4f, 0x4c, 0x46, 0x4d, 0],
       'WOLF .mps magic',
@@ -38,11 +50,8 @@ class WolfMpsParser {
       throw FormatException('Unsupported WOLF .mps version header: 0x${versionHeader.toRadixString(16)}');
     }
     cursor.expectBytes(const [0, 0, 0], '.mps magic2');
-    cursor.readU4(); // unknown1 (always 0x64)
-    final version = cursor.readU1();
-    if (version != 0x65 && version != 0x66) {
-      throw FormatException('Unsupported WOLF .mps version: 0x${version.toRadixString(16)}');
-    }
+    final version = cursor.readU4();
+    cursor.readU1(); // unknown2
     final title = cursor.readTString();
     final tileset = cursor.readU4();
     final width = cursor.readU4();
@@ -54,17 +63,40 @@ class WolfMpsParser {
     if (eventCount > maxEvents) {
       throw FormatException('WOLF .mps event count is unreasonable: $eventCount');
     }
+    final v35 = version >= versionV35;
+    int layers;
+    if (v35) {
+      cursor.readU4(); // unknown4
+      layers = cursor.readU4();
+      if (layers == 0 || layers > 64) {
+        throw FormatException('WOLF .mps layer count is unreasonable: $layers');
+      }
+    } else {
+      layers = 3;
+    }
 
-    // Skip the map pixel block: first_pixel u4 then width*height*12-4 bytes
-    // (unless the map is absent, signalled by first_pixel == 0xffffffff).
-    final firstPixel = cursor.readU4();
-    if (firstPixel != 0xffffffff) {
-      cursor.skip(width * height * 12 - 4);
+    // UTF-8 maps may signal a missing tile block with a leading 0xFFFFFFFF.
+    var hasTiles = true;
+    if (versionHeader == 0x55) {
+      final at = cursor.offset;
+      if (cursor.readU4() == 0xffffffff) {
+        hasTiles = false;
+      } else {
+        cursor.offset = at;
+      }
+    }
+    if (hasTiles) {
+      final tileBytes = width * height * layers * 4;
+      if (tileBytes < 0 || tileBytes > maxFileBytes) {
+        throw const FormatException('WOLF .mps tile block exceeds safety limit.');
+      }
+      cursor.skip(tileBytes);
     }
 
     final events = <WolfMpsEvent>[];
     for (var eventIndex = 0; eventIndex < eventCount; eventIndex++) {
-      events.add(_readEvent(cursor, eventIndex));
+      cursor.expectU1(0x6f, 'event header');
+      events.add(_readEvent(cursor, v35));
     }
     cursor.expectU1(0x66, '.mps footer');
     if (!cursor.isAtEnd) {
@@ -81,9 +113,40 @@ class WolfMpsParser {
     );
   }
 
-  WolfMpsEvent _readEvent(_MpsCursor cursor, int eventIndex) {
-    cursor.expectU1(0x6f, 'event header');
-    cursor.expectU4(0x3039, 'event header2');
+  /// WOLF 3.5+ keeps the first 25 bytes (magic/version/title fields) and packs
+  /// the rest: u32 decoded size, u32 encoded size, then a raw LZ4 block.
+  ({Uint8List bytes, bool isCompressed}) _decodeContainer(Uint8List bytes) {
+    if (bytes.length < 33) return (bytes: bytes, isCompressed: false);
+    if (bytes[10] != 0x57 || bytes[11] != 0x4f || bytes[12] != 0x4c || bytes[13] != 0x46) {
+      return (bytes: bytes, isCompressed: false);
+    }
+    final version = ByteData.sublistView(bytes, 20, 24).getUint32(0, Endian.little);
+    if (version < 0x65) return (bytes: bytes, isCompressed: false);
+    const header = 25;
+    final headerView = ByteData.sublistView(bytes, header, header + 8);
+    final expandedSize = headerView.getUint32(0, Endian.little);
+    final compressedSize = headerView.getUint32(4, Endian.little);
+    if (compressedSize != bytes.length - header - 8) {
+      return (bytes: bytes, isCompressed: false);
+    }
+    if (expandedSize == 0 || expandedSize > maxFileBytes - header) {
+      throw const FormatException('WOLF 3.5+ .mps expanded size is invalid or exceeds the safety limit.');
+    }
+    final tail = lz4Decompress(
+      bytes.sublist(header + 8),
+      decompressedSize: expandedSize,
+    );
+    if (tail.length != expandedSize) {
+      throw const FormatException('WOLF 3.5+ .mps LZ4 output size mismatch.');
+    }
+    return (
+      bytes: Uint8List.fromList([...bytes.sublist(0, header), ...tail]),
+      isCompressed: true,
+    );
+  }
+
+  WolfMpsEvent _readEvent(_MpsCursor cursor, bool v35) {
+    cursor.expectBytes(const [0x39, 0x30, 0, 0], 'event magic');
     final eventId = cursor.readU4();
     final title = cursor.readTString();
     final mapX = cursor.readU4();
@@ -92,10 +155,11 @@ class WolfMpsParser {
     if (pageCount > maxPages) {
       throw FormatException('WOLF .mps event $eventId has too many pages: $pageCount');
     }
-    cursor.expectU4(0, 'event separator');
+    cursor.expectBytes(const [0, 0, 0, 0], 'event separator');
     final pages = <WolfMpsPage>[];
     for (var pageIndex = 0; pageIndex < pageCount; pageIndex++) {
-      pages.add(_readPage(cursor, eventId, pageIndex));
+      cursor.expectU1(0x79, 'page header');
+      pages.add(_readPage(cursor, eventId, pageIndex, v35));
     }
     cursor.expectU1(0x70, 'event footer');
     return WolfMpsEvent(
@@ -107,90 +171,66 @@ class WolfMpsParser {
     );
   }
 
-  WolfMpsPage _readPage(_MpsCursor cursor, int eventId, int pageIndex) {
-    cursor.expectU1(0x79, 'page header');
-    final graphicChipId = cursor.readU4();
+  WolfMpsPage _readPage(_MpsCursor cursor, int eventId, int pageIndex, bool v35) {
+    cursor.readU4(); // unknown1
     final graphicFilename = cursor.readTString();
     final graphicRow = cursor.readU1();
     final graphicCol = cursor.readU1();
     final graphicOpacity = cursor.readU1();
     final graphicDisplayType = cursor.readU1();
-    final triggerCondition = cursor.readU1();
-    // 4 × (operator b4 + enabled b4) = 4 bytes.
-    cursor.skip(4);
-    // 4 × magic_number u4 = 16 bytes.
-    cursor.skip(16);
-    // 4 × s4 = 16 bytes.
-    cursor.skip(16);
-    _readRoute(cursor);
+    // Conditions: 1 flag byte + 4 operator bytes + 4 magic numbers + 4 values.
+    cursor.skip(1 + 4 + 16 + 16);
+    // Movement: 4 bytes, then flags + route flags.
+    cursor.skip(4 + 1 + 1);
+    final routeCount = cursor.readU4();
+    if (routeCount > maxRouteSteps) {
+      throw FormatException('WOLF .mps event $eventId page $pageIndex has too many route steps: $routeCount');
+    }
+    for (var i = 0; i < routeCount; i++) {
+      _readRouteStep(cursor);
+    }
     final commandCount = cursor.readU4();
     if (commandCount > maxCommands) {
       throw FormatException('WOLF .mps event $eventId page $pageIndex has too many commands: $commandCount');
     }
     final commands = <WolfMpsCommand>[];
     for (var commandIndex = 0; commandIndex < commandCount; commandIndex++) {
-      commands.add(_readCommand(cursor, eventId, pageIndex, commandIndex));
+      commands.add(_readCommand(cursor, eventId, pageIndex, commandIndex, v35));
     }
-    cursor.expectU4(3, 'page unknown3');
-    cursor.skip(1); // shadow graphic id
-    cursor.skip(1); // range extension x
-    cursor.skip(1); // range extension y
+    final features = cursor.readU4();
+    cursor.readU1(); // shadow graphic id
+    cursor.readU1(); // collision width
+    cursor.readU1(); // collision height
+    if (features > 3) cursor.readU1(); // page transfer
     cursor.expectU1(0x7a, 'page footer');
     return WolfMpsPage(
-      graphicChipId: graphicChipId,
       graphicFilename: graphicFilename,
       graphicRow: graphicRow,
       graphicCol: graphicCol,
       graphicOpacity: graphicOpacity,
       graphicDisplayType: graphicDisplayType,
-      triggerCondition: triggerCondition,
       commands: List.unmodifiable(commands),
     );
   }
 
-  void _readRoute(_MpsCursor cursor) {
-    cursor.skip(4); // animation frequency, move speed, move frequency, mode
-    cursor.skip(1); // behavior options
-    cursor.skip(1); // route options
-    final routeLength = cursor.readU4();
-    if (routeLength > maxRouteSteps) {
-      throw FormatException('WOLF .mps movement route has too many steps: $routeLength');
+  /// A route step: u8 id, u8 count, count u32 args, then 0x01 0x00.
+  void _readRouteStep(_MpsCursor cursor) {
+    cursor.readU1();
+    final count = cursor.readU1();
+    cursor.skip(count * 4);
+    cursor.expectBytes(const [0x01, 0x00], 'route step terminator');
+  }
+
+  void _readMoveRoute(_MpsCursor cursor) {
+    cursor.skip(5); // unknown block
+    cursor.readU1(); // flags
+    final count = cursor.readU4();
+    if (count > maxRouteSteps) {
+      throw FormatException('WOLF .mps move route has too many steps: $count');
     }
-    for (var i = 0; i < routeLength; i++) {
+    for (var i = 0; i < count; i++) {
       _readRouteStep(cursor);
     }
-  }
-
-  void _readRouteStep(_MpsCursor cursor) {
-    final opcode = cursor.readU1();
-    if (_isParameterlessRouteOpcode(opcode)) {
-      cursor.expectBytes(const [0, 1, 0], 'parameterless movement-route payload');
-      return;
-    }
-    // General route step: u4_arg_len u1 + u4×N + u1_arg_len u1 + u1×N.
-    final u4Count = cursor.readU1();
-    if (u4Count > 64) {
-      throw FormatException('Movement-route u4 argument count is unreasonable: $u4Count');
-    }
-    cursor.skip(u4Count * 4);
-    final u1Count = cursor.readU1();
-    if (u1Count > 64) {
-      throw FormatException('Movement-route u1 argument count is unreasonable: $u1Count');
-    }
-    cursor.skip(u1Count);
-  }
-
-  bool _isParameterlessRouteOpcode(int opcode) {
-    // 0x00-0x14 移动/朝向，0x16-0x1b 转向/朝向随机，0x20-0x29 动画开关，
-    // 0x30-0x34 半格/整格/图案，0x38-0x39 图案4/5。0x2a/0x2b 未定义，
-    // 0x2c-0x2f（set_graphic/opacity/sound/wait）与 0x35-0x37（approach/add）
-    // 都带参数，走 general 分支。
-    return (opcode >= 0x00 && opcode <= 0x14) ||
-        (opcode >= 0x16 && opcode <= 0x1b) ||
-        (opcode >= 0x20 && opcode <= 0x29) ||
-        (opcode >= 0x30 && opcode <= 0x34) ||
-        opcode == 0x38 ||
-        opcode == 0x39;
   }
 
   WolfMpsCommand _readCommand(
@@ -198,24 +238,18 @@ class WolfMpsParser {
     int eventId,
     int pageIndex,
     int commandIndex,
+    bool v35,
   ) {
-    final paramCount = cursor.readU1();
-    if (paramCount == 0) {
-      return WolfMpsCommand(
-        commandIndex: commandIndex,
-        commandType: null,
-        strings: const [],
-        paramCount: 0,
+    final stored = cursor.readU1();
+    if (stored == 0) {
+      throw FormatException(
+        'Invalid command argument count in WOLF .mps event $eventId page $pageIndex command $commandIndex',
       );
     }
+    final argCount = stored - 1;
     final commandType = cursor.readU4();
-    // parameter block: param_count * 4 - 4 bytes.
-    final payloadBytes = paramCount * 4 - 4;
-    if (payloadBytes < 0) {
-      throw FormatException('Invalid parameter count in WOLF .mps event $eventId page $pageIndex command $commandIndex');
-    }
-    cursor.skip(payloadBytes);
-    cursor.skip(1); // branch depth
+    cursor.skip(argCount * 4);
+    cursor.readU1(); // indent
     final stringCount = cursor.readU1();
     if (stringCount > 1000) {
       throw FormatException('WOLF .mps command string count is unreasonable: $stringCount');
@@ -229,15 +263,25 @@ class WolfMpsParser {
         stringIndex: stringIndex,
       ));
     }
-    final haveRoute = cursor.readU1();
-    if (haveRoute != 0) {
-      _readRoute(cursor);
+    final terminator = cursor.readU1();
+    if (terminator != 0x00 && terminator != 0x01) {
+      throw FormatException(
+        'Invalid command terminator in WOLF .mps event $eventId page $pageIndex command $commandIndex',
+      );
+    }
+    // A route follows when the terminator says so, or for the Move command.
+    if (terminator == 0x01 || commandType == 201) {
+      _readMoveRoute(cursor);
+    }
+    if (v35) {
+      final blobSize = cursor.readU1();
+      cursor.skip(blobSize);
     }
     return WolfMpsCommand(
       commandIndex: commandIndex,
       commandType: commandType,
       strings: List.unmodifiable(strings),
-      paramCount: paramCount,
+      paramCount: argCount + 1,
     );
   }
 }
@@ -253,14 +297,6 @@ class WolfMpsParseResult {
     required this.events,
   });
 
-  /// Command types whose string payloads are player-visible dialogue/choices
-  /// and therefore safe to translate. Everything else — 103 comment, 106
-  /// debug, 122 SetString (often a file path), 150 Picture (image path),
-  /// 210/212/213 call/label, 250 database operation — carries metadata or
-  /// resource paths that must NOT be rewritten.
-  /// Reference: WolfTL README command table and linguagacha WolfRPG skill.
-  static const Set<int> translatableCommandTypes = {101, 102};
-
   final int versionHeader;
   final int version;
   final String title;
@@ -273,7 +309,7 @@ class WolfMpsParseResult {
     for (final event in events) {
       for (final page in event.pages) {
         for (final command in page.commands) {
-          if (!translatableCommandTypes.contains(command.commandType)) continue;
+          if (!WolfMpsParser.translatableCommandTypes.contains(command.commandType)) continue;
           yield* command.strings;
         }
       }
@@ -299,23 +335,19 @@ class WolfMpsEvent {
 
 class WolfMpsPage {
   const WolfMpsPage({
-    required this.graphicChipId,
     required this.graphicFilename,
     required this.graphicRow,
     required this.graphicCol,
     required this.graphicOpacity,
     required this.graphicDisplayType,
-    required this.triggerCondition,
     required this.commands,
   });
 
-  final int graphicChipId;
   final String graphicFilename;
   final int graphicRow;
   final int graphicCol;
   final int graphicOpacity;
   final int graphicDisplayType;
-  final int triggerCondition;
   final List<WolfMpsCommand> commands;
 }
 
@@ -328,7 +360,7 @@ class WolfMpsCommand {
   });
 
   final int commandIndex;
-  final int? commandType;
+  final int commandType;
   final List<WolfMpsString> strings;
   final int paramCount;
 }
@@ -391,14 +423,9 @@ class _MpsCursor {
   void expectU1(int expected, String label) {
     final actual = readU1();
     if (actual != expected) {
-      throw FormatException('Invalid $label at byte ${offset - 1}: expected 0x${expected.toRadixString(16)}, got 0x${actual.toRadixString(16)}.');
-    }
-  }
-
-  void expectU4(int expected, String label) {
-    final actual = readU4();
-    if (actual != expected) {
-      throw FormatException('Invalid $label at byte ${offset - 4}: expected 0x${expected.toRadixString(16)}, got 0x${actual.toRadixString(16)}.');
+      throw FormatException(
+        'Invalid $label at byte ${offset - 1}: expected 0x${expected.toRadixString(16)}, got 0x${actual.toRadixString(16)}.',
+      );
     }
   }
 
@@ -422,28 +449,25 @@ class _MpsCursor {
   }) {
     final byteOffset = offset;
     final length = readU4();
+    if (length == 0) {
+      throw FormatException('Zero-length WOLF .mps string near byte $byteOffset.');
+    }
     if (length > WolfMpsParser.maxStringBytes) {
       throw FormatException('WOLF .mps string length exceeds safety limit: $length');
     }
     require(length);
     final end = offset + length;
-    if (bytes[end - 1] != 0) {
-      throw FormatException('Unterminated WOLF .mps string near byte $offset.');
-    }
-    final raw = bytes.sublist(offset, end - 1);
+    final raw = bytes.sublist(offset, end);
     offset = end;
-    if (raw.contains(0)) {
-      throw FormatException('Embedded NUL in WOLF .mps string near byte ${offset - length}.');
+    final payload = raw.last == 0 ? raw.sublist(0, raw.length - 1) : raw;
+    if (payload.contains(0)) {
+      throw FormatException('Embedded NUL in WOLF .mps string near byte $byteOffset.');
     }
     String value;
     try {
-      value = utf8.decode(raw, allowMalformed: false);
+      value = utf8.decode(payload, allowMalformed: false);
     } on FormatException {
-      try {
-        value = shiftJis.decode(raw);
-      } on FormatException {
-        throw FormatException('Invalid WOLF .mps string near byte ${offset - length}.');
-      }
+      value = _decodeShiftJis(payload, byteOffset);
     }
     return WolfMpsString(
       eventId: eventId,
@@ -454,5 +478,13 @@ class _MpsCursor {
       byteOffset: byteOffset,
       byteLength: 4 + length,
     );
+  }
+
+  String _decodeShiftJis(List<int> payload, int at) {
+    try {
+      return shiftJis.decode(payload);
+    } on FormatException {
+      throw FormatException('Invalid WOLF .mps string near byte $at.');
+    }
   }
 }

@@ -89,10 +89,13 @@ Uint8List _compressedFixture() {
     includeParameterlessRouteStep: true,
     includeRouteExtension: true,
   );
-  final tail = original.sublist(12);
+  // Real 3.5 container: 10-byte magic + version byte 0x93, then the two
+  // sizes and the LZ4 block.
+  original[10] = 0x93;
+  final tail = original.sublist(11);
   final compressed = lz4Compress(tail);
   final out = <int>[
-    ...original.sublist(0, 12),
+    ...original.sublist(0, 11),
   ];
   _u4(out, tail.length);
   _u4(out, compressed.length);
@@ -128,9 +131,10 @@ void main() {
 
     test('parses the v3.5+ route extension even when no movement route exists', () {
       final raw = _fixture(includeRouteExtension: true);
-      final tail = raw.sublist(12);
+      raw[10] = 0x93;
+      final tail = raw.sublist(11);
       final compressed = lz4Compress(tail);
-      final wrapped = <int>[...raw.sublist(0, 12)];
+      final wrapped = <int>[...raw.sublist(0, 11)];
       _u4(wrapped, tail.length);
       _u4(wrapped, compressed.length);
       wrapped.addAll(compressed);

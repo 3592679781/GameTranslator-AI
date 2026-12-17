@@ -21,6 +21,7 @@ import '../../engines/kag/kag_adapter.dart';
 import '../../engines/saki/saki_adapter.dart';
 import '../../engines/wolfrpg/wolf_rpg_adapter.dart';
 import '../models/entry.dart';
+import 'wolf_unpack_service.dart';
 
 
 enum ProjectImportStage { selecting, scanning, copying, detecting, complete, failed }
@@ -156,6 +157,62 @@ class SafGameProjectService {
   }
 
 
+  /// Expands any `.wolf` archive in [workspace] into a loose Data/ tree with
+  /// the native fenriir unpacker. Best effort: returns true when at least one
+  /// archive was unpacked. The archive is never modified.
+  Future<bool> _unpackWolfArchivesInWorkspace(
+    Directory workspace, {
+    ProjectImportProgressCallback? onProgress,
+    int copied = 0,
+    int total = 0,
+  }) async {
+    final marker = File(p.join(workspace.path, '.game-translator', 'wolf-archives.txt'));
+    if (!await marker.exists()) return false;
+    // Loose data always wins. A game can ship both Data/BasicData (possibly
+    // hand-edited or community-translated) and Data/*.wolf; expanding the
+    // archive over it would silently revert those files.
+    final hasLooseData = await Directory(p.join(workspace.path, 'BasicData')).exists() ||
+        await Directory(p.join(workspace.path, 'Data', 'BasicData')).exists();
+    if (hasLooseData) return false;
+    final archives = (await marker.readAsLines()).where((line) => line.trim().isNotEmpty).toList();
+    if (archives.isEmpty) return false;
+    var any = false;
+    final service = WolfUnpackService();
+    final failures = <String>[];
+    for (final relative in archives) {
+      final archive = File(p.join(workspace.path, relative));
+      // An archive imported by an older build was only recorded in the
+      // marker, never copied: there is nothing here to unpack.
+      if (!await archive.exists()) {
+        failures.add('$relative：工作区里没有这个文件（旧版本导入时只记录了文件名），需要重新导入游戏目录。');
+        continue;
+      }
+      // fenriir expects a game root holding data.<ext>. Point it at the
+      // archive's parent folder; entries expand beside the archive.
+      final gameRoot = archive.parent.path;
+      try {
+        onProgress?.call(ProjectImportProgress(
+          stage: ProjectImportStage.copying,
+          completed: copied,
+          total: total,
+          currentFile: '解包 ${p.basename(relative)}',
+        ));
+        await service.unpack(gameDir: gameRoot, outDir: gameRoot);
+        any = true;
+      } catch (error) {
+        failures.add('$relative：$error');
+      }
+    }
+    final errorFile = File(p.join(workspace.path, '.game-translator', 'wolf-unpack-error.txt'));
+    if (failures.isEmpty) {
+      if (await errorFile.exists()) await errorFile.delete();
+    } else {
+      await errorFile.parent.create(recursive: true);
+      await errorFile.writeAsString(failures.join('\n'), flush: true);
+    }
+    return any;
+  }
+
   Future<GameProjectWorkspace?> pickAndImport({
     ProjectImportProgressCallback? onProgress,
   }) async {
@@ -203,9 +260,21 @@ class SafGameProjectService {
         currentFile: p.basename(candidate.relativePath.replaceAll('\\', '/')),
       ));
 
-      // WOLF .wolf archives may be very large and are not yet unpacked by the
-      // app. Record their presence without copying the opaque archive.
+      // WOLF .wolf archives are copied into the workspace and unpacked in
+      // place with the native fenriir unpacker. The archive stays untouched
+      // beside the loose Data/ tree; the app never rebuilds it.
       if (relative.toLowerCase().endsWith('.wolf')) {
+        final archiveFile = File(p.join(workspace.path, relative));
+        await archiveFile.parent.create(recursive: true);
+        final sink = archiveFile.openWrite();
+        try {
+          await for (final chunk in await _saf.readFileStream(item.file.uri)) {
+            sink.add(chunk);
+          }
+          await sink.flush();
+        } finally {
+          await sink.close();
+        }
         final marker = File(p.join(workspace.path, '.game-translator', 'wolf-archives.txt'));
         await marker.parent.create(recursive: true);
         await marker.writeAsString('${candidate.relativePath}\n', mode: FileMode.append, flush: true);
@@ -238,6 +307,8 @@ class SafGameProjectService {
         currentFile: p.basename(candidate.relativePath.replaceAll('\\', '/')),
       ));
     }
+
+    await _unpackWolfArchivesInWorkspace(workspace, onProgress: onProgress, copied: copied, total: candidates.length);
 
     onProgress?.call(ProjectImportProgress(
       stage: ProjectImportStage.detecting,
@@ -611,7 +682,12 @@ class SafGameProjectService {
   /// Parsing large game projects can involve tens of thousands of regular-expression
   /// and JSON operations. Keep that CPU work off Flutter's UI isolate so scrolling,
   /// progress indicators and pause/cancel controls remain responsive.
-  Future<List<TranslationEntry>> extract(GameProjectWorkspace project) {
+  Future<List<TranslationEntry>> extract(GameProjectWorkspace project) async {
+    // Existing projects imported before native unpacking existed still carry
+    // only the .wolf marker. Try expanding before handing off to the isolate.
+    if (project.engineId == 'wolfrpg') {
+      await _unpackWolfArchivesInWorkspace(Directory(project.localPath));
+    }
     return Isolate.run(() => _extractProjectInBackground(
       project.engineId,
       project.localPath,

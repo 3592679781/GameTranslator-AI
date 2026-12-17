@@ -29,28 +29,36 @@ class WolfCommonEventParser {
   /// and a raw LZ4 block containing the remainder of the original file.
   /// The compressed-size field must exactly match the remaining input.
   ({Uint8List bytes, bool isCompressed}) _decodeContainer(Uint8List bytes) {
-    if (bytes.length < 20 || !_hasCommonEventPrefix(bytes)) {
+    if (bytes.length < 19 || !_hasCommonEventPrefix(bytes)) {
       return (bytes: bytes, isCompressed: false);
     }
-    final header = ByteData.sublistView(bytes);
-    final expandedTailSize = header.getUint32(12, Endian.little);
-    final compressedSize = header.getUint32(16, Endian.little);
-    if (compressedSize != bytes.length - 20) {
+    // The version byte sits at index 10 (10-byte magic). WOLF 3.5+ versions
+    // 0x93/0xCC store a u32 decoded size, a u32 encoded size, then a raw LZ4
+    // block covering everything after the 11-byte header.
+    final version = bytes[10];
+    if (version != 0x93 && version != 0xcc) {
       return (bytes: bytes, isCompressed: false);
     }
-    if (expandedTailSize == 0 || expandedTailSize > maxFileBytes - 12) {
+    const header = 11;
+    final view = ByteData.sublistView(bytes);
+    final expandedTailSize = view.getUint32(header, Endian.little);
+    final compressedSize = view.getUint32(header + 4, Endian.little);
+    if (compressedSize != bytes.length - header - 8) {
+      return (bytes: bytes, isCompressed: false);
+    }
+    if (expandedTailSize == 0 || expandedTailSize > maxFileBytes - header) {
       throw const FormatException('WOLF 3.5+ CommonEvent.dat expanded size is invalid or exceeds 64 MiB.');
     }
     try {
       final tail = lz4Decompress(
-        bytes.sublist(20),
+        bytes.sublist(header + 8),
         decompressedSize: expandedTailSize,
       );
       if (tail.length != expandedTailSize) {
         throw const FormatException('WOLF 3.5+ CommonEvent.dat LZ4 output size mismatch.');
       }
       return (
-        bytes: Uint8List.fromList([...bytes.sublist(0, 12), ...tail]),
+        bytes: Uint8List.fromList([...bytes.sublist(0, header), ...tail]),
         isCompressed: true,
       );
     } on FormatException {
@@ -174,8 +182,10 @@ class WolfCommonEventParser {
       cursor.expectU1(0x92, 'record terminator');
     }
 
+    // The file-level terminator is >= 0x89; real files use 0x8F/0x90/0x91/0x92
+    // depending on the WOLF generation (fenriir MIN_TERMINATOR).
     final footer = cursor.readU1();
-    if (footer != 0x8f && footer != 0x90 && footer != 0x91) {
+    if (footer < 0x89) {
       throw FormatException('Unexpected CommonEvent.dat footer: 0x${footer.toRadixString(16)}');
     }
     if (!cursor.isAtEnd) {
@@ -301,11 +311,10 @@ class _WolfCursor {
 
   /// WOLF 3.5+ adds an extension-length byte after each command's movement
   /// specification area, even when the command has no movement route.
+  /// WOLF 3.5 appends a length-prefixed blob (at most 255 bytes) to every
+  /// command; it carries nothing the app writes back, so it is skipped.
   void skipRouteExtension() {
     final extensionLength = readU1();
-    if (extensionLength > 2) {
-      throw FormatException('Unknown WOLF 3.5+ route extension length: $extensionLength');
-    }
     skip(extensionLength);
   }
 

@@ -81,6 +81,31 @@ void main() {
       );
     });
 
+    test('extracts every lane from a real WOLF 3.50 Shift-JIS project', () async {
+      final root = _samplesRoot();
+      if (root == null) {
+        markTestSkipped('未设置 WOLF_SAMPLES_ROOT，跳过真实样本测试。');
+        return;
+      }
+      final candidate = Directory('${root.path}/v3_50-sjis-compressed-database-001');
+      if (!candidate.existsSync()) {
+        markTestSkipped('缺少样本目录 ${candidate.path}');
+        return;
+      }
+      final adapter = WolfRpgAdapter();
+      final entries = await adapter.extract(candidate.path);
+      expect(entries, isNotEmpty);
+      final database = entries.where((e) => e.locator.startsWith('database:')).length;
+      final maps = entries.where((e) => e.file.toLowerCase().endsWith('.mps')).length;
+      final commonEvents = entries
+          .where((e) => e.file.toLowerCase().endsWith('commonevent.dat'))
+          .length;
+      // Real counts observed from this sample: 428 database, 217 map, 66 common event.
+      expect(database, 428);
+      expect(maps, 217);
+      expect(commonEvents, 66);
+    });
+
     test('compressed database round-trips when a real sample is provided', () {
       final root = _samplesRoot();
       if (root == null) {

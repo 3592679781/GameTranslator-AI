@@ -27,17 +27,17 @@ void main() {
       // A minimal, hand-built .mps is deliberately NOT used here; instead we
       // assert the classification set directly so no hand-rolled bytes can
       // fake compatibility.
-      expect(WolfMpsParseResult.translatableCommandTypes, {101, 102});
+      expect(WolfMpsParser.translatableCommandTypes, {101, 102});
       expect(
-        WolfMpsParseResult.translatableCommandTypes.contains(103),
+        WolfMpsParser.translatableCommandTypes.contains(103),
         isFalse,
       );
       expect(
-        WolfMpsParseResult.translatableCommandTypes.contains(150),
+        WolfMpsParser.translatableCommandTypes.contains(150),
         isFalse,
       );
       expect(
-        WolfMpsParseResult.translatableCommandTypes.contains(122),
+        WolfMpsParser.translatableCommandTypes.contains(122),
         isFalse,
       );
     });

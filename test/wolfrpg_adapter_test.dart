@@ -74,10 +74,15 @@ List<int> _commonEventFixture(List<String> messages, {bool includeRouteExtension
 }
 
 List<int> _compressedCommonEventFixture(List<String> messages) {
+  // Real 3.5 layout: 10-byte magic + version byte (11 total), then u32
+  // decoded size, u32 encoded size, and the LZ4 block covering the rest.
   final original = _commonEventFixture(messages, includeRouteExtension: true);
-  final tail = original.sublist(12);
+  // Mark the version byte as 0x93 (WOLF 3.5 LZ4 container) so the parser
+  // recognises the compressed layout.
+  original[10] = 0x93;
+  final tail = original.sublist(11);
   final compressed = lz4Compress(Uint8List.fromList(tail));
-  final out = <int>[...original.sublist(0, 12)];
+  final out = <int>[...original.sublist(0, 11)];
   _u4(out, tail.length);
   _u4(out, compressed.length);
   out.addAll(compressed);
@@ -137,10 +142,16 @@ void main() {
     });
 
 
-    test('detects packed WOLF archive marker and refuses unsafe extraction', () async {
+    test('detects packed WOLF archive marker and refuses extraction before unpack', () async {
+      // A pure .wolf project has only the archive + marker: no BasicData
+      // tree has been produced yet, so extraction must stop and explain that
+      // the archive has to be unpacked first.
+      await root.delete(recursive: true);
+      await root.create(recursive: true);
       final marker = File('${root.path}/.game-translator/wolf-archives.txt');
       await marker.parent.create(recursive: true);
       await marker.writeAsString('Data.wolf\n');
+      await File('${root.path}/Data.wolf').writeAsBytes([0x44, 0x58, 0x08, 0x00]);
       final adapter = WolfRpgAdapter();
 
       expect(await adapter.detect(root.path), isTrue);
@@ -152,6 +163,21 @@ void main() {
           contains('.wolf'),
         )),
       );
+    });
+
+    test('proceeds with extraction once the .wolf archive was unpacked', () async {
+      // After the native unpacker expands Data.wolf there is a loose Data/
+      // tree next to the marker; extraction must go through it normally.
+      final marker = File('${root.path}/.game-translator/wolf-archives.txt');
+      await marker.parent.create(recursive: true);
+      await marker.writeAsString('Data.wolf\n');
+      final script = File('${data.path}/Story.txt');
+      await script.writeAsString('第一句\r\n第二句\r\n');
+      final adapter = WolfRpgAdapter();
+
+      expect(await adapter.detect(root.path), isTrue);
+      final entries = await adapter.extract(root.path);
+      expect(entries.map((entry) => entry.source), ['第一句', '第二句']);
     });
 
     test('detects WOLF RPG from BasicData marker and extracts UTF-8 loose text', () async {
@@ -204,7 +230,7 @@ void main() {
       final updated = after.singleWhere((entry) => entry.file.endsWith('CommonEvent.dat'));
       expect(updated.source, '压缩译文');
       final rebuilt = await commonEvent.readAsBytes();
-      expect(rebuilt.sublist(0, 12), original.sublist(0, 12));
+      expect(rebuilt.sublist(0, 11), original.sublist(0, 11));
       expect(rebuilt.length, isNot(original.length));
     });
 

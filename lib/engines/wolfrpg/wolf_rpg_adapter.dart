@@ -55,6 +55,16 @@ class WolfRpgAdapter implements EngineAdapter {
     final data = _dataDirectory(rootPath);
     if (!await root.exists()) return false;
     if (await File(p.join(root.path, '.game-translator', 'wolf-archives.txt')).exists()) return true;
+    // An in-place .wolf unpack puts BasicData beside Data.wolf at the root, so
+    // the root marker must be checked before the Data/ directory is required.
+    final rootMarkers = [
+      File(p.join(root.path, 'BasicData', 'Game.dat')),
+      File(p.join(root.path, 'BasicData', 'CommonEvent.dat')),
+      File(p.join(root.path, 'BasicData', 'DataBase.dat')),
+    ];
+    for (final marker in rootMarkers) {
+      if (await marker.exists()) return true;
+    }
     if (!await data.exists()) return false;
     final markers = [
       File(p.join(data.path, 'BasicData', 'Game.dat')),
@@ -64,7 +74,6 @@ class WolfRpgAdapter implements EngineAdapter {
       File(p.join(data.path, 'BasicData', 'CDataBase.dat')),
       File(p.join(data.path, 'BasicData', 'SysDatabase.dat')),
       File(p.join(data.path, 'BasicData', 'UserDatabase.dat')),
-      File(p.join(root.path, 'BasicData', 'Game.dat')),
     ];
     for (final marker in markers) {
       if (await marker.exists()) return true;
@@ -103,9 +112,21 @@ class WolfRpgAdapter implements EngineAdapter {
     final archiveMarker = File(p.join(root.path, '.game-translator', 'wolf-archives.txt'));
     if (await archiveMarker.exists()) {
       final archives = await archiveMarker.readAsLines();
-      throw FormatException(
-        '检测到 WOLF RPG 封包：${archives.join('、')}。当前版本不会复制、解密或重建 .wolf 封包，因此暂时无法安全提取其中的游戏文本。',
-      );
+      // The native fenriir unpacker expands .wolf into this workspace on
+      // import. Only complain when no BasicData tree exists yet, i.e. the
+      // unpack really has not happened.
+      final hasUnpackedData = await Directory(p.join(root.path, 'BasicData')).exists() ||
+          await Directory(p.join(root.path, 'Data', 'BasicData')).exists();
+      if (!hasUnpackedData) {
+        final errorFile = File(p.join(root.path, '.game-translator', 'wolf-unpack-error.txt'));
+        final reason = await errorFile.exists()
+            ? (await errorFile.readAsString()).trim()
+            : '';
+        throw FormatException(
+          '检测到 WOLF RPG 封包：${archives.join('、')}，工作区里没有解包后的 BasicData 目录。'
+          '${reason.isEmpty ? '请移除该项目后重新导入（导入时自动解包 .wolf）；旧版本导入的项目记录不含归档本体，必须重新导入。' : '解包失败：$reason'}',
+        );
+      }
     }
     final result = <TranslationEntry>[];
     final unsupportedCommonEvents = <String>[];
@@ -262,7 +283,14 @@ class WolfRpgAdapter implements EngineAdapter {
       throw const FormatException('WOLF RPG 项目标记不存在，拒绝写回。');
     }
     if (await File(p.join(directoryUri, '.game-translator', 'wolf-archives.txt')).exists()) {
-      throw const FormatException('检测到 WOLF RPG .wolf 封包；当前版本不支持封包写回，已拒绝修改。');
+      // The app unpacks .wolf into loose Data/ and never rebuilds the archive.
+      // Writing loose files is fine once the data tree exists; the caller is
+      // told the archive itself is left untouched.
+      final hasUnpackedData = await Directory(p.join(directoryUri, 'BasicData')).exists() ||
+          await Directory(p.join(directoryUri, 'Data', 'BasicData')).exists();
+      if (!hasUnpackedData) {
+        throw const FormatException('检测到 WOLF RPG .wolf 封包且尚未解包；请先重新导入以自动解包，不会改写归档本身。');
+      }
     }
     final databaseEntries = <TranslationEntry>[];
     final mpsEntries = <TranslationEntry>[];
@@ -727,25 +755,25 @@ class WolfRpgAdapter implements EngineAdapter {
     List<TranslationEntry> entries, {
     required bool createBackup,
   }) async {
-    // WOLF 3.5+ layout: 12-byte original prefix, u32 expanded tail size,
-    // u32 compressed size, then a raw LZ4 block. Patch the expanded stream,
-    // recompress it and rewrite the two size fields.
-    final prefix = originalBytes.sublist(0, 12);
+    // WOLF 3.5+ layout: 11-byte prefix (10-byte magic + version byte), u32
+    // expanded tail size, u32 compressed size, then a raw LZ4 block.
+    const header = 11;
+    final prefix = originalBytes.sublist(0, header);
     final expandedTailSize = ByteData.sublistView(
       Uint8List.fromList(originalBytes),
-      12,
-      16,
+      header,
+      header + 4,
     ).getUint32(0, Endian.little);
     final compressedSize = ByteData.sublistView(
       Uint8List.fromList(originalBytes),
-      16,
-      20,
+      header + 4,
+      header + 8,
     ).getUint32(0, Endian.little);
-    if (compressedSize != originalBytes.length - 20) {
+    if (compressedSize != originalBytes.length - header - 8) {
       throw const FormatException('WOLF CommonEvent 压缩长度字段与文件长度不一致，拒绝写回。');
     }
     final tail = lz4Decompress(
-      Uint8List.fromList(originalBytes.sublist(20)),
+      Uint8List.fromList(originalBytes.sublist(header + 8)),
       decompressedSize: expandedTailSize,
     );
     if (tail.length != expandedTailSize) {
@@ -758,7 +786,7 @@ class WolfRpgAdapter implements EngineAdapter {
       patches,
       Uint8List.fromList(expanded),
     );
-    final updatedTail = updatedExpanded.sublist(12);
+    final updatedTail = updatedExpanded.sublist(header);
     if (updatedTail.length > WolfCommonEventParser.maxFileBytes) {
       throw const FormatException('WOLF CommonEvent 译文展开后超过 64 MiB 安全上限。');
     }

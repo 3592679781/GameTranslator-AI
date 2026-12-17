@@ -124,7 +124,11 @@ class WolfDatabaseDataParser {
       if (fieldCount > schema.properties.length) {
         throw FormatException('WOLF database field count exceeds .project schema in type $typeIndex.');
       }
-      final kindName = kind == 120000 ? cursor.readString() : null;
+      // fenriir / WOLF: unknown1 >= 100000 (StringIndicator threshold) means a
+      // string follows (e.g. 120000 for a normal kind name, 130000 for a
+      // row-name-bearing type). Reading it only for 120000 misaligns every
+      // later type in files that use 130000.
+      final kindName = kind >= 100000 ? cursor.readString() : null;
       final indexes = List<int>.generate(fieldCount, (_) => cursor.readU4(), growable: false);
       final recordCount = cursor.readCount(maxRecords, 'record');
       if (recordCount > schema.recordNames.length) {
@@ -147,9 +151,9 @@ class WolfDatabaseDataParser {
           if (slot >= integerCount) {
             throw FormatException('Invalid WOLF database integer-field index in type $typeIndex.');
           }
-        } else {
-          throw FormatException('Unknown WOLF database field index $physicalIndex in type $typeIndex.');
         }
+        // index < 1000 is a disabled field: it still occupies an integer slot
+        // in the row (fenriir's INT_START rule), so nothing more to do here.
       }
 
       final records = <WolfDatabaseRecord>[];
