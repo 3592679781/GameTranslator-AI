@@ -114,7 +114,7 @@ class _ProjectsPageState extends ConsumerState<ProjectsPage> {
 
   Widget _apkArtifactTile({required String label, required String subtitle, required File file}) {
     return FutureBuilder<int>(
-      future: file.exists() ? file.length() : Future<int>.value(0),
+      future: file.exists().then((exists) => exists ? file.length() : 0),
       builder: (context, snapshot) {
         final exists = snapshot.hasData && snapshot.data! > 0;
         return ListTile(
