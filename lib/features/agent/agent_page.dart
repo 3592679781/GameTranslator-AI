@@ -241,7 +241,7 @@ class AgentPageState extends ConsumerState<AgentPage> {
       if (!mounted) return;
       setState(() {
         _modelLabel = '${settings.model} · ${settings.provider}';
-        _proofreadConcurrency = settings.proofreadConcurrency.clamp(1, 6);
+        _proofreadConcurrency = settings.proofreadConcurrency.clamp(1, 6).toInt();
       });
     } catch (_) {
       if (mounted) setState(() => _modelLabel = '模型配置不可用');
@@ -249,9 +249,8 @@ class AgentPageState extends ConsumerState<AgentPage> {
   }
 
   Future<void> _setProofreadConcurrency(int value) async {
-    final next = value.clamp(1, 6);
-    if (next == _proofreadConcurrency) return;
-    setState(() => _proofreadConcurrency = next);
+    final next = value.clamp(1, 6).toInt();
+    if (next != _proofreadConcurrency) setState(() => _proofreadConcurrency = next);
     try {
       final repository = ref.read(settingsRepositoryProvider);
       final current = await repository.loadAgentModel();
@@ -816,7 +815,6 @@ class AgentPageState extends ConsumerState<AgentPage> {
       final fingerprint = jsonEncode({
         'projectRoot': projectRootAtStart,
         'qaBatchSize': 5,
-        'qaConcurrency': _proofreadConcurrency,
         'qaPromptVersion': 2,
         'entries': findings.map((finding) => [
           finding.entry.id,
@@ -996,7 +994,7 @@ class AgentPageState extends ConsumerState<AgentPage> {
         if (!mounted || qaControl.isCancelled) throw StateError('AI 校对任务已取消');
         final remainingBatches = ((findings.length - offset) / 5).ceil();
         final offsets = List<int>.generate(
-          remainingBatches.clamp(0, _proofreadConcurrency),
+          remainingBatches.clamp(0, _proofreadConcurrency).toInt(),
           (index) => offset + index * 5,
         ).where((value) => !completedBatches.contains(value ~/ 5)).toList();
         if (offsets.isEmpty) continue;
