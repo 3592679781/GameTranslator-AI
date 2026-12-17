@@ -4,7 +4,7 @@ import 'dart:math';
 import 'dart:typed_data';
 import 'package:path/path.dart' as p;
 
-/// Restricted Ren'Py RPA 2.0/3.0 reader. Pickle callables are never executed.
+/// Restricted Ren'Py RPA 2.0/3.0 and legacy 4.0 reader. Pickle callables are never executed.
 class RenpyRpaExtractor {
   static const maxIndex = 64 * 1024 * 1024;
   static const maxFile = 128 * 1024 * 1024;
@@ -115,8 +115,9 @@ class RenpyRpaExtractor {
           item[0] is! int || item[1] is! int) {
         throw const FormatException('RPA 分段格式不受支持。');
       }
-      final offset = version == '3.0' ? (item[0] as int) ^ key : item[0] as int;
-      final length = version == '3.0' ? (item[1] as int) ^ key : item[1] as int;
+      final usesXor = version == '3.0' || version == '4.0-legacy';
+      final offset = usesXor ? (item[0] as int) ^ key : item[0] as int;
+      final length = usesXor ? (item[1] as int) ^ key : item[1] as int;
       final prefix = item.length == 3 ? _bytes(item[2]) : Uint8List(0);
       if (offset < 0 || length < 0 || length > maxFile ||
           offset > indexOffset || offset + length > indexOffset) {
