@@ -54,10 +54,9 @@ def extract_rpyc_translations(game_dir: str, language: str = "chinese") -> str:
 
 def inspect_rpa_archives(archive_paths: list[str]) -> str:
     """Inspect Ren'Py RPA-4.0 script metadata without reading member payloads."""
-    from rpycdec.rpa import walk_rpa
-
     script_suffixes = (".rpy", ".rpym", ".rpyc", ".rpymc")
     reports: list[dict] = []
+    walk_rpa = None
     for raw_path in archive_paths:
         archive = Path(raw_path)
         report = {
@@ -77,6 +76,9 @@ def inspect_rpa_archives(archive_paths: list[str]) -> str:
                     reports.append(report)
                     continue
                 report["format"] = "RPA-4.0"
+                if walk_rpa is None:
+                    from rpycdec.rpa import walk_rpa as rpa_walker
+                    walk_rpa = rpa_walker
                 entries: list[dict] = []
 
                 def collect(entry, _read) -> None:
