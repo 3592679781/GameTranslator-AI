@@ -598,6 +598,48 @@ class _ProjectsPageState extends ConsumerState<ProjectsPage> {
   }
 
 
+  Future<void> _copyMessage(String text) async {
+    await Clipboard.setData(ClipboardData(text: text));
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('报错已复制到剪贴板')),
+    );
+  }
+
+  Future<void> _showMessageDialog() async {
+    final text = message;
+    if (text == null || text.trim().isEmpty) return;
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('完整报错'),
+        content: SizedBox(
+          width: double.maxFinite,
+          child: SingleChildScrollView(child: SelectableText(text, style: const TextStyle(fontSize: 12))),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: const Text('关闭'),
+          ),
+          FilledButton.icon(
+            onPressed: () async {
+              await Clipboard.setData(ClipboardData(text: text));
+              if (!dialogContext.mounted) return;
+              Navigator.pop(dialogContext);
+              if (!mounted) return;
+              ScaffoldMessenger.of(context).showSnackBar(
+                const SnackBar(content: Text('报错已复制到剪贴板')),
+              );
+            },
+            icon: const Icon(Icons.copy, size: 18),
+            label: const Text('复制全部'),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _buildImportProgress(BuildContext context) {
     final progress = importProgress!;
     final colors = Theme.of(context).colorScheme;
@@ -644,7 +686,20 @@ class _ProjectsPageState extends ConsumerState<ProjectsPage> {
           SizedBox(width: double.infinity, child: TextButton.icon(onPressed: busy ? null : _removeProject, icon: const Icon(Icons.delete_outline, color: Colors.red), label: const Text('移除这个游戏项目', style: TextStyle(color: Colors.red)))),
           if (entries.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 8), child: Text('已提取 ${entries.length} 条文本', style: TextStyle(color: Theme.of(context).colorScheme.primary, fontWeight: FontWeight.w600))),
         ],
-        if (message != null) Padding(padding: const EdgeInsets.only(top: 10), child: Text(message!, style: Theme.of(context).textTheme.bodySmall?.copyWith(color: message!.contains('失败') || message!.contains('未识别') ? Theme.of(context).colorScheme.error : Theme.of(context).colorScheme.onSurfaceVariant))),
+        if (message != null) Padding(padding: const EdgeInsets.only(top: 10), child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(child: InkWell(
+              onTap: message!.length > 60 ? _showMessageDialog : null,
+              child: Text(message!, style: Theme.of(context).textTheme.bodySmall?.copyWith(color: message!.contains('失败') || message!.contains('未识别') ? Theme.of(context).colorScheme.error : Theme.of(context).colorScheme.onSurfaceVariant))),
+            ),
+            IconButton(
+              tooltip: '复制报错',
+              icon: const Icon(Icons.copy, size: 18),
+              onPressed: message!.trim().isEmpty ? null : () => _copyMessage(message!),
+            ),
+          ],
+        )),
       ]))),
       const SizedBox(height: 14),
       Card(child: Padding(padding: const EdgeInsets.all(18), child: Column(

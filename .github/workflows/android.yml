@@ -245,6 +245,11 @@ jobs:
                           when (call.method) {
                               "unpack" -> filesExecutor.execute {
                                   try {
+                                      val loadError = WolfUnpacker.loadError
+                                      if (loadError != null) {
+                                          runOnUiThread { result.error("WOLF_UNPACK_FAILED", loadError, null) }
+                                          return@execute
+                                      }
                                       val gameDir = call.argument<String>("gameDir") ?: throw IllegalArgumentException("gameDir missing")
                                       val outDir = call.argument<String>("outDir") ?: throw IllegalArgumentException("outDir missing")
                                       val reply = WolfUnpacker.unpack(gameDir, outDir)
@@ -378,6 +383,11 @@ jobs:
           bash tool/wolf/build_fenriir.sh build_app/android/app/src/main/jniLibs
           echo "=== jniLibs 内容 ==="
           find build_app/android/app/src/main/jniLibs -type f -exec ls -la {} \;
+          # The native library is optional at runtime only if it is present:
+          # a missing libfenriir_jni.so turns every .wolf unpack into an
+          # UnsatisfiedLinkError. Fail the build instead of shipping that.
+          test -f build_app/android/app/src/main/jniLibs/arm64-v8a/libfenriir_jni.so
+          test -f build_app/android/app/src/main/jniLibs/x86_64/libfenriir_jni.so
       - name: Resolve dependencies
         working-directory: build_app
         run: flutter pub get

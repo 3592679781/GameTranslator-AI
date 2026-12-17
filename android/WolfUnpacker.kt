@@ -7,10 +7,15 @@ import android.util.Log
  * `.wolf` archives (DXA containers) into a plain `Data/` directory.
  */
 object WolfUnpacker {
+    /** Non-null when the native library failed to load; surfaced to Dart. */
+    var loadError: String? = null
+        private set
+
     init {
         try {
             System.loadLibrary("fenriir_jni")
         } catch (error: Throwable) {
+            loadError = "无法加载 libfenriir_jni.so：${error.javaClass.name}: ${error.message}"
             Log.e("WolfUnpacker", "failed to load libfenriir_jni.so", error)
         }
     }

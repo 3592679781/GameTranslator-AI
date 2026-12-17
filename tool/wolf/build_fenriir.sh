@@ -2,6 +2,20 @@
 # Cross-compile fenriir-jni to Android .so files on an x86_64 CI runner.
 set -euo pipefail
 
+if [ -z "${1:-}" ]; then
+  echo "usage: build_fenriir.sh <jniLibs-dir>" >&2
+  exit 2
+fi
+# The caller passes a path relative to the repo root, but this script cd's
+# into tool/wolf/fenriir-jni before staging. Resolve it to an absolute path
+# up front or the .so files land in the wrong directory and the APK ships
+# without the native library.
+ORIGIN="$(pwd)"
+case "$1" in
+  /*) JNIROOT="$1" ;;
+  *) JNIROOT="$ORIGIN/$1" ;;
+esac
+
 cd "$(dirname "$0")/fenriir-jni"
 
 rustup target add aarch64-linux-android x86_64-linux-android
@@ -51,7 +65,6 @@ for target in aarch64-linux-android x86_64-linux-android; do
 done
 
 # Stage into jniLibs
-JNIROOT="${1:?usage: build_fenriir.sh <jniLibs-dir>}"
 mkdir -p "$JNIROOT/arm64-v8a" "$JNIROOT/x86_64"
 cp "target/aarch64-linux-android/release/libfenriir_jni.so" "$JNIROOT/arm64-v8a/libfenriir_jni.so"
 cp "target/x86_64-linux-android/release/libfenriir_jni.so" "$JNIROOT/x86_64/libfenriir_jni.so"
