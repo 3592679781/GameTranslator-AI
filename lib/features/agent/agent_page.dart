@@ -1149,18 +1149,25 @@ class AgentPageState extends ConsumerState<AgentPage> {
           }
         }
 
-        final verificationWindowSize = qaConcurrency * 20;
-        for (var offset = 0; offset < suggestions.length; offset += verificationWindowSize) {
-          final remainingBatches = ((suggestions.length - offset) / 20).ceil();
-          final offsets = List<int>.generate(
-            remainingBatches.clamp(0, qaConcurrency),
-            (index) => offset + index * 20,
-          ).where((value) => !verificationCompletedBatches.contains(value ~/ 20)).toList();
-          if (offsets.isEmpty) continue;
+        var verificationOffset = 0;
+        var verificationRecoveryAttempts = 0;
+        while (verificationOffset < suggestions.length) {
           if (!mounted || qaControl.isCancelled) throw StateError('AI 校对任务已取消');
+          final windowConcurrency = activeQaConcurrency;
+          final windowSize = windowConcurrency * 20;
+          final remainingBatches = ((suggestions.length - verificationOffset) / 20).ceil();
+          final offsets = List<int>.generate(
+            remainingBatches.clamp(0, windowConcurrency),
+            (index) => verificationOffset + index * 20,
+          ).where((value) => !verificationCompletedBatches.contains(value ~/ 20)).toList();
+          if (offsets.isEmpty) {
+            verificationOffset += windowSize;
+            continue;
+          }
           final results = await Future.wait(offsets.map(processVerificationBatch));
           if (qaControl.isCancelled) throw StateError('AI 校对任务已取消');
           Object? firstVerificationError;
+          var verificationRateLimitHit = false;
           for (final result in results) {
             final batchIndex = result['index'] as int;
             final error = result['error'];
@@ -1168,6 +1175,11 @@ class AgentPageState extends ConsumerState<AgentPage> {
               approvedSuggestionIds.addAll(result['approved'] as Set<String>);
               verificationCompletedBatches.add(batchIndex);
             } else {
+              final message = error.toString().toLowerCase();
+              if (message.contains('429') || message.contains('rate limit') ||
+                  message.contains('too many requests')) {
+                verificationRateLimitHit = true;
+              }
               firstVerificationError ??= error;
             }
           }
@@ -1176,7 +1188,25 @@ class AgentPageState extends ConsumerState<AgentPage> {
             verificationCompletedBatches: verificationCompletedBatches,
             approvedSuggestionIds: approvedSuggestionIds,
           );
-          if (firstVerificationError != null) throw firstVerificationError;
+          if (firstVerificationError != null) {
+            if (verificationRateLimitHit && verificationRecoveryAttempts < 2 &&
+                !qaControl.isCancelled) {
+              verificationRecoveryAttempts++;
+              activeQaConcurrency = activeQaConcurrency > 1
+                  ? (activeQaConcurrency / 2).floor()
+                  : 1;
+              if (mounted) {
+                setState(() => _activeToolLabel =
+                    '二次复核触发限流，已将并发降至 $activeQaConcurrency，正在重试失败批次…');
+              }
+              await Future<void>.delayed(Duration(seconds: 2 * verificationRecoveryAttempts));
+              continue;
+            }
+            throw firstVerificationError;
+          }
+          verificationRecoveryAttempts = 0;
+          verificationOffset += windowSize;
+          if (activeQaConcurrency < qaConcurrency) activeQaConcurrency++;
         }
         suggestions.removeWhere((item) => !approvedSuggestionIds.contains(item.entry.id));
         await _recordAgentEvent(
