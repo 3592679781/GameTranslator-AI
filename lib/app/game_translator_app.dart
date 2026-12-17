@@ -113,7 +113,12 @@ class _AppShellState extends State<AppShell> {
           body: SafeArea(child: IndexedStack(index: index, children: pages)),
           bottomNavigationBar: NavigationBar(
             selectedIndex: index,
-            onDestinationSelected: (value) => setState(() => index = value),
+            onDestinationSelected: (value) {
+              setState(() => index = value);
+              if (value == 2) {
+                _agentPageKey.currentState?.refreshModelSettings();
+              }
+            },
             destinations: List.generate(pages.length, (i) => NavigationDestination(icon: Icon(icons[i]), label: labels[i])),
           ),
         ),
