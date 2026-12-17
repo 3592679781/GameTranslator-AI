@@ -134,7 +134,7 @@ class RenpyApkRebuilder {
       // Select the generated language at startup. config.language intentionally
       // overrides a stale saved preference so the rebuilt APK actually opens in
       // the language whose translation files were embedded.
-      final languageBootstrap = utf8.encode('define config.language = "chinese"\\n');
+      // Run after the game's normal init blocks so a late game default cannot reset the selected language.\n      final languageBootstrap = utf8.encode('init 999 python:\\n    config.language = "chinese"\\n');
       archive.addFile(ArchiveFile(languageBootstrapPath, languageBootstrap.length, languageBootstrap));
 
       // Materialize each bounded translation file before adding it. Stream-backed
