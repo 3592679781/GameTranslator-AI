@@ -11,7 +11,8 @@ import '../../core/storage/storage_providers.dart';
 import '../projects/project_session.dart';
 
 class TranslatedFilesPage extends ConsumerStatefulWidget {
-  const TranslatedFilesPage({super.key});
+  const TranslatedFilesPage({super.key, this.onSupplementTranslations});
+  final Future<void> Function()? onSupplementTranslations;
   @override
   ConsumerState<TranslatedFilesPage> createState() => _TranslatedFilesPageState();
 }
@@ -135,6 +136,7 @@ class _TranslatedFilesPageState extends ConsumerState<TranslatedFilesPage> {
       var sourceMatched = 0;
       var ambiguous = 0;
       var existingTranslations = 0;
+      var incompleteSourceRows = 0;
       final rows = decoded['entries'] as List<dynamic>;
       for (final raw in rows) {
         if (raw is! Map) { unmatched++; continue; }
@@ -142,8 +144,12 @@ class _TranslatedFilesPageState extends ConsumerState<TranslatedFilesPage> {
         final locator = raw['locator']?.toString() ?? '';
         final source = raw['source']?.toString() ?? '';
         final target = raw['target']?.toString() ?? '';
-        if (source.isEmpty || target.trim().isEmpty) {
+        if (source.isEmpty) {
           unmatched++;
+          continue;
+        }
+        if (target.trim().isEmpty) {
+          incompleteSourceRows++;
           continue;
         }
         final exactCandidates = queues[_entryKey(file, locator, source)];
@@ -202,8 +208,9 @@ class _TranslatedFilesPageState extends ConsumerState<TranslatedFilesPage> {
       }
       final pendingFiles = pendingByFile.entries.toList()
         ..sort((a, b) => b.value.compareTo(a.value));
+      final pendingCount = pendingByFile.values.fold<int>(0, (sum, value) => sum + value);
       if (!mounted) return;
-      await showDialog<void>(
+      final startSupplement = await showDialog<bool>(
         context: context,
         builder: (dialogContext) => AlertDialog(
           title: const Text('译文导入完成'),
@@ -214,7 +221,7 @@ class _TranslatedFilesPageState extends ConsumerState<TranslatedFilesPage> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Text('已导入 $imported 条；剩余待翻译 ${pendingByFile.values.fold<int>(0, (sum, value) => sum + value)} 条，分布在 ${pendingFiles.length} 个文件。'),
+                  Text('已导入 $imported 条；当前项目剩余待翻译 $pendingCount 条，分布在 ${pendingFiles.length} 个文件。'),
                   const SizedBox(height: 10),
                   if (pendingFiles.isEmpty)
                     const Text('当前项目所有可识别文本均已有译文。')
@@ -231,16 +238,34 @@ class _TranslatedFilesPageState extends ConsumerState<TranslatedFilesPage> {
                     const Text('返回「翻译任务」点击“继续 / 翻译剩余条目”，只会处理没有译文的条目。'),
                   ],
                   const SizedBox(height: 8),
-                  Text('精确定位匹配 $exactMatched；按唯一原文恢复 $sourceMatched；未匹配 $unmatched；保留手动修改 $protectedManual。'),
+                  Text('精确定位匹配 $exactMatched；按唯一原文恢复 $sourceMatched；译文文件中空白译文 $incompleteSourceRows；未匹配 $unmatched；保留手动修改 $protectedManual。'),
                 ],
               ),
             ),
           ),
           actions: [
-            FilledButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('知道了')),
+            TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('稍后补充')),
+            if (pendingCount > 0)
+              FilledButton.icon(
+                onPressed: () => Navigator.pop(dialogContext, true),
+                icon: const Icon(Icons.play_arrow),
+                label: const Text('立即补充翻译'),
+              )
+            else
+              FilledButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('完成')),
           ],
         ),
       );
+      if (startSupplement == true) {
+        final start = widget.onSupplementTranslations;
+        if (start != null) {
+          await start();
+        } else if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('请切换到「翻译」页面，点击「继续 / 翻译剩余条目」。')),
+          );
+        }
+      }
     } catch (error) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
