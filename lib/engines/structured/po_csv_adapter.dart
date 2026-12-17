@@ -373,8 +373,14 @@ class GodotAdapter extends _PoCsvAdapter {
 
   @override
   Future<List<TranslationEntry>> extract(String directoryUri) async {
-    final entries = await super.extract(directoryUri);
-    return [...entries, ...await _sceneText.extract(directoryUri)];
+    final entries = [...await super.extract(directoryUri), ...await _sceneText.extract(directoryUri)];
+    // Directory iteration order is platform-dependent. Keep extraction stable so
+    // entry ordering, review output, and tests do not vary between devices.
+    entries.sort((a, b) {
+      final fileOrder = a.file.compareTo(b.file);
+      return fileOrder != 0 ? fileOrder : a.locator.compareTo(b.locator);
+    });
+    return entries;
   }
 
   @override
