@@ -49,7 +49,7 @@ class RenpyApkRebuilder {
     final translationArchivePaths = <String>{};
     var translationBytes = 0;
     await for (final entity in translations.list(recursive: true, followLinks: false)) {
-      if (entity is! File || !entity.path.toLowerCase().endsWith('.rpy')) continue;
+      if (entity is! File || !(entity.path.toLowerCase().endsWith('.rpy') || entity.path.toLowerCase().endsWith('.rpym'))) continue;
       final relative = p.relative(entity.path, from: gameRoot.path).replaceAll('\\\\', '/');
       if (relative.startsWith('../') || p.isAbsolute(relative)) {
         throw FormatException('翻译文件路径越界：$relative');
