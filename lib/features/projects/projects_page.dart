@@ -311,7 +311,7 @@ class _ProjectsPageState extends ConsumerState<ProjectsPage> {
         }
         if (mounted) {
           final failureSummary = rpaResults.failures
-              .map((failure) => '${p.basename(failure.archive.path)}：${failure.error}')
+              .map((failure) => '${failure.archive.path.split(Platform.pathSeparator).last}：${failure.error}')
               .join('；');
           setState(() => renpyApkReport = rpaResults.failures.isEmpty
               ? 'APK 资源已解包；RPA 归档 ${rpaResults.items.length} 个，其中包含 .rpyc ${renpyRpaRpycCount} 个。正在生成对白/选项翻译模板…'
