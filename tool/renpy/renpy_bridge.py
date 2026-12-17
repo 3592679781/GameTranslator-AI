@@ -49,3 +49,53 @@ def extract_rpyc_translations(game_dir: str, language: str = "chinese") -> str:
         "warnings": messages,
     }
     return json.dumps(result, ensure_ascii=False)
+
+
+
+def inspect_rpa_archives(archive_paths: list[str]) -> str:
+    """Inspect Ren'Py RPA-4.0 script metadata without reading member payloads."""
+    from rpycdec.rpa import walk_rpa
+
+    script_suffixes = (".rpy", ".rpym", ".rpyc", ".rpymc")
+    reports: list[dict] = []
+    for raw_path in archive_paths:
+        archive = Path(raw_path)
+        report = {
+            "path": str(archive),
+            "format": None,
+            "scriptCount": 0,
+            "sealedCount": 0,
+            "scriptNames": [],
+        }
+        try:
+            if not archive.is_file():
+                report["error"] = "archive does not exist"
+                reports.append(report)
+                continue
+            with archive.open("rb") as stream:
+                if stream.read(8) != b"RPA-4.0 ":
+                    reports.append(report)
+                    continue
+                report["format"] = "RPA-4.0"
+                entries: list[dict] = []
+
+                def collect(entry, _read) -> None:
+                    if len(entries) >= 100000:
+                        raise ValueError("RPA script entry count exceeds 100000")
+                    entries.append({
+                        "name": entry.name,
+                        "size": int(entry.size),
+                        "sealed": bool(entry.sealed),
+                    })
+
+                stream.seek(0)
+                walk_rpa(stream, collect, suffixes=script_suffixes)
+            report["scriptCount"] = len(entries)
+            report["sealedCount"] = sum(1 for entry in entries if entry["sealed"])
+            report["scriptNames"] = [entry["name"] for entry in entries[:100]]
+            if len(entries) > 100:
+                report["scriptNamesTruncated"] = True
+        except Exception as error:
+            report["error"] = f"{type(error).__name__}: {error}"
+        reports.append(report)
+    return json.dumps(reports, ensure_ascii=False)
