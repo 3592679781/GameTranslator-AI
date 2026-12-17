@@ -321,9 +321,10 @@ class _ProjectsPageState extends ConsumerState<ProjectsPage> {
         if (decoded is! Map) {
           throw const FormatException('rpycdec 返回内容不是有效的统计 JSON。');
         }
-        rpycStats = Map<String, dynamic>.from(decoded);
-        final filesProcessed = (rpycStats!['filesProcessed'] as num?)?.toInt() ?? 0;
-        final warnings = (rpycStats!['warnings'] as List?)?.whereType<String>().toList() ?? const <String>[];
+        final stats = Map<String, dynamic>.from(decoded);
+        rpycStats = stats;
+        final filesProcessed = (stats['filesProcessed'] as num?)?.toInt() ?? 0;
+        final warnings = (stats['warnings'] as List?)?.whereType<String>().toList() ?? const <String>[];
         final failedFiles = warnings.where((warning) => warning.contains('Failed to process')).toList();
         final compiledCount = renpyRpaRpycCount;
         // rpycdec reports the number of matching .rpyc/.rpymc files it tried.
@@ -347,7 +348,7 @@ class _ProjectsPageState extends ConsumerState<ProjectsPage> {
         final compiledCount = renpyRpaRpycCount;
         final report = <String>[
           renpyApkReport ?? '',
-          if (rpycBridgeAvailable && rpycStats != null) 'rpycdec 实际处理：${rpycStats!['filesProcessed'] ?? 0} 个文件；发现对白 ${rpycStats!['dialoguesFound'] ?? 0} 条、字符串 ${rpycStats!['stringsFound'] ?? 0} 条；写入对白 ${rpycStats!['dialoguesWritten'] ?? 0} 条、字符串 ${rpycStats!['stringsWritten'] ?? 0} 条。',
+          if (rpycBridgeAvailable && rpycStats != null) 'rpycdec 实际处理：${rpycStats?['filesProcessed'] ?? 0} 个文件；发现对白 ${rpycStats?['dialoguesFound'] ?? 0} 条、字符串 ${rpycStats?['stringsFound'] ?? 0} 条；写入对白 ${rpycStats?['dialoguesWritten'] ?? 0} 条、字符串 ${rpycStats?['stringsWritten'] ?? 0} 条。',
           if (rpycBridgeError != null) '编译脚本解码未通过检查：$rpycBridgeError',
           '可翻译条目：$extractedCount',
           if (compiledCount > 0 && !rpycBridgeAvailable) '检测到 $compiledCount 个 .rpyc/.rpymc 编译脚本，但 rpycdec 未能确认全部处理成功；这些编译对白不能视为完整提取。',
