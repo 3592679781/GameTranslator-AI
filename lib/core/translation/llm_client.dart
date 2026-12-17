@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io' show HttpDate;
 import 'package:dio/dio.dart';
 import '../agent/agent_tool_protocol.dart';
 
@@ -473,7 +474,14 @@ class LlmClient {
         }
         final retryAfter = error.response?.headers.value('retry-after');
         final seconds = int.tryParse(retryAfter ?? '');
-        final retryDate = retryAfter == null ? null : DateTime.tryParse(retryAfter);
+        DateTime? retryDate;
+        if (retryAfter != null && seconds == null) {
+          try {
+            retryDate = HttpDate.parse(retryAfter);
+          } catch (_) {
+            retryDate = DateTime.tryParse(retryAfter);
+          }
+        }
         final serverDelay = seconds != null
             ? Duration(seconds: seconds.clamp(1, 60))
             : retryDate != null
@@ -484,14 +492,20 @@ class LlmClient {
                 ? const Duration(seconds: 60)
                 : serverDelay
             : Duration(seconds: 1 << attempt);
-        await Future<void>.delayed(delay);
-        if (cancelToken?.isCancelled == true) {
-          throw DioException(
-            requestOptions: RequestOptions(path: ''),
-            type: DioExceptionType.cancel,
-            message: 'Agent 请求已取消',
-          );
+        final cancelled = DioException(
+          requestOptions: RequestOptions(path: ''),
+          type: DioExceptionType.cancel,
+          message: 'Agent 请求已取消',
+        );
+        if (cancelToken == null) {
+          await Future<void>.delayed(delay);
+        } else {
+          await Future.any<void>([
+            Future<void>.delayed(delay),
+            cancelToken.whenCancel.then<void>((_) => throw cancelled),
+          ]);
         }
+        if (cancelToken?.isCancelled == true) throw cancelled;
       }
     }
   }
