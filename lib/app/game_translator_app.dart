@@ -63,7 +63,7 @@ class _AppShellState extends State<AppShell> {
     const ProjectsPage(),
     TranslationPage(key: _translationPageKey, onRunAgentPipeline: _runAgentPipelineFromTranslation),
     AgentPage(key: _agentPageKey, onStartTranslation: _startTranslationFromAgent, onWriteBackGame: _writeBackGameFromAgent),
-    const TranslatedFilesPage(),
+    TranslatedFilesPage(onSupplementTranslations: _supplementTranslationsFromFiles),
     const GlossaryPage(),
     const SettingsPage(),
   ];
@@ -72,6 +72,17 @@ class _AppShellState extends State<AppShell> {
     setState(() => index = 2);
     await WidgetsBinding.instance.endOfFrame;
     await _agentPageKey.currentState?.runAutoPipelineFromTranslation();
+  }
+
+  Future<void> _supplementTranslationsFromFiles() async {
+    setState(() => index = 1);
+    await WidgetsBinding.instance.endOfFrame;
+    final completed = await _translationPageKey.currentState?.startFromAgent() ?? false;
+    if (!completed && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('补充翻译未全部完成。已完成批次会保留，请检查 API 限流或网络后再次补充。')),
+      );
+    }
   }
 
   Future<void> _startTranslationFromAgent(bool deferWriteBack) async {
