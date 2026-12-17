@@ -53,7 +53,8 @@ class RenpyRpaExtractor {
         final name = _name(e.key);
         if (name == null || !_safe(name)) throw FormatException('RPA 索引包含无效路径：' + (name ?? 'unknown'));
         final lower = name.toLowerCase();
-        if (!lower.endsWith('.rpy') && !lower.endsWith('.rpyc')) continue;
+        if (!lower.endsWith('.rpy') && !lower.endsWith('.rpym') &&
+            !lower.endsWith('.rpyc') && !lower.endsWith('.rpymc')) continue;
         if (!names.add(lower)) throw FormatException('RPA 索引包含重复路径：' + name);
         final chunks = _chunks(e.value, version, key, indexOffset);
         final length = chunks.fold<int>(0, (n, c) => n + c.length + c.prefix.length);
@@ -146,7 +147,9 @@ class RenpyRpaExtractionResult {
   final List<File> files;
   final int totalBytes;
   int get rpyCount => files.where((f) => f.path.toLowerCase().endsWith('.rpy')).length;
+  int get rpymCount => files.where((f) => f.path.toLowerCase().endsWith('.rpym')).length;
   int get rpycCount => files.where((f) => f.path.toLowerCase().endsWith('.rpyc')).length;
+  int get rpymcCount => files.where((f) => f.path.toLowerCase().endsWith('.rpymc')).length;
 }
 class _RpaSink implements Sink<List<int>> {
   _RpaSink(this.limit);
