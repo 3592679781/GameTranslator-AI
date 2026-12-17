@@ -740,6 +740,7 @@ class AgentPageState extends ConsumerState<AgentPage> {
     _lastProofreadAppliedChanges = false;
     try {
       final projectContext = await _loadContext();
+      if (qaControl.isCancelled) throw StateError('AI 校对任务已取消');
       final currentEntries = projectContext.entries;
       final projectEntryCount = currentEntries.length;
       // Deep mode checks translated rows directly so fluency issues are not
@@ -759,10 +760,12 @@ class AgentPageState extends ConsumerState<AgentPage> {
               limit: includeAllTranslated ? 5000 : 200,
               scanLimit: projectEntryCount,
             );
+      if (qaControl.isCancelled) throw StateError('AI 校对任务已取消');
       if (findings.isEmpty) {
         _addMessage('本地规则没有筛出明显风险文本。没有命中不代表所有译文都完美。', user: false);
         return true;
       }
+      if (qaControl.isCancelled) throw StateError('AI 校对任务已取消');
       final approved = autoApply ? true : await showDialog<bool>(
         context: context,
         builder: (dialogContext) => AlertDialog(
