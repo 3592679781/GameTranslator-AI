@@ -376,6 +376,8 @@ jobs:
           export ANDROID_NDK_HOME="${ANDROID_NDK_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}/ndk/27.2.12479018}"
           mkdir -p build_app/android/app/src/main/jniLibs
           bash tool/wolf/build_fenriir.sh build_app/android/app/src/main/jniLibs
+          echo "=== jniLibs 内容 ==="
+          find build_app/android/app/src/main/jniLibs -type f -exec ls -la {} \;
       - name: Resolve dependencies
         working-directory: build_app
         run: flutter pub get
