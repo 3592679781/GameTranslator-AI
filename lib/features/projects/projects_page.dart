@@ -112,6 +112,28 @@ class _ProjectsPageState extends ConsumerState<ProjectsPage> {
     return '$bytes B';
   }
 
+  Widget _apkArtifactTile({required String label, required String subtitle, required File file}) {
+    return FutureBuilder<int>(
+      future: file.exists() ? file.length() : Future<int>.value(0),
+      builder: (context, snapshot) {
+        final exists = snapshot.hasData && snapshot.data! > 0;
+        return ListTile(
+          dense: true,
+          contentPadding: const EdgeInsets.only(left: 16, right: 8),
+          leading: Icon(exists ? Icons.android : Icons.file_present_outlined,
+              color: exists ? Theme.of(context).colorScheme.primary : Theme.of(context).colorScheme.onSurfaceVariant),
+          title: Text(label, style: const TextStyle(fontWeight: FontWeight.w600)),
+          subtitle: Text(exists ? '${_formatBytes(snapshot.data!)} · $subtitle' : '尚未生成 · $subtitle'),
+          trailing: exists ? IconButton(
+            tooltip: '打开 APK',
+            icon: const Icon(Icons.open_in_new),
+            onPressed: () => _openWorkspaceFile(file),
+          ) : const Icon(Icons.hourglass_empty, size: 18),
+        );
+      },
+    );
+  }
+
   Future<void> _showApkWorkspaceManager() async {
     if (busy) return;
     var workspaces = await ref.read(safGameProjectServiceProvider).listRenpyApkWorkspaces();
@@ -142,92 +164,84 @@ class _ProjectsPageState extends ConsumerState<ProjectsPage> {
                           itemBuilder: (context, index) {
                             final item = workspaces[index];
                             final date = item.modified;
-                            return ListTile(
-                              contentPadding: EdgeInsets.zero,
-                              leading: const CircleAvatar(child: Icon(Icons.android)),
-                              title: Text(item.directory.path.split(Platform.pathSeparator).last, maxLines: 1, overflow: TextOverflow.ellipsis),
-                              subtitle: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
+                            final source = item.sourceApk;
+                            final unsigned = File('${item.directory.path}${Platform.pathSeparator}rebuilt${Platform.pathSeparator}game-translated-unsigned.apk');
+                            final signed = File('${item.directory.path}${Platform.pathSeparator}rebuilt${Platform.pathSeparator}game-translated-signed.apk');
+                            return Card(
+                              margin: const EdgeInsets.symmetric(vertical: 6),
+                              clipBehavior: Clip.antiAlias,
+                              child: Column(
                                 children: [
-                                  Text(item.statusLabel, style: Theme.of(context).textTheme.labelMedium?.copyWith(
-                                    color: item.hasEmbeddedTranslations
-                                        ? Theme.of(context).colorScheme.primary
-                                        : Theme.of(context).colorScheme.onSurfaceVariant,
-                                    fontWeight: FontWeight.w600,
-                                  )),
-                                  const SizedBox(height: 3),
-                                  Text(
-                                    '${_formatBytes(item.totalBytes)} · ${item.fileCount} 个文件 · ${date.year}-${date.month.toString().padLeft(2, '0')}-${date.day.toString().padLeft(2, '0')}',
-                                  ),
-                                  Text(
-                                    '原始副本：${item.sourceApk.existsSync() ? '保留' : '缺失'} · 翻译脚本：${item.translationFileCount} 个'
-                                    '${item.hasUnsignedApk ? ' · 已生成未签名 APK' : ''}'
-                                    '${item.hasSignedApk ? ' · 已生成签名 APK' : ''}',
-                                    style: Theme.of(context).textTheme.bodySmall,
-                                  ),
-                                ],
-                              ),
-                              trailing: PopupMenuButton<String>(
-                                onSelected: (action) async {
-                                  if (action == 'delete') {
-                                    final ok = await showDialog<bool>(
-                                      context: context,
-                                      builder: (dialogContext) => AlertDialog(
-                                        title: const Text('删除 APK 工作区？'),
-                                        content: Text('将删除此工作区内的 APK 副本、提取资源和重建文件，共 ${_formatBytes(item.totalBytes)}。手机原始 APK 不受影响。'),
-                                        actions: [
-                                          TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('取消')),
-                                          FilledButton.tonal(onPressed: () => Navigator.pop(dialogContext, true), child: const Text('删除工作区')),
-                                        ],
-                                      ),
-                                    );
-                                    if (ok == true) {
-                                      try {
-                                        await ref.read(safGameProjectServiceProvider).deleteRenpyApkWorkspace(item.directory);
-                                        workspaces = await ref.read(safGameProjectServiceProvider).listRenpyApkWorkspaces();
-                                        refresh(() {});
-                                        if (mounted) ScaffoldMessenger.of(this.context).showSnackBar(const SnackBar(content: Text('APK 工作区已删除，原始 APK 未受影响。')));
-                                      } catch (error) {
-                                        if (mounted) ScaffoldMessenger.of(this.context).showSnackBar(SnackBar(content: Text('删除失败：$error')));
-                                      }
-                                    }
-                                  } else if (action == 'details') {
-                                    final files = <File>[];
-                                    await for (final entity in item.directory.list(recursive: true, followLinks: false)) {
-                                      if (entity is File) files.add(entity);
-                                    }
-                                    if (!context.mounted) return;
-                                    await showDialog<void>(
-                                      context: context,
-                                      builder: (dialogContext) => AlertDialog(
-                                        title: const Text('工作区文件'),
-                                        content: SizedBox(
-                                          width: double.maxFinite,
-                                          child: files.isEmpty
-                                            ? const Text('工作区为空。')
-                                            : ListView(
-                                                shrinkWrap: true,
-                                                children: files.map((file) => FutureBuilder<int>(
-                                                  future: file.length(),
-                                                  builder: (context, snapshot) => ListTile(
-                                                    dense: true,
-                                                    leading: Icon(file.path.toLowerCase().endsWith('.apk') ? Icons.android : Icons.insert_drive_file_outlined),
-                                                    title: Text(file.path.substring(item.directory.path.length + 1), maxLines: 2, overflow: TextOverflow.ellipsis),
-                                                    subtitle: Text(snapshot.hasData ? _formatBytes(snapshot.data!) : '读取大小…'),
-                                                    trailing: const Icon(Icons.open_in_new),
-                                                    onTap: () => _openWorkspaceFile(file),
-                                                  ),
-                                                )).toList(),
+                                  ListTile(
+                                    leading: const CircleAvatar(child: Icon(Icons.folder_zip_outlined)),
+                                    title: Text(item.directory.path.split(Platform.pathSeparator).last, maxLines: 1, overflow: TextOverflow.ellipsis),
+                                    subtitle: Text('${item.statusLabel} · ${item.translationFileCount} 个翻译脚本 · ${date.year}-${date.month.toString().padLeft(2, '0')}-${date.day.toString().padLeft(2, '0')}'),
+                                    trailing: PopupMenuButton<String>(
+                                      onSelected: (action) async {
+                                        if (action == 'delete') {
+                                          final ok = await showDialog<bool>(
+                                            context: context,
+                                            builder: (dialogContext) => AlertDialog(
+                                              title: const Text('删除 APK 工作区？'),
+                                              content: Text('将删除此工作区内的 APK 副本、提取资源和重建文件，共 ${_formatBytes(item.totalBytes)}。手机原始 APK 不受影响。'),
+                                              actions: [
+                                                TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('取消')),
+                                                FilledButton.tonal(onPressed: () => Navigator.pop(dialogContext, true), child: const Text('删除工作区')),
+                                              ],
+                                            ),
+                                          );
+                                          if (ok == true) {
+                                            try {
+                                              await ref.read(safGameProjectServiceProvider).deleteRenpyApkWorkspace(item.directory);
+                                              workspaces = await ref.read(safGameProjectServiceProvider).listRenpyApkWorkspaces();
+                                              refresh(() {});
+                                              if (mounted) ScaffoldMessenger.of(this.context).showSnackBar(const SnackBar(content: Text('APK 工作区已删除，原始 APK 未受影响。')));
+                                            } catch (error) {
+                                              if (mounted) ScaffoldMessenger.of(this.context).showSnackBar(SnackBar(content: Text('删除失败：$error')));
+                                            }
+                                          }
+                                        } else if (action == 'details') {
+                                          final files = <File>[];
+                                          await for (final entity in item.directory.list(recursive: true, followLinks: false)) {
+                                            if (entity is File) files.add(entity);
+                                          }
+                                          if (!context.mounted) return;
+                                          await showDialog<void>(
+                                            context: context,
+                                            builder: (dialogContext) => AlertDialog(
+                                              title: const Text('工作区文件'),
+                                              content: SizedBox(
+                                                width: double.maxFinite,
+                                                child: files.isEmpty ? const Text('工作区为空。') : ListView(
+                                                  shrinkWrap: true,
+                                                  children: files.map((file) => FutureBuilder<int>(
+                                                    future: file.length(),
+                                                    builder: (context, snapshot) => ListTile(
+                                                      dense: true,
+                                                      leading: Icon(file.path.toLowerCase().endsWith('.apk') ? Icons.android : Icons.insert_drive_file_outlined),
+                                                      title: Text(file.path.substring(item.directory.path.length + 1), maxLines: 2, overflow: TextOverflow.ellipsis),
+                                                      subtitle: Text(snapshot.hasData ? _formatBytes(snapshot.data!) : '读取大小…'),
+                                                      trailing: const Icon(Icons.open_in_new),
+                                                      onTap: () => _openWorkspaceFile(file),
+                                                    ),
+                                                  )).toList(),
+                                                ),
                                               ),
-                                        ),
-                                        actions: [TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('关闭'))],
-                                      ),
-                                    );
-                                  }
-                                },
-                                itemBuilder: (_) => const [
-                                  PopupMenuItem(value: 'details', child: Text('查看文件')),
-                                  PopupMenuItem(value: 'delete', child: Text('删除工作区')),
+                                              actions: [TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('关闭'))],
+                                            ),
+                                          );
+                                        }
+                                      },
+                                      itemBuilder: (_) => const [
+                                        PopupMenuItem(value: 'details', child: Text('查看全部文件')),
+                                        PopupMenuItem(value: 'delete', child: Text('删除整个工作区')),
+                                      ],
+                                    ),
+                                  ),
+                                  const Divider(height: 1),
+                                  _apkArtifactTile(label: '原始 APK 副本', subtitle: '只读保留，不会被重建覆盖', file: source),
+                                  _apkArtifactTile(label: '翻译版 APK（未签名）', subtitle: '重建产物，不能直接安装', file: unsigned),
+                                  _apkArtifactTile(label: '翻译版 APK（已签名）', subtitle: '签名验证通过后可尝试安装', file: signed),
                                 ],
                               ),
                             );
