@@ -197,6 +197,7 @@ class TranslationService {
     final lockedTranslations = _cache is LockAwareTranslationCache
         ? await (_cache as LockAwareTranslationCache).lookupLockedMany(allUntranslated, sourceLanguage, targetLanguage)
         : const <String, String>{};
+    final initialChangedEntries = <TranslationEntry>[];
     final uniqueIndexes = <int>[];
     final duplicateGroups = <String, List<int>>{};
     final duplicateKeys = <int, String>{};
@@ -213,6 +214,7 @@ class TranslationService {
       if (locked != null && locked.isNotEmpty) {
         cacheHits++;
         output[i] = entry.copyWith(target: locked, status: EntryStatus.translated);
+        initialChangedEntries.add(output[i]);
         continue;
       }
       final fixed = normalizedGlossary[normalized];
@@ -220,6 +222,7 @@ class TranslationService {
         glossaryHits++;
         await persistCache(source: normalized, target: fixed, locked: true);
         output[i] = entry.copyWith(target: fixed, status: EntryStatus.translated);
+        initialChangedEntries.add(output[i]);
         continue;
       }
       final key = '$sourceLanguage|$targetLanguage|$normalized';
@@ -255,6 +258,7 @@ class TranslationService {
         cacheHits += indexes.length;
         for (final index in indexes) {
           output[index] = output[index].copyWith(target: cached, status: EntryStatus.translated);
+          initialChangedEntries.add(output[index]);
         }
       } else {
         deduplicatedHits += indexes.length - 1;
@@ -266,8 +270,8 @@ class TranslationService {
     publishStats();
     var completed = output.where((entry) => entry.target?.isNotEmpty == true).length;
     onProgress?.call(completed, output.length);
-    if (completed > previouslyCompleted) {
-      await onBatchCompleted?.call(List<TranslationEntry>.unmodifiable(output));
+    if (initialChangedEntries.isNotEmpty) {
+      await onBatchCompleted?.call(List<TranslationEntry>.unmodifiable(initialChangedEntries));
     }
 
     final batchStarts = <int>[
@@ -335,6 +339,7 @@ class TranslationService {
           );
 
           final cacheWritesForBatch = <TranslationCacheWrite>[];
+          final changedEntries = <TranslationEntry>[];
           for (var i = 0; i < indexes.length; i++) {
             final representative = indexes[i];
             final normalized = TranslationTextNormalizer.normalize(output[representative].source);
@@ -359,6 +364,7 @@ class TranslationService {
                 target: translated[i],
                 status: EntryStatus.translated,
               );
+              changedEntries.add(output[index]);
               completed++;
             }
           }
@@ -394,9 +400,9 @@ class TranslationService {
           if (cacheWriteSkipped > 0) publishStats();
 
           onProgress?.call(completed, output.length);
-          final snapshot = List<TranslationEntry>.unmodifiable(output);
+          final changedSnapshot = List<TranslationEntry>.unmodifiable(changedEntries);
           saveQueue = saveQueue.then((_) async {
-            await onBatchCompleted?.call(snapshot);
+            await onBatchCompleted?.call(changedSnapshot);
           });
           await saveQueue;
         } catch (error) {
