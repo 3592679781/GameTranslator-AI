@@ -68,21 +68,71 @@ class TranslationProfile {
 
 
 class AgentModelSettings {
-  const AgentModelSettings({this.provider='ai', this.model='openrouter/free', this.apiKey='', this.baseUrl='https://openrouter.ai/api/v1', this.proofreadConcurrency=3});
+  const AgentModelSettings({
+    this.provider = 'ai',
+    this.model = 'openrouter/free',
+    this.apiKey = '',
+    this.baseUrl = 'https://openrouter.ai/api/v1',
+    this.proofreadConcurrency = 3,
+    this.proofreadConcurrencyByModel = const {},
+  });
   final String provider;
   final String model;
   final String apiKey;
   final String baseUrl;
+
+  /// Legacy fallback retained for settings created by older app versions.
   final int proofreadConcurrency;
-  LlmConfig toLlmConfig() => LlmConfig(provider: provider, model: model, apiKeys: apiKey.trim().isEmpty ? const [] : [apiKey.trim()], baseUrl: baseUrl);
-  Map<String,dynamic> toJson() => {'provider':provider,'model':model,'apiKey':apiKey,'baseUrl':baseUrl,'proofreadConcurrency':proofreadConcurrency};
-  factory AgentModelSettings.fromJson(Map<String,dynamic> json) => AgentModelSettings(
-    provider: json['provider'] as String? ?? 'ai',
-    model: json['model'] as String? ?? 'openrouter/free',
-    apiKey: json['apiKey'] as String? ?? '',
-    baseUrl: json['baseUrl'] as String? ?? 'https://openrouter.ai/api/v1',
-    proofreadConcurrency: ((json['proofreadConcurrency'] as num?)?.toInt() ?? 3).clamp(1, 6).toInt(),
+
+  /// Per provider/base URL/model values. API keys are deliberately excluded.
+  final Map<String, int> proofreadConcurrencyByModel;
+
+  String get proofreadConcurrencyKey =>
+      '${provider.trim().toLowerCase()}|${baseUrl.trim().toLowerCase()}|${model.trim().toLowerCase()}';
+
+  int get currentModelProofreadConcurrency =>
+      (proofreadConcurrencyByModel[proofreadConcurrencyKey] ?? proofreadConcurrency)
+          .clamp(1, 6).toInt();
+
+  LlmConfig toLlmConfig() => LlmConfig(
+    provider: provider,
+    model: model,
+    apiKeys: apiKey.trim().isEmpty ? const [] : [apiKey.trim()],
+    baseUrl: baseUrl,
   );
+
+  Map<String, dynamic> toJson() => {
+    'provider': provider,
+    'model': model,
+    'apiKey': apiKey,
+    'baseUrl': baseUrl,
+    'proofreadConcurrency': proofreadConcurrency,
+    'proofreadConcurrencyByModel': proofreadConcurrencyByModel,
+  };
+
+  factory AgentModelSettings.fromJson(Map<String, dynamic> json) {
+    final rawConcurrency = json['proofreadConcurrencyByModel'];
+    final concurrencyByModel = <String, int>{};
+    if (rawConcurrency is Map) {
+      for (final entry in rawConcurrency.entries) {
+        final value = entry.value;
+        if (entry.key is String && value is num) {
+          concurrencyByModel[entry.key as String] =
+              value.toInt().clamp(1, 6).toInt();
+        }
+      }
+    }
+    return AgentModelSettings(
+      provider: json['provider'] as String? ?? 'ai',
+      model: json['model'] as String? ?? 'openrouter/free',
+      apiKey: json['apiKey'] as String? ?? '',
+      baseUrl: json['baseUrl'] as String? ?? 'https://openrouter.ai/api/v1',
+      proofreadConcurrency:
+          ((json['proofreadConcurrency'] as num?)?.toInt() ?? 3)
+              .clamp(1, 6).toInt(),
+      proofreadConcurrencyByModel: concurrencyByModel,
+    );
+  }
 }
 
 class AgentConversation {
