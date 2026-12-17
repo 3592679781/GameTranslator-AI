@@ -110,11 +110,40 @@ class WolfMpsParser {
       width: width,
       height: height,
       events: List.unmodifiable(events),
-    );
+    )..isCompressed = container.isCompressed;
   }
 
   /// WOLF 3.5+ keeps the first 25 bytes (magic/version/title fields) and packs
   /// the rest: u32 decoded size, u32 encoded size, then a raw LZ4 block.
+  /// Expands a WOLF 3.5+ `.mps` container. String offsets returned by [parse]
+  /// refer to the expanded buffer, so a caller patching a compressed map must
+  /// unpack first and repack after.
+  Uint8List unpackContainer(Uint8List bytes) => _decodeContainer(bytes).bytes;
+
+  /// Re-wraps a patched expanded buffer: the first 25 bytes are kept verbatim,
+  /// the remainder is LZ4-compressed and the two size fields are rewritten.
+  Uint8List repackContainer(Uint8List expanded) {
+    if (expanded.length < 25) {
+      throw const FormatException('WOLF 3.5+ .mps expanded buffer is too short to repack.');
+    }
+    const header = 25;
+    final tail = Uint8List.fromList(expanded.sublist(header));
+    final compressed = lz4Compress(tail);
+    return Uint8List.fromList([
+      ...expanded.sublist(0, header),
+      ..._u32Bytes(tail.length),
+      ..._u32Bytes(compressed.length),
+      ...compressed,
+    ]);
+  }
+
+  static List<int> _u32Bytes(int value) => [
+        value & 0xff,
+        (value >> 8) & 0xff,
+        (value >> 16) & 0xff,
+        (value >> 24) & 0xff,
+      ];
+
   ({Uint8List bytes, bool isCompressed}) _decodeContainer(Uint8List bytes) {
     if (bytes.length < 33) return (bytes: bytes, isCompressed: false);
     if (bytes[10] != 0x57 || bytes[11] != 0x4f || bytes[12] != 0x4c || bytes[13] != 0x46) {
@@ -287,7 +316,7 @@ class WolfMpsParser {
 }
 
 class WolfMpsParseResult {
-  const WolfMpsParseResult({
+  WolfMpsParseResult({
     required this.versionHeader,
     required this.version,
     required this.title,
@@ -304,6 +333,11 @@ class WolfMpsParseResult {
   final int width;
   final int height;
   final List<WolfMpsEvent> events;
+
+  /// True when the file used the WOLF 3.5+ LZ4 container. String byte offsets
+  /// are then relative to the *expanded* buffer, not to the bytes on disk, so
+  /// write-back has to patch the expanded stream and recompress it.
+  bool isCompressed = false;
 
   Iterable<WolfMpsString> get strings sync* {
     for (final event in events) {

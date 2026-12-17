@@ -106,6 +106,49 @@ void main() {
       expect(commonEvents, 66);
     });
 
+    test('compressed 3.5 .mps write-back round-trips against a real sample', () async {
+      final root = _samplesRoot();
+      if (root == null) {
+        markTestSkipped('未设置 WOLF_SAMPLES_ROOT，跳过真实样本测试。');
+        return;
+      }
+      final candidate = Directory('${root.path}/v3_50-sjis-compressed-database-001');
+      if (!candidate.existsSync()) {
+        markTestSkipped('缺少样本目录 ${candidate.path}');
+        return;
+      }
+      final work = await Directory.systemTemp.createTemp('wolf_real_mps35_');
+      addTearDown(() async {
+        if (await work.exists()) await work.delete(recursive: true);
+      });
+      final mapdata = Directory('${work.path}/Data/MapData')..createSync(recursive: true);
+      final basic = Directory('${work.path}/Data/BasicData')..createSync(recursive: true);
+      File('${candidate.path}/MapData/SampleMapA.mps').copySync('${mapdata.path}/SampleMapA.mps');
+      File('${candidate.path}/BasicData/Game.dat').copySync('${basic.path}/Game.dat');
+
+      final adapter = WolfRpgAdapter(
+        writebackGate: const WolfWritebackGate(allowMpsWriteback: true),
+      );
+      final entries = await adapter.extract(work.path);
+      final mps = entries.where((e) => e.file.endsWith('.mps')).toList();
+      expect(mps, isNotEmpty);
+      final first = mps.first;
+      await adapter.apply(
+        work.path,
+        [first.copyWith(target: '中${first.source}')],
+        createBackup: true,
+      );
+      final after = await adapter.extract(work.path);
+      final firstAfter = after.where((e) => e.file.endsWith('.mps')).firstWhere(
+            (e) => e.locator == first.locator,
+          );
+      expect(firstAfter.source, '中${first.source}');
+      expect(
+        await File('${mapdata.path}/SampleMapA.mps.game-translator.bak').exists(),
+        isTrue,
+      );
+    });
+
     test('compressed database round-trips when a real sample is provided', () {
       final root = _samplesRoot();
       if (root == null) {

@@ -416,6 +416,14 @@ class WolfRpgAdapter implements EngineAdapter {
       for (final value in parsed.strings) {
         byLocator[value.locator] = value;
       }
+      // String byte offsets are relative to the *expanded* payload. A WOLF 3.5+
+      // map stores everything after a 25-byte header as one LZ4 block, so the
+      // patch has to run on the unpacked buffer and the container be rebuilt
+      // afterwards. Patching the raw file at these offsets was the overlap
+      // error: the offsets landed inside compressed bytes.
+      final workingBytes = parsed.isCompressed
+          ? Uint8List.fromList(_mpsParser.unpackContainer(Uint8List.fromList(originalBytes)))
+          : Uint8List.fromList(originalBytes);
       final patches = <({int offset, int length, String locator, String target, List<int> bytes})>[];
       final seen = <String>{};
       for (final entry in group.value) {
@@ -451,19 +459,22 @@ class WolfRpgAdapter implements EngineAdapter {
         ));
       }
       patches.sort((a, b) => b.offset.compareTo(a.offset));
-      final updated = <int>[...originalBytes];
-      var previousStart = originalBytes.length + 1;
+      final updatedExpanded = <int>[...workingBytes];
+      var previousStart = workingBytes.length + 1;
       for (final patch in patches) {
         if (patch.offset + patch.length > previousStart) {
           throw FormatException('WOLF .mps 字符串区间重叠：${patch.locator}');
         }
-        updated.replaceRange(
+        updatedExpanded.replaceRange(
           patch.offset,
           patch.offset + patch.length,
           patch.bytes,
         );
         previousStart = patch.offset;
       }
+      final updated = parsed.isCompressed
+          ? _mpsParser.repackContainer(Uint8List.fromList(updatedExpanded))
+          : Uint8List.fromList(updatedExpanded);
       final verified = _mpsParser.parse(Uint8List.fromList(updated));
       final verifiedByLocator = <String, WolfMpsString>{};
       for (final value in verified.strings) {
