@@ -24,13 +24,19 @@ class RenpyRpaExtractor {
       final v2 = RegExp(r'^RPA-2\.0 ([0-9a-fA-F]{16})').firstMatch(header);
       late final int indexOffset, key;
       late final String version;
-      if (v3 != null) {
-        version = '3.0'; indexOffset = int.parse(v3.group(1)!, radix: 16);
-        key = int.parse(v3.group(2)!, radix: 16);
+      if (v3 != null || v4Legacy != null) {
+        final match = v3 ?? v4Legacy!;
+        version = v3 != null ? '3.0' : '4.0-legacy';
+        indexOffset = int.parse(match.group(1)!, radix: 16);
+        key = int.parse(match.group(2)!, radix: 16);
+      } else if (header.startsWith('RPA-4.0 ')) {
+        throw const FormatException(
+          '检测到密封 RPA-4.0 归档：文件表可加密成员数据，但脚本内容需要游戏专属密钥。当前不会把密文当作脚本解包。',
+        );
       } else if (v2 != null) {
         version = '2.0'; indexOffset = int.parse(v2.group(1)!, radix: 16); key = 0;
       } else {
-        throw const FormatException('不支持的 RPA 格式，仅支持 RPA-2.0 / RPA-3.0。');
+        throw const FormatException('不支持的 RPA 格式，仅支持 RPA-2.0 / RPA-3.0 / 旧式 RPA-4.0。');
       }
       if (indexOffset < header.length || indexOffset >= size || size - indexOffset > maxIndex) {
         throw const FormatException('RPA 索引偏移或大小超出安全范围。');
