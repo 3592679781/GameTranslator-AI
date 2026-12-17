@@ -235,6 +235,13 @@ class AgentPageState extends ConsumerState<AgentPage> {
     );
   }
 
+  /// Refresh the selected model label and its remembered QA concurrency
+  /// when the user returns from Settings while this IndexedStack page stays mounted.
+  void refreshModelSettings() {
+    if (_sending) return;
+    unawaited(_loadModelLabel());
+  }
+
   Future<void> _loadModelLabel() async {
     try {
       final settings = await ref.read(settingsRepositoryProvider).loadAgentModel();
