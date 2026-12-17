@@ -194,20 +194,41 @@ jobs:
                       }
                   MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "game_translator_ai/renpy")
                       .setMethodCallHandler { call, result ->
-                          if (call.method != "extractRpycTranslations") { result.notImplemented(); return@setMethodCallHandler }
-                          val workspace = call.argument<String>("workspace")
-                          val language = call.argument<String>("language") ?: "chinese"
-                          if (workspace.isNullOrBlank()) { result.error("INVALID_WORKSPACE", "Ren'Py workspace is empty", null); return@setMethodCallHandler }
-                          renpyExecutor.execute {
-                              try {
-                                  if (!Python.isStarted()) Python.start(AndroidPlatform(this))
-                                  val output = Python.getInstance().getModule("renpy_bridge")
-                                      .callAttr("extract_rpyc_translations", workspace, language)
-                                      .toJava(String::class.java)
-                                  runOnUiThread { result.success(output) }
-                              } catch (error: Throwable) {
-                                  runOnUiThread { result.error("RPYC_EXTRACTION_FAILED", error.message, error.stackTraceToString()) }
+                          when (call.method) {
+                              "extractRpycTranslations" -> {
+                                  val workspace = call.argument<String>("workspace")
+                                  val language = call.argument<String>("language") ?: "chinese"
+                                  if (workspace.isNullOrBlank()) {
+                                      result.error("INVALID_WORKSPACE", "Ren'Py workspace is empty", null)
+                                      return@setMethodCallHandler
+                                  }
+                                  renpyExecutor.execute {
+                                      try {
+                                          if (!Python.isStarted()) Python.start(AndroidPlatform(this))
+                                          val output = Python.getInstance().getModule("renpy_bridge")
+                                              .callAttr("extract_rpyc_translations", workspace, language)
+                                              .toJava(String::class.java)
+                                          runOnUiThread { result.success(output) }
+                                      } catch (error: Throwable) {
+                                          runOnUiThread { result.error("RPYC_EXTRACTION_FAILED", error.message, error.stackTraceToString()) }
+                                      }
+                                  }
                               }
+                              "inspectRpaArchives" -> {
+                                  val archivePaths = call.argument<List<String>>("archivePaths") ?: emptyList()
+                                  renpyExecutor.execute {
+                                      try {
+                                          if (!Python.isStarted()) Python.start(AndroidPlatform(this))
+                                          val output = Python.getInstance().getModule("renpy_bridge")
+                                              .callAttr("inspect_rpa_archives", archivePaths)
+                                              .toJava(String::class.java)
+                                          runOnUiThread { result.success(output) }
+                                      } catch (error: Throwable) {
+                                          runOnUiThread { result.error("RPA_INSPECTION_FAILED", error.message, error.stackTraceToString()) }
+                                      }
+                                  }
+                              }
+                              else -> result.notImplemented()
                           }
                       }
                   MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "game_translator_ai/files")
