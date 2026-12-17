@@ -63,7 +63,11 @@ class RenpyRpaExtractor {
         if (expected > maxTotal) throw const FormatException('RPA 脚本总大小超过 512 MB。');
         tasks.add(_RpaTask(name, chunks));
       }
-      if (tasks.isEmpty) throw const FormatException('RPA 索引中没有找到 .rpy 或 .rpyc。');
+      // An RPA may legitimately contain only images/audio. Treat an empty
+      // script selection as a successful no-op rather than a broken archive.
+      if (tasks.isEmpty) {
+        return RenpyRpaExtractionResult(version: version, files: const [], totalBytes: 0);
+      }
 
       var totalBytes = 0;
       for (var i = 0; i < tasks.length; i++) {
