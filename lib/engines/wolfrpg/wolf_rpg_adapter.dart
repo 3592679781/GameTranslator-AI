@@ -36,7 +36,7 @@ class WolfRpgAdapter implements EngineAdapter {
   String get id => 'wolfrpg';
 
   @override
-  String get displayName => 'WOLF RPG Editor（CommonEvent 旧版与 3.5+ LZ4 写回 + TXT）';
+  String get displayName => 'WOLF RPG Editor（.wolf 解包 / TXT / CommonEvent / 数据库 / .mps）';
 
   Directory _dataDirectory(String rootPath) {
     final root = Directory(rootPath);
