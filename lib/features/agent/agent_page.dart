@@ -951,6 +951,7 @@ class AgentPageState extends ConsumerState<AgentPage> {
         await settingsRepository.clearAgentTaskCheckpoint('qa-$qaConversationId');
       }
       var completedEntriesInWindow = 0;
+      var activeQaConcurrency = qaConcurrency;
       Future<Map<String, Object?>> processQaBatch(int offset) async {
         final batchIndex = offset ~/ 5;
         final end = (offset + 5).clamp(0, findings.length).toInt();
@@ -1077,7 +1078,6 @@ class AgentPageState extends ConsumerState<AgentPage> {
 
       // Keep each request small; independently schedule a configurable
       // number of batches so QA throughput does not depend on translation concurrency.
-      var activeQaConcurrency = qaConcurrency;
       var offset = 0;
       var rateLimitRecoveryAttempts = 0;
       while (offset < findings.length) {
