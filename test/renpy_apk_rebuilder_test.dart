@@ -104,7 +104,11 @@ void main() {
       expect(rebuilt.find('assets/x-game/game/zzzz_game_translator_language.rpyc'), isNull);
       expect(
         utf8.decode(rebuilt.find('assets/x-game/game/zzzz_game_translator_language.rpy')!.content as List<int>),
-        contains('define config.language = "chinese"'),
+        contains('init 999 python:'),
+      );
+      expect(
+        utf8.decode(rebuilt.find('assets/x-game/game/zzzz_game_translator_language.rpy')!.content as List<int>),
+        contains('config.language = "chinese"'),
       );
       final translationEntries = rebuilt.files
           .where((entry) => entry.name == 'assets/x-game/game/tl/chinese/script.rpy')
