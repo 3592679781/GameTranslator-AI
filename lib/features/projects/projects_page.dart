@@ -352,7 +352,7 @@ class _ProjectsPageState extends ConsumerState<ProjectsPage> {
           if (extractedCount > 0 && compiledCount > 0 && !rpycBridgeAvailable) '当前只会翻译已提取到的 .rpy 文本，编译对白覆盖不完整；重建已被安全锁阻止。',
           if (extractedCount > 0 && (compiledCount == 0 || rpycBridgeAvailable)) '可以开始翻译；完成后再重建并签名 APK。',
         ].where((line) => line.trim().isNotEmpty).toList();
-        setState(() => renpyApkReport = report.join('\\n'));
+        setState(() => renpyApkReport = report.join('\n'));
       }
     }
   }
