@@ -30,6 +30,7 @@ class _ProjectsPageState extends ConsumerState<ProjectsPage> {
   Map<String, dynamic>? renpySignatureResult;
   bool renpyRpycBridgeAvailable = false;
   int renpyRpaRpycCount = 0;
+  bool renpyRpaExtractionFailed = false;
 
   @override
   void initState() {
@@ -239,6 +240,7 @@ class _ProjectsPageState extends ConsumerState<ProjectsPage> {
     var shouldAutoExtractText = false;
     renpyRpycBridgeAvailable = false;
     renpyRpaRpycCount = 0;
+    renpyRpaExtractionFailed = false;
     var rpycBridgeAvailable = false;
     String? rpycBridgeSummary;
     Map<String, dynamic>? rpycStats;
@@ -306,7 +308,8 @@ class _ProjectsPageState extends ConsumerState<ProjectsPage> {
         renpyRpaRpycCount = rpaResults.fold<int>(0, (sum, item) => sum + item.extraction.rpycCount);
         if (mounted) setState(() => renpyApkReport = 'APK 资源已解包；RPA 归档 ${rpaResults.length} 个，其中包含 .rpyc ${renpyRpaRpycCount} 个。正在生成对白/选项翻译模板…');
       } catch (error) {
-        if (mounted) setState(() => renpyApkReport = 'RPA 自动解包提示：$error；继续提取现有脚本。');
+        renpyRpaExtractionFailed = true;
+        if (mounted) setState(() => renpyApkReport = 'RPA 自动解包失败：$error；将继续读取可见脚本，但不会允许不完整 APK 重建。');
       }
       // Count the actual workspace after all RPA attempts. This includes
       // .rpyc/.rpymc files from both APK assets and successfully unpacked RPAs.
@@ -376,6 +379,9 @@ class _ProjectsPageState extends ConsumerState<ProjectsPage> {
       if (translatedEntries.isEmpty ||
           !translatedEntries.any((entry) => entry.target?.trim().isNotEmpty == true)) {
         throw StateError('当前没有可写入 APK 的译文。请先完成文本提取和翻译。');
+      }
+      if (imported.extraction.rpaCount > 0 && renpyRpaExtractionFailed) {
+        throw StateError('APK 中存在 ${imported.extraction.rpaCount} 个 RPA 归档，但至少一个归档未能解包。为避免漏掉归档内的游戏对白，已阻止重建。当前内置 RPA 解析器支持 RPA 2.0/3.0；不支持或加密的归档需要进一步适配。');
       }
       final compiledScriptCount = renpyRpaRpycCount;
       if (compiledScriptCount > 0 && !renpyRpycBridgeAvailable) {
