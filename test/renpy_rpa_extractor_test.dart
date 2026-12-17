@@ -103,11 +103,12 @@ void main() {
     });
 
     test('clearly rejects sealed RPA 4.0 without a game-specific key', () async {
+      final sealedHeader = ByteData(16)
+        ..setUint64(0, 24, Endian.big)
+        ..setUint64(8, 1, Endian.big);
       final header = <int>[
         ...ascii.encode('RPA-4.0 '),
-        ...ByteData(16)
-          ..setUint64(0, 24, Endian.big)
-          ..setUint64(8, 1, Endian.big),
+        ...sealedHeader.buffer.asUint8List(),
       ];
       final archive = File('${temp.path}/sealed_v4.rpa');
       await archive.writeAsBytes(header);
