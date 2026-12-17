@@ -15,6 +15,14 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android,x86_64-linux-android
+      - name: Setup Android NDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: 'ndk;27.2.12479018'
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
@@ -142,6 +150,7 @@ jobs:
         run: |
           mkdir -p build_app/android/app/src/main/kotlin/com/gametranslator/game_translator_ai
           cp android/ApkSigningBridge.kt build_app/android/app/src/main/kotlin/com/gametranslator/game_translator_ai/ApkSigningBridge.kt
+          cp android/WolfUnpacker.kt build_app/android/app/src/main/kotlin/com/gametranslator/game_translator_ai/WolfUnpacker.kt
           cat > build_app/android/app/src/main/kotlin/com/gametranslator/game_translator_ai/MainActivity.kt <<'KOTLIN'
           package com.gametranslator.game_translator_ai
 
@@ -226,6 +235,28 @@ jobs:
                                       } catch (error: Throwable) {
                                           runOnUiThread { result.error("RPA_INSPECTION_FAILED", error.message, error.stackTraceToString()) }
                                       }
+                                  }
+                              }
+                              else -> result.notImplemented()
+                          }
+                      }
+                  MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "game_translator_ai/wolf")
+                      .setMethodCallHandler { call, result ->
+                          when (call.method) {
+                              "unpack" -> filesExecutor.execute {
+                                  try {
+                                      val gameDir = call.argument<String>("gameDir") ?: throw IllegalArgumentException("gameDir missing")
+                                      val outDir = call.argument<String>("outDir") ?: throw IllegalArgumentException("outDir missing")
+                                      val reply = WolfUnpacker.unpack(gameDir, outDir)
+                                      runOnUiThread {
+                                          if (reply.startsWith("OK:")) {
+                                              result.success(reply.substring(3).toIntOrNull() ?: 0)
+                                          } else {
+                                              result.error("WOLF_UNPACK_FAILED", reply.removePrefix("ERR:"), null)
+                                          }
+                                      }
+                                  } catch (error: Throwable) {
+                                      runOnUiThread { result.error("WOLF_UNPACK_FAILED", error.message, error.stackTraceToString()) }
                                   }
                               }
                               else -> result.notImplemented()
@@ -340,6 +371,11 @@ jobs:
               override fun onDestroy() { renpyExecutor.shutdown(); filesExecutor.shutdown(); apkSigningBridge.close(); super.onDestroy() }
           }
           KOTLIN
+      - name: Cross-compile fenriir WOLF unpacker (.so)
+        run: |
+          export ANDROID_NDK_HOME="${ANDROID_NDK_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}/ndk/27.2.12479018}"
+          mkdir -p build_app/android/app/src/main/jniLibs
+          bash tool/wolf/build_fenriir.sh build_app/android/app/src/main/jniLibs
       - name: Resolve dependencies
         working-directory: build_app
         run: flutter pub get

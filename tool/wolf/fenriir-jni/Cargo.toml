@@ -1,0 +1,17 @@
+[package]
+name = "fenriir-jni"
+version = "0.1.0"
+edition = "2021"
+
+[lib]
+name = "fenriir_jni"
+crate-type = ["cdylib"]
+
+[dependencies]
+jni = "0.21"
+fenriir = { git = "https://github.com/RPG-Maker-Translation-Tools/fenriir.git", default-features = false, features = ["std", "lz4-exact", "serde"] }
+
+[profile.release]
+lto = true
+opt-level = 3
+strip = true
