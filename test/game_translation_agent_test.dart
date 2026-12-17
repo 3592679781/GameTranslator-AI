@@ -276,12 +276,43 @@ void main() {
   });
 
   group('Agent Function Calling protocol', () {
-    test('publishes all six tools using standard OpenAI function schema', () {
+    test('publishes all seven tools using standard OpenAI function schema', () {
       final tools = AgentToolProtocol.openAiTools;
-      expect(tools.length, 6);
+      expect(tools.length, 7);
       expect(tools.map((tool) => (tool['function'] as Map)['name']),
-          containsAll(['read_project_info','read_text_entry','search_glossary','compare_translation','save_translation','export_file']));
+          containsAll(['read_project_info','read_text_entry','search_glossary','compare_translation','save_translation','supplement_untranslated','export_file']));
       expect(tools.every((tool) => tool['type'] == 'function'), isTrue);
+      expect(
+        tools.every((tool) {
+          final fn = tool['function'] as Map;
+          final params = fn['parameters'];
+          return fn['description'] is String &&
+              (fn['description'] as String).isNotEmpty &&
+              params is Map &&
+              params['type'] == 'object' &&
+              params['properties'] is Map &&
+              params['required'] is List;
+        }),
+        isTrue,
+      );
+    });
+
+    test('supplement_untranslated takes no arguments and requires confirmation', () {
+      final definition = AgentToolProtocol.byName['supplement_untranslated']!;
+      expect(definition.requiresConfirmation, isTrue);
+      expect(definition.parameters['type'], 'object');
+      expect((definition.parameters['properties'] as Map).isEmpty, isTrue);
+      expect((definition.parameters['required'] as List).isEmpty, isTrue);
+      expect(definition.parameters['additionalProperties'], isFalse);
+      const validator = AgentToolArgumentValidator();
+      expect(validator.decodeAndValidate(definition, '{}'), isEmpty);
+      expect(
+        () => validator.decodeAndValidate(definition, '{"entry_id":"x"}'),
+        throwsA(isA<FormatException>()),
+      );
+      final tool = AgentToolProtocol.openAiTools
+          .firstWhere((item) => (item['function'] as Map)['name'] == 'supplement_untranslated');
+      expect((tool['function'] as Map)['parameters'], definition.parameters);
     });
 
     test('validates required arguments and rejects unknown keys', () {
