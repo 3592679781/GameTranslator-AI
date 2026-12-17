@@ -353,6 +353,7 @@ class SafGameProjectService {
       final files = <File>[];
       var totalBytes = 0;
       var translationFileCount = 0;
+      var latestTranslationModified = DateTime.fromMillisecondsSinceEpoch(0);
       await for (final item in entity.list(recursive: true, followLinks: false)) {
         if (item is File) {
           files.add(item);
@@ -363,20 +364,38 @@ class SafGameProjectService {
           if (inChineseTranslationFolder &&
               (normalized.endsWith('.rpy') || normalized.endsWith('.rpym'))) {
             translationFileCount++;
+            try {
+              final changed = await item.lastModified();
+              if (changed.isAfter(latestTranslationModified)) {
+                latestTranslationModified = changed;
+              }
+            } catch (_) {}
           }
         }
       }
       DateTime modified;
       try { modified = await entity.stat().then((value) => value.modified); }
       catch (_) { modified = DateTime.fromMillisecondsSinceEpoch(0); }
+      final signedApk = File(p.join(entity.path, 'rebuilt', 'game-translated-signed.apk'));
+      final unsignedApk = File(p.join(entity.path, 'rebuilt', 'game-translated-unsigned.apk'));
+      var hasSignedApk = false;
+      var hasUnsignedApk = false;
+      try {
+        hasSignedApk = await signedApk.exists() &&
+            !(await signedApk.lastModified()).isBefore(latestTranslationModified);
+      } catch (_) {}
+      try {
+        hasUnsignedApk = await unsignedApk.exists() &&
+            !(await unsignedApk.lastModified()).isBefore(latestTranslationModified);
+      } catch (_) {}
       results.add(RenpyApkWorkspaceInfo(
         directory: entity,
         sourceApk: source,
         fileCount: files.length,
         totalBytes: totalBytes,
         modified: modified,
-        hasSignedApk: await File(p.join(entity.path, 'rebuilt', 'game-translated-signed.apk')).exists(),
-        hasUnsignedApk: await File(p.join(entity.path, 'rebuilt', 'game-translated-unsigned.apk')).exists(),
+        hasSignedApk: hasSignedApk,
+        hasUnsignedApk: hasUnsignedApk,
         translationFileCount: translationFileCount,
       ));
     }
@@ -659,7 +678,7 @@ class RenpyApkWorkspaceInfo {
   String get statusLabel {
     if (hasSignedApk) return '已内嵌翻译 · 已签名';
     if (hasUnsignedApk) return '已内嵌翻译 · 待签名';
-    if (translationFileCount > 0) return '已写入翻译 · 待重建';
+    if (translationFileCount > 0) return '含中文翻译脚本 · 待重建';
     return '原始 APK 副本';
   }
 }
