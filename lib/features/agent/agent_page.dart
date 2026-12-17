@@ -841,13 +841,31 @@ class AgentPageState extends ConsumerState<AgentPage> {
         ]).toList(),
       });
       final savedCheckpoint = await settingsRepository.loadAgentTaskCheckpoint('qa-$qaConversationId');
+      final totalQaBatches = (findings.length + 4) ~/ 5;
       final checkpointValid = savedCheckpoint != null &&
           savedCheckpoint['fingerprint'] == fingerprint &&
-          savedCheckpoint['suggestions'] is List;
-      final completedBatches = <int>{
-        if (checkpointValid && savedCheckpoint['completedBatches'] is List)
-          ...(savedCheckpoint['completedBatches'] as List).whereType<num>().map((value) => value.toInt()),
-      };
+          savedCheckpoint['suggestions'] is List &&
+          savedCheckpoint['completedBatchEntryIds'] is Map;
+      final completedBatches = <int>{};
+      if (checkpointValid && savedCheckpoint['completedBatches'] is List) {
+        final savedBatchEntries = Map<String, dynamic>.from(
+          savedCheckpoint['completedBatchEntryIds'] as Map,
+        );
+        for (final rawIndex in savedCheckpoint['completedBatches'] as List) {
+          if (rawIndex is! num) continue;
+          final batchIndex = rawIndex.toInt();
+          if (batchIndex < 0 || batchIndex >= totalQaBatches) continue;
+          final start = batchIndex * 5;
+          final end = (start + 5).clamp(0, findings.length).toInt();
+          final expectedIds = findings.sublist(start, end).map((item) => item.entry.id).toSet();
+          final rawIds = savedBatchEntries['$batchIndex'];
+          if (rawIds is! List) continue;
+          final storedIds = rawIds.whereType<String>().toSet();
+          if (storedIds.length == expectedIds.length && storedIds.containsAll(expectedIds)) {
+            completedBatches.add(batchIndex);
+          }
+        }
+      }
       if (checkpointValid) {
         final rawAssessments = savedCheckpoint['assessments'];
         if (rawAssessments is List) {
@@ -962,6 +980,14 @@ class AgentPageState extends ConsumerState<AgentPage> {
           'projectRoot': projectRootAtStart,
           'totalBatches': (findings.length + 4) ~/ 5,
           'completedBatches': completedBatches.toList()..sort(),
+          'completedBatchEntryIds': {
+            for (final batchIndex in completedBatches)
+              '$batchIndex': findings
+                  .skip(batchIndex * 5)
+                  .take(5)
+                  .map((item) => item.entry.id)
+                  .toList(),
+          },
           'assessments': assessments.map((item) => {
             'id': item.entry.id,
             'score': item.score,
@@ -988,6 +1014,15 @@ class AgentPageState extends ConsumerState<AgentPage> {
           }).toList(),
           if (verificationFingerprint != null) 'verificationFingerprint': verificationFingerprint,
           if (verificationCompletedBatches != null) 'verificationCompletedBatches': verificationCompletedBatches.toList()..sort(),
+          if (verificationCompletedBatches != null && verificationFingerprint != null)
+            'verificationBatchEntryIds': {
+              for (final batchIndex in verificationCompletedBatches)
+                '$batchIndex': suggestions
+                    .skip(batchIndex * 20)
+                    .take(20)
+                    .map((item) => item.entry.id)
+                    .toList(),
+            },
           if (approvedSuggestionIds != null) 'approvedSuggestionIds': approvedSuggestionIds.toList()..sort(),
           'updatedAt': DateTime.now().toIso8601String(),
         });
@@ -995,17 +1030,26 @@ class AgentPageState extends ConsumerState<AgentPage> {
 
       // Keep each request small; independently schedule a configurable
       // number of batches so QA throughput does not depend on translation concurrency.
-      final qaWindowSize = qaConcurrency * 5;
-      for (var offset = 0; offset < findings.length; offset += qaWindowSize) {
+      var activeQaConcurrency = qaConcurrency;
+      var offset = 0;
+      var rateLimitRecoveryAttempts = 0;
+      while (offset < findings.length) {
         if (!mounted || qaControl.isCancelled) throw StateError('AI 校对任务已取消');
+        final windowConcurrency = activeQaConcurrency;
+        final windowSize = windowConcurrency * 5;
         final remainingBatches = ((findings.length - offset) / 5).ceil();
         final offsets = List<int>.generate(
-          remainingBatches.clamp(0, qaConcurrency).toInt(),
+          remainingBatches.clamp(0, windowConcurrency).toInt(),
           (index) => offset + index * 5,
         ).where((value) => !completedBatches.contains(value ~/ 5)).toList();
-        if (offsets.isEmpty) continue;
+        if (offsets.isEmpty) {
+          offset += windowSize;
+          continue;
+        }
+        var rateLimitHitInWindow = false;
         final doneBefore = completedBatches.length * 5;
-        setState(() => _activeToolLabel = '并发 AI 校对中 $doneBefore / ${findings.length}（每次最多 $qaConcurrency 批）');
+        setState(() => _activeToolLabel =
+            '并发 AI 校对中 $doneBefore / ${findings.length}（当前并发 $windowConcurrency）');
         final results = await Future.wait(offsets.map(processQaBatch));
         if (qaControl.isCancelled) throw StateError('AI 校对任务已取消');
         Object? firstBatchError;
@@ -1017,11 +1061,33 @@ class AgentPageState extends ConsumerState<AgentPage> {
             assessments.addAll(result['assessments'] as List<AgentQualityAssessment>);
             completedBatches.add(batchIndex);
           } else {
+            final message = error.toString().toLowerCase();
+            if (message.contains('429') || message.contains('rate limit') ||
+                message.contains('too many requests')) {
+              rateLimitHitInWindow = true;
+            }
             firstBatchError ??= error;
           }
         }
         await saveQaCheckpoint();
-        if (firstBatchError != null) throw firstBatchError;
+        if (firstBatchError != null) {
+          if (rateLimitHitInWindow && rateLimitRecoveryAttempts < 2 && !qaControl.isCancelled) {
+            rateLimitRecoveryAttempts++;
+            activeQaConcurrency = activeQaConcurrency > 1
+                ? (activeQaConcurrency / 2).floor()
+                : 1;
+            if (mounted) {
+              setState(() => _activeToolLabel =
+                  '服务商触发限流，已将校对并发降至 $activeQaConcurrency，正在恢复失败批次…');
+            }
+            await Future<void>.delayed(Duration(seconds: 2 * rateLimitRecoveryAttempts));
+            continue; // Successful batches are checkpointed; only failed batches rerun.
+          }
+          throw firstBatchError;
+        }
+        rateLimitRecoveryAttempts = 0;
+        offset += windowSize;
+        if (activeQaConcurrency < qaConcurrency) activeQaConcurrency++;
       }
       if (autoApply && suggestions.isNotEmpty) {
         setState(() => _activeToolLabel = '正在进行第二轮独立语义与格式复核（并发 $qaConcurrency）');
@@ -1036,19 +1102,37 @@ class AgentPageState extends ConsumerState<AgentPage> {
           item.issue,
           item.explanation,
         ]).toList());
+        final totalVerificationBatches = (suggestions.length + 19) ~/ 20;
         final verificationStateValid = checkpointValid &&
-            savedCheckpoint['verificationFingerprint'] == verificationFingerprint;
-        final verificationCompletedBatches = <int>{
-          if (verificationStateValid && savedCheckpoint['verificationCompletedBatches'] is List)
-            ...(savedCheckpoint['verificationCompletedBatches'] as List)
-                .whereType<num>()
-                .map((value) => value.toInt()),
-        };
+            savedCheckpoint['verificationFingerprint'] == verificationFingerprint &&
+            savedCheckpoint['verificationBatchEntryIds'] is Map;
+        final verificationCompletedBatches = <int>{};
+        final currentSuggestionIds = suggestions.map((item) => item.entry.id).toSet();
         final approvedSuggestionIds = <String>{
           if (verificationStateValid && savedCheckpoint['approvedSuggestionIds'] is List)
             ...(savedCheckpoint['approvedSuggestionIds'] as List)
-                .map((value) => value.toString()),
+                .whereType<String>()
+                .where(currentSuggestionIds.contains),
         };
+        if (verificationStateValid && savedCheckpoint['verificationCompletedBatches'] is List) {
+          final savedVerificationEntries = Map<String, dynamic>.from(
+            savedCheckpoint['verificationBatchEntryIds'] as Map,
+          );
+          for (final rawIndex in savedCheckpoint['verificationCompletedBatches'] as List) {
+            if (rawIndex is! num) continue;
+            final batchIndex = rawIndex.toInt();
+            if (batchIndex < 0 || batchIndex >= totalVerificationBatches) continue;
+            final start = batchIndex * 20;
+            final end = (start + 20).clamp(0, suggestions.length).toInt();
+            final expectedIds = suggestions.sublist(start, end).map((item) => item.entry.id).toSet();
+            final rawIds = savedVerificationEntries['$batchIndex'];
+            if (rawIds is! List) continue;
+            final storedIds = rawIds.whereType<String>().toSet();
+            if (storedIds.length == expectedIds.length && storedIds.containsAll(expectedIds)) {
+              verificationCompletedBatches.add(batchIndex);
+            }
+          }
+        }
         Future<Map<String, Object?>> processVerificationBatch(int offset) async {
           if (qaControl.isCancelled) throw StateError('AI 校对任务已取消');
           final batchIndex = offset ~/ 20;
