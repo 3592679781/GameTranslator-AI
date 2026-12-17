@@ -184,7 +184,7 @@ class _TranslatedFilesPageState extends ConsumerState<TranslatedFilesPage> {
         );
         imported++;
       }
-      if (imported == 0) {
+      if (imported == 0 && incompleteSourceRows == 0) {
         throw StateError('没有匹配并导入任何译文（未匹配 $unmatched 条，其中重复原文无法安全判断 $ambiguous 条，受保护的手动修改 $protectedManual 条）。请确认当前项目已提取文本，并选择对应游戏的译文文件。');
       }
       final confirm = await showDialog<bool>(
