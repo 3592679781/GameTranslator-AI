@@ -241,7 +241,7 @@ class AgentPageState extends ConsumerState<AgentPage> {
       if (!mounted) return;
       setState(() {
         _modelLabel = '${settings.model} · ${settings.provider}';
-        _proofreadConcurrency = settings.proofreadConcurrency.clamp(1, 6).toInt();
+        _proofreadConcurrency = settings.currentModelProofreadConcurrency;
       });
     } catch (_) {
       if (mounted) setState(() => _modelLabel = '模型配置不可用');
@@ -254,12 +254,16 @@ class AgentPageState extends ConsumerState<AgentPage> {
     try {
       final repository = ref.read(settingsRepositoryProvider);
       final current = await repository.loadAgentModel();
+      final concurrencyByModel = Map<String, int>.from(
+        current.proofreadConcurrencyByModel,
+      )..[current.proofreadConcurrencyKey] = next;
       await repository.saveAgentModel(AgentModelSettings(
         provider: current.provider,
         model: current.model,
         apiKey: current.apiKey,
         baseUrl: current.baseUrl,
-        proofreadConcurrency: next,
+        proofreadConcurrency: current.proofreadConcurrency,
+        proofreadConcurrencyByModel: concurrencyByModel,
       ));
     } catch (error) {
       if (mounted) {
