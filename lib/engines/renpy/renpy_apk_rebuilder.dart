@@ -47,6 +47,7 @@ class RenpyApkRebuilder {
 
     final translationFiles = <File>[];
     final translationArchivePaths = <String>{};
+    final compiledTranslationArchivePaths = <String>{};
     var translationBytes = 0;
     await for (final entity in translations.list(recursive: true, followLinks: false)) {
       if (entity is! File || !(entity.path.toLowerCase().endsWith('.rpy') || entity.path.toLowerCase().endsWith('.rpym'))) continue;
@@ -66,6 +67,15 @@ class RenpyApkRebuilder {
         throw const FormatException('翻译文件数量或总大小超过安全上限。');
       }
       translationFiles.add(entity);
+      // Ren'Py prefers an existing compiled translation (.rpyc/.rpymc)
+      // over a newly-added source script in some archive/timestamp layouts.
+      // Remove only the exact compiled counterpart under tl/chinese so the
+      // game recompiles the translated .rpy/.rpym on first launch.
+      if (archivePath.toLowerCase().endsWith('.rpym')) {
+        compiledTranslationArchivePaths.add('${archivePath.substring(0, archivePath.length - 5)}.rpymc');
+      } else if (archivePath.toLowerCase().endsWith('.rpy')) {
+        compiledTranslationArchivePaths.add('${archivePath.substring(0, archivePath.length - 4)}.rpyc');
+      }
     }
     if (translationFiles.isEmpty) {
       throw StateError('tl/chinese 中没有可写入 APK 的 .rpy 翻译文件。');
@@ -79,6 +89,7 @@ class RenpyApkRebuilder {
     Archive? archive;
     var added = 0;
     var removedSignatures = 0;
+    var removedCompiledTranslations = 0;
     final nativeReports = <String>[];
     var nativeLibCount = 0;
     var nativeLibCompatible = 0;
@@ -103,10 +114,13 @@ class RenpyApkRebuilder {
           archive.removeFile(entry);
           removedSignatures++;
         } else if (translationArchivePaths.contains(normalizedEntryName)) {
-          // Replace an existing translation entry instead of appending a
-          // duplicate ZIP path. Duplicate APK entries are ambiguous: Android
-          // ZIP readers and Ren'Py may select the stale original translation.
+          // Replace an existing source translation instead of appending a duplicate.
           archive.removeFile(entry);
+        } else if (compiledTranslationArchivePaths.contains(normalizedEntryName)) {
+          // Drop stale compiled translation bytecode so Ren'Py cannot keep
+          // loading an older .rpyc/.rpymc instead of the newly-added source.
+          archive.removeFile(entry);
+          removedCompiledTranslations++;
         }
       }
 
@@ -134,6 +148,7 @@ class RenpyApkRebuilder {
         rebuiltBytes: outputLength,
         translationsAdded: added,
         signaturesRemoved: removedSignatures,
+        compiledTranslationsRemoved: removedCompiledTranslations,
         installable: false,
         nativeLibraryCount: nativeLibCount,
         nativeLibrary16KbCompatible: nativeLibCount > 0 && nativeLibCount == nativeLibCompatible,
@@ -184,6 +199,7 @@ class RenpyApkRebuildResult {
     required this.rebuiltBytes,
     required this.translationsAdded,
     required this.signaturesRemoved,
+    required this.compiledTranslationsRemoved,
     required this.installable,
     required this.note,
     required this.nativeLibraryCount,
@@ -196,6 +212,7 @@ class RenpyApkRebuildResult {
   final int rebuiltBytes;
   final int translationsAdded;
   final int signaturesRemoved;
+  final int compiledTranslationsRemoved;
 
   /// Always false until ZIP alignment, signing and verification are completed.
   final bool installable;
