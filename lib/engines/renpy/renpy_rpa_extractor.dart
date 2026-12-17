@@ -21,7 +21,7 @@ class RenpyRpaExtractor {
       final size = await f.length();
       final header = latin1.decode(await f.read(min(40, size)));
       final v3 = RegExp(r'^RPA-3\.0 ([0-9a-fA-F]{16}) ([0-9a-fA-F]{8})').firstMatch(header);
-      final v4Legacy = RegExp(r'^RPA-4\.0 ([0-9a-fA-F]{16})').firstMatch(header);
+      final v4Legacy = RegExp(r'^RPA-4\.0 ([0-9a-fA-F]{16}) ([0-9a-fA-F]{8})').firstMatch(header);
       final v2 = RegExp(r'^RPA-2\.0 ([0-9a-fA-F]{16})').firstMatch(header);
       late final int indexOffset, key;
       late final String version;
