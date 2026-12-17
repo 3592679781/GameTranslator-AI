@@ -27,6 +27,7 @@ class _ProjectsPageState extends ConsumerState<ProjectsPage> {
   File? renpyUnsignedApk;
   File? renpySignedApk;
   Map<String, dynamic>? renpySignatureResult;
+  bool renpyRpycBridgeAvailable = false;
 
   @override
   void initState() {
@@ -225,6 +226,7 @@ class _ProjectsPageState extends ConsumerState<ProjectsPage> {
   Future<void> _extractRenpyApk() async {
     if (busy) return;
     var shouldAutoExtractText = false;
+    renpyRpycBridgeAvailable = false;
     var rpycBridgeAvailable = false;
     String? rpycBridgeSummary;
     setState(() { busy = true; message = null; renpyApkReport = '等待选择 APK…'; });
@@ -294,6 +296,7 @@ class _ProjectsPageState extends ConsumerState<ProjectsPage> {
         const channel = MethodChannel('game_translator_ai/renpy');
         rpycBridgeSummary = await channel.invokeMethod<String>('extractRpycTranslations', {'workspace': workspace.path, 'language': 'chinese'});
         rpycBridgeAvailable = rpycBridgeSummary?.trim().isNotEmpty == true;
+        renpyRpycBridgeAvailable = rpycBridgeAvailable;
       } catch (error) {
         if (mounted) setState(() => renpyApkReport = '部分 .rpyc 未能自动反编译：$error；仍会尝试读取 APK 中已有的 .rpy 翻译脚本。');
       } finally {
@@ -336,6 +339,15 @@ class _ProjectsPageState extends ConsumerState<ProjectsPage> {
       if (translatedEntries.isEmpty ||
           !translatedEntries.any((entry) => entry.target?.trim().isNotEmpty == true)) {
         throw StateError('当前没有可写入 APK 的译文。请先完成文本提取和翻译。');
+      }
+      final compiledScriptCount = imported.extraction.rpycCount;
+      if (compiledScriptCount > 0 && !renpyRpycBridgeAvailable) {
+        throw StateError(
+          '检测到 $compiledScriptCount 个 .rpyc 编译脚本，但当前设备没有可用的 Ren’Py 反编译桥接。'
+          '目前只能翻译已提取的 .rpy 文件，不能保证游戏对白完整。'
+          '为避免生成看似成功、实际缺少大量译文的 APK，已阻止重建。'
+          '请先完成 .rpyc 解码支持，或使用包含可编辑 .rpy 源码的游戏版本。',
+        );
       }
       setState(() => renpyApkReport = '正在将已翻译文本合并到 APK 工作区脚本…');
       await ref.read(safGameProjectServiceProvider).writeBack(
