@@ -15,6 +15,8 @@ void main() {
       final archive = Archive()
         ..add(ArchiveFile.string('assets/x-game/game/tl/english.rpy', 'translate test strings:'))
         ..add(ArchiveFile.string('assets/x-game/game/script.rpyc', 'compiled'))
+        ..add(ArchiveFile.string('assets/x-game/game/module.rpymc', 'compiled module'))
+        ..add(ArchiveFile.string('assets/x-game/game/module.rpym', 'source module'))
         ..add(ArchiveFile.string('assets/x-game/game/data.rpa', 'archive'))
         ..add(ArchiveFile.string('assets/x-game/lib/arm64-v8a/librenpython.so', 'native'))
         ..add(ArchiveFile.string('classes.dex', 'dex'));
@@ -25,10 +27,14 @@ void main() {
       final result = await RenpyApkExtractor().extractScripts(apk, out);
       expect(result.rpyCount, 1);
       expect(result.rpycCount, 1);
+      expect(result.rpymcCount, 1);
+      expect(result.rpymCount, 1);
       expect(result.rpaCount, 1);
-      expect(result.files.length, 3);
+      expect(result.files.length, 5);
       expect(await File('${out.path}/game/tl/english.rpy').readAsString(),
           'translate test strings:');
+      expect(await File('${out.path}/game/module.rpymc').readAsString(), 'compiled module');
+      expect(await File('${out.path}/game/module.rpym').readAsString(), 'source module');
       expect(await File('${out.path}/classes.dex').exists(), isFalse);
     });
 
