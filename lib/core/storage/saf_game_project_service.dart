@@ -482,6 +482,38 @@ class SafGameProjectService {
       final archive = archives[i];
       final metadata = sealedInspection[archive.path];
       final sealedCount = metadata?['sealedCount'];
+      final scriptCount = metadata?['scriptCount'];
+      // A sealed RPA-4.0 archive containing no script members is a valid
+      // no-op for translation. Keep the original archive byte-for-byte and
+      // record an empty extraction result so APK rebuild can preserve it.
+      // Do not apply this shortcut when inspection reported an error: an
+      // unknown/incompletely inspected archive must fail closed.
+      if (metadata?['format'] == 'RPA-4.0' &&
+          metadata?['error'] == null &&
+          scriptCount == 0 &&
+          sealedCount == 0) {
+        final base = p.basenameWithoutExtension(archive.path);
+        final output = Directory(p.join(archive.parent.path, '${base}_unpacked'));
+        if (await output.exists()) {
+          failures.add((
+            archive: archive,
+            error: '输出目录已存在，未覆盖旧数据：${output.path}',
+          ));
+          continue;
+        }
+        await output.create(recursive: true);
+        results.add(RenpyRpaBatchItem(
+          archive: archive,
+          directory: output,
+          extraction: const RenpyRpaExtractionResult(
+            version: '4.0-sealed-no-scripts',
+            files: [],
+            totalBytes: 0,
+          ),
+        ));
+        onProgress?.call(i + 1, archives.length, '${p.basename(archive.path)}：无脚本成员，保留原归档');
+        continue;
+      }
       if (metadata?['format'] == 'RPA-4.0' && sealedCount is int && sealedCount > 0) {
         final names = metadata?['scriptNames'] is List
             ? (metadata!['scriptNames'] as List).whereType<String>().take(20).toList()
