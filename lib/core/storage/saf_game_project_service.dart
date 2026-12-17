@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 import 'dart:isolate';
 import 'dart:typed_data';
@@ -5,6 +6,7 @@ import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:saf/saf.dart';
+import 'package:flutter/services.dart';
 import '../../engines/engine_adapter.dart';
 import '../../engines/rpgmaker/rpgmaker_adapter.dart';
 import '../../engines/renpy/renpy_adapter.dart';
@@ -453,8 +455,48 @@ class SafGameProjectService {
     }
     final results = <RenpyRpaBatchItem>[];
     final failures = <({File archive, String error})>[];
+    final sealedInspection = <String, Map<String, dynamic>>{};
+    // The embedded rpycdec bridge can read the sealed RPA-4.0 JSON file table
+    // without touching encrypted member bytes. If unavailable, the restricted
+    // Dart parser still rejects sealed archives safely.
+    try {
+      final raw = await const MethodChannel('game_translator_ai/renpy')
+          .invokeMethod<String>('inspectRpaArchives', {
+        'archivePaths': archives.map((archive) => archive.path).toList(),
+      });
+      final decoded = raw == null ? null : jsonDecode(raw);
+      if (decoded is List) {
+        for (final value in decoded) {
+          if (value is Map) {
+            final record = Map<String, dynamic>.from(value);
+            final path = record['path'];
+            if (path is String) sealedInspection[path] = record;
+          }
+        }
+      }
+    } catch (_) {
+      // Inspection is an enhancement, never a reason to block legacy RPA
+      // extraction. The Dart parser remains the authoritative safe fallback.
+    }
     for (var i = 0; i < archives.length; i++) {
       final archive = archives[i];
+      final metadata = sealedInspection[archive.path];
+      final sealedCount = metadata?['sealedCount'];
+      if (metadata?['format'] == 'RPA-4.0' && sealedCount is int && sealedCount > 0) {
+        final names = metadata?['scriptNames'] is List
+            ? (metadata!['scriptNames'] as List).whereType<String>().take(20).toList()
+            : <String>[];
+        final more = (metadata?['scriptCount'] is int && (metadata!['scriptCount'] as int) > names.length)
+            ? '；另有未显示条目'
+            : '';
+        failures.add((
+          archive: archive,
+          error: '检测到密封 RPA-4.0：索引可读取，发现 $sealedCount 个加密脚本成员。未提取密文，也未修改归档。\n'
+              '脚本清单：${names.join('、')}$more\n'
+              '当前缺少游戏专属解密密钥，不能生成可用脚本；APK 重建将被阻止。',
+        ));
+        continue;
+      }
       final base = p.basenameWithoutExtension(archive.path);
       final output = Directory(p.join(archive.parent.path, '${base}_unpacked'));
       if (await output.exists()) {
