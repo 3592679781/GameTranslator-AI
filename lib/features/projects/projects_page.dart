@@ -225,6 +225,15 @@ class _ProjectsPageState extends ConsumerState<ProjectsPage> {
     );
   }
 
+  Future<int> _countRenpyCompiledScripts(Directory workspace) async {
+    var count = 0;
+    await for (final entity in workspace.list(recursive: true, followLinks: false)) {
+      if (entity is! File) continue;
+      final lower = entity.path.toLowerCase();
+      if (lower.endsWith('.rpyc') || lower.endsWith('.rpymc')) count++;
+    }
+    return count;
+  }
   Future<void> _extractRenpyApk() async {
     if (busy) return;
     var shouldAutoExtractText = false;
@@ -298,6 +307,9 @@ class _ProjectsPageState extends ConsumerState<ProjectsPage> {
       } catch (error) {
         if (mounted) setState(() => renpyApkReport = 'RPA 自动解包提示：$error；继续提取现有脚本。');
       }
+      // Count the actual workspace after all RPA attempts. This includes
+      // .rpyc/.rpymc files from both APK assets and successfully unpacked RPAs.
+      renpyRpaRpycCount = await _countRenpyCompiledScripts(workspace);
       try {
         const channel = MethodChannel('game_translator_ai/renpy');
         rpycBridgeSummary = await channel.invokeMethod<String>('extractRpycTranslations', {'workspace': workspace.path, 'language': 'chinese'});
@@ -307,12 +319,15 @@ class _ProjectsPageState extends ConsumerState<ProjectsPage> {
         }
         rpycStats = Map<String, dynamic>.from(decoded);
         final filesProcessed = (rpycStats!['filesProcessed'] as num?)?.toInt() ?? 0;
-        final compiledCount = (renpyApkImport?.extraction.rpycCount ?? 0) + renpyRpaRpycCount;
-        // A non-empty JSON response only proves that Python ran. It does not
-        // prove that any compiled script was decoded. Fail closed for .rpyc APKs.
-        rpycBridgeAvailable = compiledCount == 0 || filesProcessed > 0;
+        final warnings = (rpycStats!['warnings'] as List?)?.whereType<String>().toList() ?? const <String>[];
+        final failedFiles = warnings.where((warning) => warning.contains('Failed to process')).toList();
+        final compiledCount = renpyRpaRpycCount;
+        // rpycdec reports the number of matching .rpyc/.rpymc files it tried.
+        // Require full file-count coverage and no per-file decode failures.
+        rpycBridgeAvailable = compiledCount == 0 ||
+            (filesProcessed >= compiledCount && failedFiles.isEmpty);
         if (!rpycBridgeAvailable) {
-          throw StateError('rpycdec 已返回结果，但 filesProcessed=0；没有确认任何编译脚本被成功解码。');
+          throw StateError('rpycdec 处理统计与工作区编译脚本数量不匹配，或存在单文件解码错误；不能确认完整提取。');
         }
         renpyRpycBridgeAvailable = rpycBridgeAvailable;
       } catch (error) {
@@ -331,7 +346,7 @@ class _ProjectsPageState extends ConsumerState<ProjectsPage> {
           if (rpycBridgeAvailable && rpycStats != null) 'rpycdec 实际处理：${rpycStats!['filesProcessed'] ?? 0} 个文件；发现对白 ${rpycStats!['dialoguesFound'] ?? 0} 条、字符串 ${rpycStats!['stringsFound'] ?? 0} 条；写入对白 ${rpycStats!['dialoguesWritten'] ?? 0} 条、字符串 ${rpycStats!['stringsWritten'] ?? 0} 条。',
           if (rpycBridgeError != null) '编译脚本解码未通过检查：$rpycBridgeError',
           '可翻译条目：$extractedCount',
-          if (compiledCount > 0 && !rpycBridgeAvailable) '检测到 $compiledCount 个 .rpyc 编译脚本，但没有确认 rpycdec 实际处理了任何文件；这些编译对白不能视为已提取。',
+          if (compiledCount > 0 && !rpycBridgeAvailable) '检测到 $compiledCount 个 .rpyc/.rpymc 编译脚本，但 rpycdec 未能确认全部处理成功；这些编译对白不能视为完整提取。',
           if (extractedCount == 0) '没有生成可翻译的 .rpy 模板。当前 APK 不能视为已完成文本提取；请勿直接重建并安装，避免得到没有译文的 APK。',
           if (extractedCount > 0 && compiledCount > 0 && !rpycBridgeAvailable) '当前只会翻译已提取到的 .rpy 文本，编译对白覆盖不完整；重建已被安全锁阻止。',
           if (extractedCount > 0 && (compiledCount == 0 || rpycBridgeAvailable)) '可以开始翻译；完成后再重建并签名 APK。',
@@ -361,7 +376,7 @@ class _ProjectsPageState extends ConsumerState<ProjectsPage> {
           !translatedEntries.any((entry) => entry.target?.trim().isNotEmpty == true)) {
         throw StateError('当前没有可写入 APK 的译文。请先完成文本提取和翻译。');
       }
-      final compiledScriptCount = imported.extraction.rpycCount + renpyRpaRpycCount;
+      final compiledScriptCount = renpyRpaRpycCount;
       if (compiledScriptCount > 0 && !renpyRpycBridgeAvailable) {
         throw StateError(
           '检测到 $compiledScriptCount 个 .rpyc 编译脚本，但没有确认 rpycdec 实际处理成功。'
