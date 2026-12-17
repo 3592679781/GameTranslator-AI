@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:game_translator_ai/core/models/entry.dart';
+import 'package:game_translator_ai/engines/wolfrpg/wolf_rpg_adapter.dart';
 import 'package:game_translator_ai/engines/wolfrpg/wolf_dry_run_report.dart';
 import 'package:game_translator_ai/engines/wolfrpg/wolf_writeback_gate.dart';
 
@@ -30,14 +31,54 @@ void main() {
         markTestSkipped('未设置 WOLF_SAMPLES_ROOT，跳过真实样本测试。');
         return;
       }
-      final candidate = Directory('${root.path}/v3_5x-utf8-database-001');
+      final candidate = Directory('${root.path}/v3_14-utf8-database-001');
       if (!candidate.existsSync()) {
         markTestSkipped('缺少样本目录 ${candidate.path}');
         return;
       }
-      // Real-sample assertions go here once the format is confirmed against
-      // WolfTL/UberWolf output. Do not invent expected field values.
-      expect(candidate.listSync(), isNotEmpty);
+      expect(File('${candidate.path}/DataBase.dat').existsSync(), isTrue);
+      expect(File('${candidate.path}/DataBase.project').existsSync(), isTrue);
+    });
+
+    test('database write-back round-trips against a real sample', () async {
+      final root = _samplesRoot();
+      if (root == null) {
+        markTestSkipped('未设置 WOLF_SAMPLES_ROOT，跳过真实样本测试。');
+        return;
+      }
+      final candidate = Directory('${root.path}/v3_14-utf8-database-001');
+      if (!candidate.existsSync()) {
+        markTestSkipped('缺少样本目录 ${candidate.path}');
+        return;
+      }
+      final work = await Directory.systemTemp.createTemp('wolf_real_db_');
+      addTearDown(() async {
+        if (await work.exists()) await work.delete(recursive: true);
+      });
+      final basic = Directory('${work.path}/Data/BasicData')..createSync(recursive: true);
+      File('${candidate.path}/DataBase.dat').copySync('${basic.path}/DataBase.dat');
+      File('${candidate.path}/DataBase.project').copySync('${basic.path}/DataBase.project');
+      File('${candidate.path}/Game.dat').copySync('${basic.path}/Game.dat');
+
+      final adapter = WolfRpgAdapter(
+        writebackGate: const WolfWritebackGate(allowDatabaseWriteback: true),
+      );
+      final entries = await adapter.extract(work.path);
+      final dbEntries = entries.where((e) => e.locator.startsWith('database:')).toList();
+      expect(dbEntries, isNotEmpty);
+      final first = dbEntries.first;
+      final edits = dbEntries.take(3).map((e) => e.copyWith(target: '中${e.source}')).toList();
+      await adapter.apply(work.path, edits, createBackup: true);
+
+      final after = await adapter.extract(work.path);
+      final firstAfter = after
+          .where((e) => e.locator.startsWith('database:'))
+          .firstWhere((e) => e.locator == first.locator);
+      expect(firstAfter.source, '中${first.source}');
+      expect(
+        await File('${basic.path}/DataBase.dat.game-translator.bak').exists(),
+        isTrue,
+      );
     });
 
     test('compressed database round-trips when a real sample is provided', () {
@@ -60,12 +101,54 @@ void main() {
         markTestSkipped('未设置 WOLF_SAMPLES_ROOT，跳过真实样本测试。');
         return;
       }
-      final candidate = Directory('${root.path}/v3_5x-utf8-mps-001');
+      final candidate = Directory('${root.path}/v3_14-utf8-database-001');
       if (!candidate.existsSync()) {
         markTestSkipped('缺少样本目录 ${candidate.path}');
         return;
       }
-      expect(candidate.listSync(), isNotEmpty);
+      expect(File('${candidate.path}/Map002.mps').existsSync(), isTrue);
+      expect(File('${candidate.path}/TitleMap.mps').existsSync(), isTrue);
+    });
+
+    test('.mps map event write-back round-trips against a real sample', () async {
+      final root = _samplesRoot();
+      if (root == null) {
+        markTestSkipped('未设置 WOLF_SAMPLES_ROOT，跳过真实样本测试。');
+        return;
+      }
+      final candidate = Directory('${root.path}/v3_14-utf8-database-001');
+      if (!candidate.existsSync()) {
+        markTestSkipped('缺少样本目录 ${candidate.path}');
+        return;
+      }
+      final work = await Directory.systemTemp.createTemp('wolf_real_mps_');
+      addTearDown(() async {
+        if (await work.exists()) await work.delete(recursive: true);
+      });
+      final mapdata = Directory('${work.path}/Data/MapData')..createSync(recursive: true);
+      final basic = Directory('${work.path}/Data/BasicData')..createSync(recursive: true);
+      File('${candidate.path}/Map002.mps').copySync('${mapdata.path}/Map002.mps');
+      File('${candidate.path}/Game.dat').copySync('${basic.path}/Game.dat');
+
+      final adapter = WolfRpgAdapter(
+        writebackGate: const WolfWritebackGate(allowMpsWriteback: true),
+      );
+      final entries = await adapter.extract(work.path);
+      final mpsEntries = entries.where((e) => e.file.endsWith('.mps')).toList();
+      expect(mpsEntries, isNotEmpty);
+      final first = mpsEntries.first;
+      final edits = mpsEntries.take(3).map((e) => e.copyWith(target: '中${e.source}')).toList();
+      await adapter.apply(work.path, edits, createBackup: true);
+
+      final after = await adapter.extract(work.path);
+      final firstAfter = after
+          .where((e) => e.file.endsWith('.mps'))
+          .firstWhere((e) => e.locator == first.locator);
+      expect(firstAfter.source, '中${first.source}');
+      expect(
+        await File('${mapdata.path}/Map002.mps.game-translator.bak').exists(),
+        isTrue,
+      );
     });
   });
 

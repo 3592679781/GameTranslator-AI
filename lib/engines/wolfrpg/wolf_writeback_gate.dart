@@ -59,7 +59,7 @@ class WolfWritebackGate {
     if (entry.locator.startsWith('database:')) {
       if (!allowDatabaseWriteback) {
         throw const WolfWritebackBlocked(
-          'database_writeback: 数据库写回默认关闭（需真实样本）。',
+          'database_writeback: 数据库写回默认关闭（已实现，需显式启用 allowDatabaseWriteback）。',
         );
       }
       return;

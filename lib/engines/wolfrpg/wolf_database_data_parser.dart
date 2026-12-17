@@ -105,9 +105,11 @@ class WolfDatabaseDataParser {
           final fieldNames = fieldIndexes.map((index) => schema.properties[index]).toList(growable: false);
           final isTranslatable = fieldIndexes.isNotEmpty &&
               fieldIndexes.every((index) => schema.fieldTypes[index] == 0);
-          final source = cursor.readString();
+          final span = cursor.readStringWithSpan();
           values.add(WolfDatabaseStringValue(
-            source: source,
+            source: span.value,
+            byteOffset: span.byteOffset,
+            byteLength: span.byteLength,
             typeIndex: typeIndex,
             recordIndex: recordIndex,
             stringIndex: stringIndex,
@@ -141,13 +143,16 @@ class WolfDatabaseDataParser {
     if (!cursor.isAtEnd) {
       throw FormatException('Unexpected trailing bytes in WOLF database .dat (${cursor.remaining} bytes).');
     }
-    return WolfDatabaseData(types: List.unmodifiable(parsedTypes));
+    return WolfDatabaseData(types: List.unmodifiable(parsedTypes), utf8Encoded: bytes[6] == 0x55);
   }
 }
 
 class WolfDatabaseData {
-  const WolfDatabaseData({required this.types});
+  const WolfDatabaseData({required this.types, required this.utf8Encoded});
   final List<WolfDatabaseDataType> types;
+  /// True when the .dat header used the UTF-8 marker (0x55); false for
+  /// Shift-JIS/CP932 (0x54). Write-back must re-encode with the same codec.
+  final bool utf8Encoded;
 
   Iterable<WolfDatabaseStringValue> get stringValues sync* {
     for (final type in types) {
@@ -194,6 +199,8 @@ class WolfDatabaseStringValue {
     required this.fieldNames,
     required this.isTranslatable,
     required this.context,
+    required this.byteOffset,
+    required this.byteLength,
   });
 
   final String source;
@@ -204,6 +211,10 @@ class WolfDatabaseStringValue {
   final List<String> fieldNames;
   final bool isTranslatable;
   final String context;
+  /// Offset of the four-byte string length prefix in the original file.
+  final int byteOffset;
+  /// Total byte span: four-byte length prefix plus the length bytes.
+  final int byteLength;
 
   String get locator => 'type:$typeIndex/record:$recordIndex/string:$stringIndex';
 }
@@ -244,7 +255,8 @@ class _DatabaseCursor {
     return count;
   }
 
-  String readString() {
+  ({String value, int byteOffset, int byteLength}) readStringWithSpan() {
+    final byteOffset = offset;
     final length = readCount(WolfDatabaseDataParser.maxStringBytes, 'string byte');
     if (length == 0) {
       throw const FormatException('Invalid empty-length WOLF database .dat string.');
@@ -259,17 +271,22 @@ class _DatabaseCursor {
     if (raw.contains(0)) {
       throw FormatException('Embedded NUL in WOLF database .dat string near byte ${offset - length}.');
     }
+    String value;
     if (utf8Encoded) {
       try {
-        return utf8.decode(raw, allowMalformed: false);
+        value = utf8.decode(raw, allowMalformed: false);
       } on FormatException {
         throw FormatException('Invalid UTF-8 in WOLF database .dat string near byte ${offset - length}.');
       }
+    } else {
+      try {
+        value = shiftJis.decode(raw);
+      } on FormatException {
+        throw FormatException('Invalid Shift-JIS/CP932 in WOLF database .dat string near byte ${offset - length}.');
+      }
     }
-    try {
-      return shiftJis.decode(raw);
-    } on FormatException {
-      throw FormatException('Invalid Shift-JIS/CP932 in WOLF database .dat string near byte ${offset - length}.');
-    }
+    return (value: value, byteOffset: byteOffset, byteLength: 4 + length);
   }
+
+  String readString() => readStringWithSpan().value;
 }

@@ -2,14 +2,14 @@
 
 Status: a bounded `CommonEvent.dat` parser handles the legacy uncompressed layout and the WOLF 3.5+ LZ4-wrapped layout. The 3.5+ wrapper is decoded as a bounded raw LZ4 block after the preserved 12-byte prefix; the newer route-extension byte count is validated and skipped. Command-101 strings support guarded write-back with stale-source checks, backups and re-parse verification for both legacy and 3.5+ LZ4 files: the compressed path recompresses the patched tail and rewrites the two size fields. Loose UTF-8 `.txt` and Shift-JIS/CP932 `.txt` are extracted and written back with their original encoding preserved. Legacy uncompressed database `.dat` files are decoded in both UTF-8 and Shift-JIS/CP932.
 
-The following four lanes are **blocked pending real samples** and must not be implemented from memory or synthetic bytes:
+Real-sample status (validated against a WOLF v3.14 game, 妹相随～黑白世界的缤纷冒险～2):
 
-1. database write-back — needs `*.project` + `*.dat` real files.
-2. compressed database write-back — needs WOLF 3.5+ `0xc4` container samples.
-3. `.mps` map event write-back — needs real map files with dialogue/choices.
-4. `.wolf` archive rebuild — not planned; the sanctioned path is a patch/overlay `Data/` directory.
+1. database write-back — **unblocked**. `wolf_database_data_parser.dart` records each string's byte span and `wolf_rpg_adapter.dart` splices 101/102-adjacent database text fields with stale-source checks, re-parse verification, backup and atomic rename. Real `.project`+`.dat` round-trip passes.
+2. `.mps` map event write-back — **unblocked**. `wolf_mps_parser.dart` parses header/mapdata/events/pages/commands and records string byte spans; write-back splices only 101 (message) / 102 (choices) command strings and leaves 103 comment, 122 SetString, 140 sound, 150 picture, 210/212/213 call/label and 250 database strings untouched.
+3. compressed database write-back — **still blocked**; needs a WOLF 3.5+ `0xc4` container sample.
+4. `.wolf` archive rebuild — **not planned**; the sanctioned path is a patch/overlay `Data/` directory.
 
-Unblock criteria and the exact sample checklist live in `docs/WOLF_SAMPLE_COLLECTION.md`. Until a lane is unblocked it is enforced fail-closed by `wolf_writeback_gate.dart` (off by default, explicit opt-in per lane), and `wolf_dry_run_report.dart` provides a read-only diff so translators can review a would-be write without touching disk.
+The remaining blocked lanes are enforced fail-closed by `wolf_writeback_gate.dart` (off by default, explicit opt-in per lane), and `wolf_dry_run_report.dart` provides a read-only diff. Unblock criteria and the sample checklist live in `docs/WOLF_SAMPLE_COLLECTION.md`.
 
 ## File families
 

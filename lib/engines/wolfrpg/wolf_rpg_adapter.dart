@@ -13,6 +13,7 @@ import '../engine_adapter.dart';
 import 'wolf_common_event_parser.dart';
 import 'wolf_database_data_parser.dart';
 import 'wolf_database_project_parser.dart';
+import 'wolf_mps_parser.dart';
 import 'wolf_writeback_gate.dart';
 
 /// Conservative first-stage WOLF RPG Editor adapter.
@@ -29,6 +30,7 @@ class WolfRpgAdapter implements EngineAdapter {
   final WolfCommonEventParser _commonEventParser = const WolfCommonEventParser();
   final WolfDatabaseProjectParser _databaseProjectParser = const WolfDatabaseProjectParser();
   final WolfDatabaseDataParser _databaseDataParser = const WolfDatabaseDataParser();
+  final WolfMpsParser _mpsParser = const WolfMpsParser();
 
   @override
   String get id => 'wolfrpg';
@@ -84,6 +86,12 @@ class WolfRpgAdapter implements EngineAdapter {
     final lower = relative.replaceAll('\\', '/').toLowerCase();
     return lower == 'basicdata/commonevent.dat' ||
         lower.endsWith('/basicdata/commonevent.dat');
+  }
+
+  bool _isMpsFile(String relative) {
+    final lower = relative.replaceAll('\\', '/').toLowerCase();
+    return lower.endsWith('.mps') &&
+        (lower.startsWith('mapdata/') || lower.contains('/mapdata/'));
   }
 
   @override
@@ -142,6 +150,26 @@ class WolfRpgAdapter implements EngineAdapter {
     await for (final entity in root.list(recursive: true, followLinks: false)) {
       if (entity is! File) continue;
       final relative = p.relative(entity.path, from: root.path);
+      if (_isMpsFile(relative)) {
+        try {
+          final parsed = _mpsParser.parse(
+            Uint8List.fromList(await entity.readAsBytes()),
+          );
+          for (final text in parsed.strings) {
+            if (text.source.trim().isEmpty) continue;
+            result.add(TranslationEntry(
+              id: sha1.convert(utf8.encode('wolfrpg|$relative|${text.locator}')).toString(),
+              file: relative,
+              locator: text.locator,
+              source: text.source,
+              context: 'WOLF RPG .mps / event ${text.eventId} / ${parsed.title}',
+            ));
+          }
+        } on FormatException catch (error) {
+          unsupportedCommonEvents.add('$relative：${error.message}');
+        }
+        continue;
+      }
       if (_isCommonEventFile(relative)) {
         try {
           final parsed = _commonEventParser.parse(
@@ -236,15 +264,39 @@ class WolfRpgAdapter implements EngineAdapter {
     if (await File(p.join(directoryUri, '.game-translator', 'wolf-archives.txt')).exists()) {
       throw const FormatException('检测到 WOLF RPG .wolf 封包；当前版本不支持封包写回，已拒绝修改。');
     }
+    final databaseEntries = <TranslationEntry>[];
+    final mpsEntries = <TranslationEntry>[];
     final grouped = <String, List<TranslationEntry>>{};
     for (final entry in entries.where((entry) => entry.target?.isNotEmpty == true)) {
       // Fail closed first: any gated or unimplemented format raises before we
       // touch the filesystem. Enabling a lane is an explicit opt-in.
       _writebackGate.assertWritable(entry);
+      if (entry.locator.startsWith('database:')) {
+        databaseEntries.add(entry);
+        continue;
+      }
+      if (_isMpsFile(entry.file)) {
+        mpsEntries.add(entry);
+        continue;
+      }
       if (!_isSupportedText(entry.file) && !_isCommonEventFile(entry.file)) {
         throw FormatException('当前 WOLF RPG 阶段不支持写回此文件：${entry.file}');
       }
       grouped.putIfAbsent(entry.file, () => []).add(entry);
+    }
+    if (databaseEntries.isNotEmpty) {
+      await _applyDatabaseEntries(
+        directoryUri,
+        databaseEntries,
+        createBackup: createBackup,
+      );
+    }
+    if (mpsEntries.isNotEmpty) {
+      await _applyMpsEntries(
+        directoryUri,
+        mpsEntries,
+        createBackup: createBackup,
+      );
     }
 
     final root = Directory(directoryUri);
@@ -307,6 +359,237 @@ class WolfRpgAdapter implements EngineAdapter {
           : utf8.decode(hasBom ? checkBytes.sublist(3) : checkBytes);
       if (decodedCheck != updated) throw const FormatException('WOLF RPG 临时文件校验失败。');
       await temp.rename(file.path);
+    }
+  }
+
+  Future<void> _applyMpsEntries(
+    String directoryUri,
+    List<TranslationEntry> entries, {
+    required bool createBackup,
+  }) async {
+    final grouped = <String, List<TranslationEntry>>{};
+    for (final entry in entries) {
+      final relative = p.normalize(entry.file);
+      if (p.isAbsolute(relative) || relative == '..' ||
+          relative.startsWith('..${p.separator}')) {
+        throw FormatException('WOLF .mps 文件路径无效：${entry.file}');
+      }
+      grouped.putIfAbsent(relative, () => []).add(entry);
+    }
+    final root = Directory(directoryUri);
+    for (final group in grouped.entries) {
+      final mpsFile = File(p.join(root.path, group.key));
+      if (!await mpsFile.exists()) {
+        throw FileSystemException('待写回 .mps 文件不存在', group.key);
+      }
+      final originalBytes = await mpsFile.readAsBytes();
+      final parsed = _mpsParser.parse(Uint8List.fromList(originalBytes));
+      final byLocator = <String, WolfMpsString>{};
+      for (final value in parsed.strings) {
+        byLocator[value.locator] = value;
+      }
+      final patches = <({int offset, int length, String locator, String target, List<int> bytes})>[];
+      final seen = <String>{};
+      for (final entry in group.value) {
+        if (!seen.add(entry.locator)) {
+          throw FormatException('WOLF .mps 重复定位符：${entry.locator}');
+        }
+        final value = byLocator[entry.locator];
+        if (value == null) {
+          throw FormatException('WOLF .mps 定位符不存在：${entry.locator}');
+        }
+        if (value.source != entry.source) {
+          throw FormatException('WOLF .mps 原文已变化，拒绝覆盖：${entry.locator}');
+        }
+        final target = entry.target!;
+        if (target.codeUnits.contains(0)) {
+          throw FormatException('WOLF .mps 译文不能包含 NUL：${entry.locator}');
+        }
+        final encoded = utf8.encode(target);
+        final length = encoded.length + 1;
+        if (length > WolfMpsParser.maxStringBytes) {
+          throw FormatException('WOLF .mps 译文超过安全上限：${entry.locator}');
+        }
+        patches.add((
+          offset: value.byteOffset,
+          length: value.byteLength,
+          locator: entry.locator,
+          target: target,
+          bytes: <int>[
+            ..._u32Bytes(length),
+            ...encoded,
+            0,
+          ],
+        ));
+      }
+      patches.sort((a, b) => b.offset.compareTo(a.offset));
+      final updated = <int>[...originalBytes];
+      var previousStart = originalBytes.length + 1;
+      for (final patch in patches) {
+        if (patch.offset + patch.length > previousStart) {
+          throw FormatException('WOLF .mps 字符串区间重叠：${patch.locator}');
+        }
+        updated.replaceRange(
+          patch.offset,
+          patch.offset + patch.length,
+          patch.bytes,
+        );
+        previousStart = patch.offset;
+      }
+      final verified = _mpsParser.parse(Uint8List.fromList(updated));
+      final verifiedByLocator = <String, WolfMpsString>{};
+      for (final value in verified.strings) {
+        verifiedByLocator[value.locator] = value;
+      }
+      for (final patch in patches) {
+        final value = verifiedByLocator[patch.locator];
+        if (value == null || value.source != patch.target) {
+          throw FormatException('WOLF .mps 写回后校验失败：${patch.locator}');
+        }
+      }
+      final backup = File('${mpsFile.path}.game-translator.bak');
+      if (createBackup && !await backup.exists()) {
+        await backup.writeAsBytes(originalBytes, flush: true);
+      }
+      final temp = File('${mpsFile.path}.game-translator.tmp');
+      try {
+        await temp.writeAsBytes(updated, flush: true);
+        final check = await temp.readAsBytes();
+        _mpsParser.parse(Uint8List.fromList(check));
+        await temp.rename(mpsFile.path);
+      } catch (_) {
+        if (await temp.exists()) await temp.delete();
+        rethrow;
+      }
+    }
+  }
+
+  Future<void> _applyDatabaseEntries(
+    String directoryUri,
+    List<TranslationEntry> entries, {
+    required bool createBackup,
+  }) async {
+    // Group entries by their .dat file. Each locator is
+    // `database:type:X/record:Y/string:Z`; the paired .project sits beside it.
+    final grouped = <String, List<TranslationEntry>>{};
+    for (final entry in entries) {
+      final relative = p.normalize(entry.file);
+      if (p.isAbsolute(relative) || relative == '..' ||
+          relative.startsWith('..${p.separator}')) {
+        throw FormatException('WOLF 数据库文件路径无效：${entry.file}');
+      }
+      grouped.putIfAbsent(relative, () => []).add(entry);
+    }
+    final root = Directory(directoryUri);
+    for (final group in grouped.entries) {
+      final datFile = File(p.join(root.path, group.key));
+      if (!await datFile.exists()) {
+        throw FileSystemException('待写回数据库文件不存在', group.key);
+      }
+      final projectFile = File(datFile.path.replaceFirst(RegExp(r'\.dat$'), '.project'));
+      if (!await projectFile.exists()) {
+        throw FormatException('缺少配套 .project 文件：${projectFile.path}');
+      }
+      final schema = _databaseProjectParser.parse(
+        Uint8List.fromList(await projectFile.readAsBytes()),
+      );
+      final originalBytes = await datFile.readAsBytes();
+      final parsed = _databaseDataParser.parse(
+        Uint8List.fromList(originalBytes),
+        schema,
+      );
+      final byLocator = <String, WolfDatabaseStringValue>{};
+      for (final value in parsed.stringValues) {
+        byLocator[value.locator] = value;
+      }
+      final patches = <({int offset, int length, String locator, String target, List<int> bytes})>[];
+      final seen = <String>{};
+      for (final entry in group.value) {
+        final suffix = entry.locator.startsWith('database:')
+            ? entry.locator.substring('database:'.length)
+            : entry.locator;
+        if (!seen.add(suffix)) {
+          throw FormatException('WOLF 数据库重复定位符：${entry.locator}');
+        }
+        final value = byLocator[suffix];
+        if (value == null) {
+          throw FormatException('WOLF 数据库定位符不存在：${entry.locator}');
+        }
+        if (value.source != entry.source) {
+          throw FormatException('WOLF 数据库原文已变化，拒绝覆盖：${entry.locator}');
+        }
+        if (!value.isTranslatable) {
+          throw FormatException('WOLF 数据库字段不可翻译，拒绝覆盖：${entry.locator}');
+        }
+        final target = entry.target!;
+        if (target.codeUnits.contains(0)) {
+          throw FormatException('WOLF 数据库译文不能包含 NUL：${entry.locator}');
+        }
+        final encoded = parsed.utf8Encoded
+            ? utf8.encode(target)
+            : shiftJis.encode(target);
+        final length = encoded.length + 1;
+        if (length > WolfDatabaseDataParser.maxStringBytes) {
+          throw FormatException('WOLF 数据库译文超过安全上限：${entry.locator}');
+        }
+        patches.add((
+          offset: value.byteOffset,
+          length: value.byteLength,
+          locator: entry.locator,
+          target: target,
+          bytes: <int>[
+            ..._u32Bytes(length),
+            ...encoded,
+            0,
+          ],
+        ));
+      }
+      patches.sort((a, b) => b.offset.compareTo(a.offset));
+      final updated = <int>[...originalBytes];
+      var previousStart = originalBytes.length + 1;
+      for (final patch in patches) {
+        if (patch.offset + patch.length > previousStart) {
+          throw FormatException('WOLF 数据库字符串区间重叠：${patch.locator}');
+        }
+        updated.replaceRange(
+          patch.offset,
+          patch.offset + patch.length,
+          patch.bytes,
+        );
+        previousStart = patch.offset;
+      }
+      // Re-parse and verify every edited string reads back as the target.
+      final verified = _databaseDataParser.parse(
+        Uint8List.fromList(updated),
+        schema,
+      );
+      final verifiedByLocator = <String, WolfDatabaseStringValue>{};
+      for (final value in verified.stringValues) {
+        verifiedByLocator[value.locator] = value;
+      }
+      for (final patch in patches) {
+        final suffix = patch.locator.startsWith('database:')
+            ? patch.locator.substring('database:'.length)
+            : patch.locator;
+        final value = verifiedByLocator[suffix];
+        if (value == null || value.source != patch.target) {
+          throw FormatException('WOLF 数据库写回后校验失败：${patch.locator}');
+        }
+      }
+      final backup = File('${datFile.path}.game-translator.bak');
+      if (createBackup && !await backup.exists()) {
+        await backup.writeAsBytes(originalBytes, flush: true);
+      }
+      final temp = File('${datFile.path}.game-translator.tmp');
+      try {
+        await temp.writeAsBytes(updated, flush: true);
+        final check = await temp.readAsBytes();
+        _databaseDataParser.parse(Uint8List.fromList(check), schema);
+        await temp.rename(datFile.path);
+      } catch (_) {
+        if (await temp.exists()) await temp.delete();
+        rethrow;
+      }
     }
   }
 
