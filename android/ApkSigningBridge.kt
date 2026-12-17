@@ -300,11 +300,25 @@ class ApkSigningBridge(private val activity: Activity) {
                 throw IllegalStateException("无法创建 APK 安装临时目录：${absolutePath}")
             }
         }
-        val stagedApk = File(installerDir, apk.name)
-        apk.copyTo(stagedApk, overwrite = true)
-        if (!stagedApk.isFile || stagedApk.length() != apk.length()) {
+        // Android's installer may retain a pending content:// URI after the
+        // first confirmation screen. Reusing a fixed cache filename gives a
+        // different APK the exact same FileProvider URI, which can make the
+        // installer reopen the previous APK. Key the staged filename by the
+        // APK bytes so every distinct build gets a distinct immutable URI.
+        val sourceDigest = sha256File(apk)
+        val stagedApk = File(installerDir, "install-${sourceDigest}.apk")
+        if (stagedApk.exists() && sha256File(stagedApk) != sourceDigest) {
+            if (!stagedApk.delete()) {
+                throw IllegalStateException("无法清理校验失败的 APK 安装临时副本")
+            }
+        }
+        if (!stagedApk.exists()) apk.copyTo(stagedApk, overwrite = false)
+        if (!stagedApk.isFile ||
+            stagedApk.length() != apk.length() ||
+            sha256File(stagedApk) != sourceDigest
+        ) {
             stagedApk.delete()
-            throw IllegalStateException("APK 安装临时副本校验失败")
+            throw IllegalStateException("APK 安装临时副本校验失败：文件大小或 SHA-256 不一致")
         }
         val uri = FileProvider.getUriForFile(
             activity,
@@ -319,8 +333,23 @@ class ApkSigningBridge(private val activity: Activity) {
         activity.startActivity(installIntent)
         return mapOf(
             "status" to "installer_opened",
-            "packageName" to archiveInfo.packageName
+            "packageName" to archiveInfo.packageName,
+            "apkSha256" to sourceDigest,
+            "stagedPath" to stagedApk.absolutePath
         )
+    }
+
+    private fun sha256File(file: File): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+        file.inputStream().buffered().use { input ->
+            val buffer = ByteArray(64 * 1024)
+            while (true) {
+                val read = input.read(buffer)
+                if (read < 0) break
+                digest.update(buffer, 0, read)
+            }
+        }
+        return digest.digest().joinToString("") { "%02x".format(it) }
     }
 
     fun launchInstalledGame(apkPath: String?): Map<String, String> {
