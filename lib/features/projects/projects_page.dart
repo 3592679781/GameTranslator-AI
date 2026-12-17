@@ -131,7 +131,7 @@ class _ProjectsPageState extends ConsumerState<ProjectsPage> {
                 children: [
                   Text('APK 工作区', style: Theme.of(context).textTheme.titleLarge),
                   const SizedBox(height: 4),
-                  Text('这里管理已导入到应用内部的 APK 副本、提取资源和重建产物。可查看占用并删除不再需要的工作区；不会删除手机上原始 APK。', style: Theme.of(context).textTheme.bodySmall),
+                  Text('每个工作区都是独立副本。状态会区分原始 APK 副本、已写入翻译待重建、已内嵌翻译待签名、已内嵌翻译且已签名。删除工作区不会删除手机上原始 APK，也不会卸载已安装游戏。', style: Theme.of(context).textTheme.bodySmall),
                   const SizedBox(height: 12),
                   Expanded(
                     child: workspaces.isEmpty
@@ -146,9 +146,26 @@ class _ProjectsPageState extends ConsumerState<ProjectsPage> {
                               contentPadding: EdgeInsets.zero,
                               leading: const CircleAvatar(child: Icon(Icons.android)),
                               title: Text(item.directory.path.split(Platform.pathSeparator).last, maxLines: 1, overflow: TextOverflow.ellipsis),
-                              subtitle: Text(
-                                '${_formatBytes(item.totalBytes)} · ${item.fileCount} 个文件 · ${date.year}-${date.month.toString().padLeft(2, '0')}-${date.day.toString().padLeft(2, '0')}'
-                                '${item.hasSignedApk ? ' · 已有签名 APK' : ''}',
+                              subtitle: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(item.statusLabel, style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                                    color: item.hasEmbeddedTranslations
+                                        ? Theme.of(context).colorScheme.primary
+                                        : Theme.of(context).colorScheme.onSurfaceVariant,
+                                    fontWeight: FontWeight.w600,
+                                  )),
+                                  const SizedBox(height: 3),
+                                  Text(
+                                    '${_formatBytes(item.totalBytes)} · ${item.fileCount} 个文件 · ${date.year}-${date.month.toString().padLeft(2, '0')}-${date.day.toString().padLeft(2, '0')}',
+                                  ),
+                                  Text(
+                                    '原始副本：${item.sourceApk.existsSync() ? '保留' : '缺失'} · 翻译脚本：${item.translationFileCount} 个'
+                                    '${item.hasUnsignedApk ? ' · 已生成未签名 APK' : ''}'
+                                    '${item.hasSignedApk ? ' · 已生成签名 APK' : ''}',
+                                    style: Theme.of(context).textTheme.bodySmall,
+                                  ),
+                                ],
                               ),
                               trailing: PopupMenuButton<String>(
                                 onSelected: (action) async {
