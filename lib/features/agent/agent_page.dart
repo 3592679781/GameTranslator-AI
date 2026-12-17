@@ -734,7 +734,9 @@ class AgentPageState extends ConsumerState<AgentPage> {
       _addMessage('请先选择一个游戏项目，再运行 AI 校对。', user: false, error: true);
       return false;
     }
-    setState(() => _sending = true);
+    final qaControl = AgentRunControl();
+    _activeRunControl = qaControl;
+    setState(() { _sending = true; _activeToolLabel = '正在准备 AI 校对…'; });
     _lastProofreadAppliedChanges = false;
     try {
       final projectContext = await _loadContext();
@@ -874,6 +876,7 @@ class AgentPageState extends ConsumerState<AgentPage> {
               glossary: projectContext.glossary,
               contextEntries: projectContext.entries,
               assessments: batchAssessments,
+              cancelToken: qaControl.cancelToken,
             ));
             batchError = null;
             break;
@@ -893,7 +896,7 @@ class AgentPageState extends ConsumerState<AgentPage> {
                 message.contains('socketexception') ||
                 message.contains('connection reset') ||
                 message.contains('temporarily unavailable');
-            if (!retryable || attempt == 2) break;
+            if (qaControl.isCancelled || !retryable || attempt == 2) break;
             await _recordAgentEvent(
               'agent_proofread_batch_retry',
               '第 ${batchIndex + 1} 批校对遇到临时网络/API错误，准备第 ${attempt + 2} 次尝试：$error',
@@ -904,6 +907,7 @@ class AgentPageState extends ConsumerState<AgentPage> {
             await Future<void>.delayed(Duration(seconds: attempt + 1));
           }
         }
+        if (qaControl.isCancelled) throw StateError('AI 校对任务已取消');
         return {
           'index': batchIndex,
           'suggestions': batchSuggestions,
@@ -957,7 +961,7 @@ class AgentPageState extends ConsumerState<AgentPage> {
       // Two small batches in parallel reduce wait time without increasing
       // per-request output size or risking oversized JSON.
       for (var offset = 0; offset < findings.length; offset += 10) {
-        if (!mounted) return false;
+        if (!mounted || qaControl.isCancelled) throw StateError('AI 校对任务已取消');
         final offsets = <int>[
           offset,
           if (offset + 5 < findings.length) offset + 5,
@@ -966,6 +970,7 @@ class AgentPageState extends ConsumerState<AgentPage> {
         final doneBefore = completedBatches.length * 5;
         setState(() => _activeToolLabel = '并发 AI 校对中 $doneBefore / ${findings.length}（每次最多 2 批）');
         final results = await Future.wait(offsets.map(processQaBatch));
+        if (qaControl.isCancelled) throw StateError('AI 校对任务已取消');
         Object? firstBatchError;
         for (final result in results) {
           final batchIndex = result['index'] as int;
@@ -1008,12 +1013,14 @@ class AgentPageState extends ConsumerState<AgentPage> {
                 .map((value) => value.toString()),
         };
         Future<Map<String, Object?>> processVerificationBatch(int offset) async {
+          if (qaControl.isCancelled) throw StateError('AI 校对任务已取消');
           final batchIndex = offset ~/ 20;
           final end = (offset + 20).clamp(0, suggestions.length).toInt();
           try {
             final approvedIds = await agent.verifyProofreadSuggestions(
               suggestions: suggestions.sublist(offset, end),
               glossary: projectContext.glossary,
+              cancelToken: qaControl.cancelToken,
             );
             return {'index': batchIndex, 'approved': approvedIds, 'error': null};
           } catch (error) {
@@ -1027,8 +1034,9 @@ class AgentPageState extends ConsumerState<AgentPage> {
             if (offset + 20 < suggestions.length) offset + 20,
           ].where((value) => !verificationCompletedBatches.contains(value ~/ 20)).toList();
           if (offsets.isEmpty) continue;
-          if (!mounted) return false;
+          if (!mounted || qaControl.isCancelled) throw StateError('AI 校对任务已取消');
           final results = await Future.wait(offsets.map(processVerificationBatch));
+          if (qaControl.isCancelled) throw StateError('AI 校对任务已取消');
           Object? firstVerificationError;
           for (final result in results) {
             final batchIndex = result['index'] as int;
@@ -1259,7 +1267,8 @@ class AgentPageState extends ConsumerState<AgentPage> {
       if (rethrowOnError) rethrow;
       return false;
     } finally {
-      if (mounted) setState(() => _sending = false);
+      if (identical(_activeRunControl, qaControl)) _activeRunControl = null;
+      if (mounted) setState(() { _sending = false; _activeToolLabel = null; });
     }
   }
 
