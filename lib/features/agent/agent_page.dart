@@ -1185,7 +1185,7 @@ class AgentPageState extends ConsumerState<AgentPage> {
         );
       }
       final route = llmClient.lastSuccessfulRoute ?? '${settings.provider} · ${settings.model}';
-      if (mounted) setState(() => qaModelLabel = '实际使用：$route');
+      if (mounted) setState(() => _modelLabel = '实际使用：$route');
       await _recordAgentEvent('agent_ai_proofread', 'AI 抽查校对完成；候选：${findings.length}；有效建议：${suggestions.length}；实际线路：$route；尝试线路：${llmClient.lastAttemptedRoutes.join(' → ')}。');
       final severityCounts = <String, int>{
         for (final severity in ['严重', '重要', '一般', '可选'])
