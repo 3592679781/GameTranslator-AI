@@ -6,7 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:game_translator_ai/core/storage/saf_game_project_service.dart';
 
 void main() {
-  TestDefaultBinaryMessengerBinding.ensureInitialized();
+  TestWidgetsFlutterBinding.ensureInitialized();
   const channel = MethodChannel('game_translator_ai/renpy');
 
   late Directory workspace;
