@@ -19,7 +19,7 @@ class RenpyAdapter implements EngineAdapter {
     final root = await game.exists() ? game : Directory(directoryUri);
     if (!await root.exists()) return false;
     await for (final entity in root.list(recursive: true, followLinks: false)) {
-      if (entity is File && entity.path.toLowerCase().endsWith('.rpy')) {
+      if (entity is File && (entity.path.toLowerCase().endsWith('.rpy') || entity.path.toLowerCase().endsWith('.rpym'))) {
         final parts = p.split(p.relative(entity.path, from: root.path)).map((v) => v.toLowerCase());
         if (parts.contains('tl')) return true;
       }
@@ -35,7 +35,7 @@ class RenpyAdapter implements EngineAdapter {
     if (!await root.exists()) return entries;
 
     await for (final entity in root.list(recursive: true)) {
-      if (entity is! File || !entity.path.toLowerCase().endsWith('.rpy')) continue;
+      if (entity is! File || !(entity.path.toLowerCase().endsWith('.rpy') || entity.path.toLowerCase().endsWith('.rpym'))) continue;
       final relativeToGame = p.relative(entity.path, from: root.path);
       if (!p.split(relativeToGame).map((v) => v.toLowerCase()).contains('tl')) continue;
       final lines = await entity.readAsLines();
