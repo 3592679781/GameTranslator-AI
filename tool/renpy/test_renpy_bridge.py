@@ -8,7 +8,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from renpy_bridge import extract_rpyc_translations
+from renpy_bridge import extract_rpyc_translations, inspect_rpa_archives
 
 
 class RenpyBridgeTests(unittest.TestCase):
@@ -58,6 +58,40 @@ class RenpyBridgeTests(unittest.TestCase):
                 result = json.loads(extract_rpyc_translations(str(root)))
             self.assertEqual(calls["game_dir"], str(root))
             self.assertEqual(result["dialoguesFound"], 0)
+
+    def test_inspects_sealed_rpa4_script_metadata_without_reading_members(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            archive = Path(temporary) / "sealed.rpa"
+            archive.write_bytes(b"RPA-4.0 " + b"fake-header")
+            fake = types.ModuleType("rpycdec.rpa")
+            calls = {}
+
+            def walk(stream, handler, suffixes=None):
+                calls["suffixes"] = suffixes
+                handler(types.SimpleNamespace(name="game/script.rpyc", size=321, sealed=True),
+                        lambda: self.fail("metadata inspection must not read member bytes"))
+                handler(types.SimpleNamespace(name="game/extra.rpym", size=123, sealed=True),
+                        lambda: self.fail("metadata inspection must not read member bytes"))
+
+            fake.walk_rpa = walk
+            package = types.ModuleType("rpycdec")
+            package.__path__ = []
+            with patch.dict(sys.modules, {"rpycdec": package, "rpycdec.rpa": fake}):
+                result = json.loads(inspect_rpa_archives([str(archive)]))
+
+            self.assertEqual(result[0]["format"], "RPA-4.0")
+            self.assertEqual(result[0]["scriptCount"], 2)
+            self.assertEqual(result[0]["sealedCount"], 2)
+            self.assertEqual(result[0]["scriptNames"], ["game/script.rpyc", "game/extra.rpym"])
+            self.assertEqual(calls["suffixes"], (".rpy", ".rpym", ".rpyc", ".rpymc"))
+
+    def test_skips_non_rpa4_archives(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            archive = Path(temporary) / "legacy.rpa"
+            archive.write_bytes(b"RPA-3.0 ")
+            result = json.loads(inspect_rpa_archives([str(archive)]))
+            self.assertIsNone(result[0]["format"])
+            self.assertEqual(result[0]["scriptCount"], 0)
 
     def test_rejects_missing_workspace(self):
         with self.assertRaisesRegex(ValueError, "workspace does not exist"):
