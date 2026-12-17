@@ -122,7 +122,6 @@ class TranslationService {
     }
 
     final output = [...entries];
-    final previouslyCompleted = output.where((entry) => entry.target?.isNotEmpty == true).length;
     final normalizedGlossary = <String, String>{
       for (final term in glossary.entries)
         if (TranslationTextNormalizer.normalize(term.key).isNotEmpty)
