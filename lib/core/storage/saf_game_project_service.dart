@@ -9,6 +9,7 @@ import 'package:saf/saf.dart';
 import 'package:flutter/services.dart';
 import '../../engines/engine_adapter.dart';
 import '../../engines/rpgmaker/rpgmaker_adapter.dart';
+import '../../engines/rpgmaker/rpg_maker_marshal_adapter.dart';
 import '../../engines/renpy/renpy_adapter.dart';
 import '../../engines/renpy/renpy_apk_inspector.dart';
 import '../../engines/renpy/renpy_apk_extractor.dart';
@@ -114,7 +115,20 @@ class GameProjectWorkspace {
 class SafGameProjectService {
   SafGameProjectService({Saf? saf}) : _saf = saf ?? Saf();
   final Saf _saf;
-  final List<EngineAdapter> _adapters = [RpgMakerAdapter(), RenpyAdapter(), XUnityAdapter(), GodotAdapter(), VisionaireAdapter(), TyranoScriptAdapter(), KirikiriAdapter(), SakiEngineAdapter(), WolfRpgAdapter()];
+  final List<EngineAdapter> _adapters = [
+    RpgMakerAdapter(),
+    RpgMakerMarshalAdapter('xp'),
+    RpgMakerMarshalAdapter('vx'),
+    RpgMakerMarshalAdapter('vx_ace'),
+    RenpyAdapter(),
+    XUnityAdapter(),
+    GodotAdapter(),
+    VisionaireAdapter(),
+    TyranoScriptAdapter(),
+    KirikiriAdapter(),
+    SakiEngineAdapter(),
+    WolfRpgAdapter(),
+  ];
 
   Future<GameProjectWorkspace?> restoreLastProject() async {
     final prefs = await SharedPreferences.getInstance();
@@ -252,6 +266,11 @@ class SafGameProjectService {
     final name = p.basename(path);
     if (path.endsWith('.json') &&
         (path.contains('/data/') || path.startsWith('data/') || path.contains('/www/data/'))) return true;
+    final lowerRpgPath = path.toLowerCase();
+    if ((lowerRpgPath.endsWith('.rxdata') ||
+            lowerRpgPath.endsWith('.rvdata') ||
+            lowerRpgPath.endsWith('.rvdata2')) &&
+        (lowerRpgPath.startsWith('data/') || lowerRpgPath.contains('/data/'))) return true;
     if ((path.endsWith('.rpy') || path.endsWith('.rpym')) && (path.startsWith('game/tl/') || path.startsWith('game/'))) return true;
     if (path == 'project.godot' || path.endsWith('.ved')) return true;
     if (path.toLowerCase().endsWith('.ks') || path.toLowerCase().endsWith('.sks') || name.toLowerCase() == 'startup.tjs') return true;
@@ -723,6 +742,9 @@ Future<List<TranslationEntry>> _extractProjectInBackground(
 ) async {
   final EngineAdapter adapter = switch (engineId) {
     'rpgmaker' => RpgMakerAdapter(),
+    'rpgmaker_xp' => RpgMakerMarshalAdapter('xp'),
+    'rpgmaker_vx' => RpgMakerMarshalAdapter('vx'),
+    'rpgmaker_vx_ace' => RpgMakerMarshalAdapter('vx_ace'),
     'renpy' => RenpyAdapter(),
     'xunity' => XUnityAdapter(),
     'godot' => GodotAdapter(),

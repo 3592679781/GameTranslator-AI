@@ -2,6 +2,8 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:dart_lz4/dart_lz4.dart';
+
 import 'package:crypto/crypto.dart';
 import 'package:path/path.dart' as p;
 
@@ -14,8 +16,8 @@ import 'wolf_database_project_parser.dart';
 /// Conservative first-stage WOLF RPG Editor adapter.
 ///
 /// WOLF native support includes legacy CommonEvent.dat message extraction and
-/// read-only extraction from v3.5+ LZ4 containers, plus loose UTF-8 .txt.
-/// Compressed CommonEvent write-back and other native formats remain unsupported.
+/// extraction and LZ4 write-back for v3.5+ CommonEvent containers, plus loose
+/// UTF-8 .txt. Database write-back and other native formats remain unsupported.
 class WolfRpgAdapter implements EngineAdapter {
   final WolfCommonEventParser _commonEventParser = const WolfCommonEventParser();
   final WolfDatabaseProjectParser _databaseProjectParser = const WolfDatabaseProjectParser();
@@ -25,7 +27,7 @@ class WolfRpgAdapter implements EngineAdapter {
   String get id => 'wolfrpg';
 
   @override
-  String get displayName => 'WOLF RPG Editor（CommonEvent 旧版写回 / 3.5+ 只读 + TXT）';
+  String get displayName => 'WOLF RPG Editor（CommonEvent 旧版与 3.5+ LZ4 写回 + TXT）';
 
   Directory _dataDirectory(String rootPath) {
     final root = Directory(rootPath);
@@ -183,7 +185,7 @@ class WolfRpgAdapter implements EngineAdapter {
     }
     if (unsupportedCommonEvents.isNotEmpty) {
       throw FormatException(
-        '发现暂不支持的 WOLF CommonEvent.dat 格式：${unsupportedCommonEvents.join('；')}。当前仅支持旧版未压缩 UTF-8 文件；3.5+ LZ4、Shift-JIS/CP932 和新版路线扩展暂不支持。',
+        '发现无法解析的 WOLF CommonEvent.dat：${unsupportedCommonEvents.join('；')}。当前支持旧版未压缩与 3.5+ LZ4 的 UTF-8 文件；Shift-JIS/CP932 和新版路线扩展暂不支持。',
       );
     }
     if (result.isEmpty) {
@@ -286,17 +288,58 @@ class WolfRpgAdapter implements EngineAdapter {
     final originalBytes = await file.readAsBytes();
     final parsed = _commonEventParser.parse(Uint8List.fromList(originalBytes));
     if (parsed.isCompressed) {
-      throw const FormatException(
-        '当前可提取 WOLF 3.5+ LZ4 CommonEvent 文本，但尚未启用压缩文件写回；为避免损坏原文件，已拒绝修改。',
+      await _applyCompressedCommonEventFile(
+        file,
+        originalBytes,
+        parsed,
+        entries,
+        createBackup: createBackup,
       );
+      return;
     }
-    final patches = <({int offset, int length, String locator, String target, List<int> bytes})>[];
+    final patches = _buildCommonEventPatches(parsed, entries);
+    final updatedBytes = _applyCommonEventPatches(
+      originalBytes,
+      patches,
+      Uint8List.fromList(originalBytes),
+    );
+    final verified = _commonEventParser.parse(Uint8List.fromList(updatedBytes));
+    for (final patch in patches) {
+      final match = verified.texts.where((item) => item.locator == patch.locator);
+      if (match.length != 1 || match.single.source != patch.target) {
+        throw FormatException('WOLF CommonEvent 写回后校验失败：${patch.locator}');
+      }
+    }
+    final backup = File('${file.path}.game-translator.bak');
+    if (createBackup && !await backup.exists()) {
+      await backup.writeAsBytes(originalBytes, flush: true);
+    }
+    final temp = File('${file.path}.game-translator.tmp');
+    try {
+      await temp.writeAsBytes(updatedBytes, flush: true);
+      final tempBytes = await temp.readAsBytes();
+      _commonEventParser.parse(Uint8List.fromList(tempBytes));
+      await temp.rename(file.path);
+    } catch (_) {
+      if (await temp.exists()) await temp.delete();
+      rethrow;
+    }
+  }
+
+  List<({int offset, int length, String locator, String target, List<int> bytes})>
+      _buildCommonEventPatches(
+    WolfCommonEventParseResult parsed,
+    List<TranslationEntry> entries,
+  ) {
+    final patches =
+        <({int offset, int length, String locator, String target, List<int> bytes})>[];
     final seenLocators = <String>{};
     for (final entry in entries) {
       if (!seenLocators.add(entry.locator)) {
         throw FormatException('WOLF CommonEvent 重复定位符：${entry.locator}');
       }
-      final matches = parsed.texts.where((item) => item.locator == entry.locator).toList();
+      final matches =
+          parsed.texts.where((item) => item.locator == entry.locator).toList();
       if (matches.length != 1) {
         throw FormatException('WOLF CommonEvent 定位符不存在或不唯一：${entry.locator}');
       }
@@ -330,8 +373,17 @@ class WolfRpgAdapter implements EngineAdapter {
       ));
     }
     patches.sort((a, b) => b.offset.compareTo(a.offset));
-    final updatedBytes = originalBytes.toList();
-    var previousStart = originalBytes.length + 1;
+    return patches;
+  }
+
+  List<int> _applyCommonEventPatches(
+    List<int> sourceBytes,
+    List<({int offset, int length, String locator, String target, List<int> bytes})>
+        patches,
+    Uint8List original,
+  ) {
+    final updatedBytes = <int>[...sourceBytes];
+    var previousStart = original.length + 1;
     for (final patch in patches) {
       if (patch.offset + patch.length > previousStart) {
         throw FormatException('WOLF CommonEvent 字符串区间重叠：${patch.locator}');
@@ -343,22 +395,72 @@ class WolfRpgAdapter implements EngineAdapter {
       );
       previousStart = patch.offset;
     }
+    return updatedBytes;
+  }
 
-    final verified = _commonEventParser.parse(Uint8List.fromList(updatedBytes));
+  Future<void> _applyCompressedCommonEventFile(
+    File file,
+    List<int> originalBytes,
+    WolfCommonEventParseResult parsed,
+    List<TranslationEntry> entries, {
+    required bool createBackup,
+  }) async {
+    // WOLF 3.5+ layout: 12-byte original prefix, u32 expanded tail size,
+    // u32 compressed size, then a raw LZ4 block. Patch the expanded stream,
+    // recompress it and rewrite the two size fields.
+    final prefix = originalBytes.sublist(0, 12);
+    final expandedTailSize = ByteData.sublistView(
+      Uint8List.fromList(originalBytes),
+      12,
+      16,
+    ).getUint32(0, Endian.little);
+    final compressedSize = ByteData.sublistView(
+      Uint8List.fromList(originalBytes),
+      16,
+      20,
+    ).getUint32(0, Endian.little);
+    if (compressedSize != originalBytes.length - 20) {
+      throw const FormatException('WOLF CommonEvent 压缩长度字段与文件长度不一致，拒绝写回。');
+    }
+    final tail = lz4Decompress(
+      Uint8List.fromList(originalBytes.sublist(20)),
+      decompressedSize: expandedTailSize,
+    );
+    if (tail.length != expandedTailSize) {
+      throw const FormatException('WOLF CommonEvent LZ4 解压长度不一致，拒绝写回。');
+    }
+    final expanded = <int>[...prefix, ...tail];
+    final patches = _buildCommonEventPatches(parsed, entries);
+    final updatedExpanded = _applyCommonEventPatches(
+      expanded,
+      patches,
+      Uint8List.fromList(expanded),
+    );
+    final updatedTail = updatedExpanded.sublist(12);
+    if (updatedTail.length > WolfCommonEventParser.maxFileBytes) {
+      throw const FormatException('WOLF CommonEvent 译文展开后超过 64 MiB 安全上限。');
+    }
+    final recompressed = lz4Compress(Uint8List.fromList(updatedTail));
+    final output = <int>[
+      ...prefix,
+      ..._u32Bytes(updatedTail.length),
+      ..._u32Bytes(recompressed.length),
+      ...recompressed,
+    ];
+    final verified = _commonEventParser.parse(Uint8List.fromList(output));
     for (final patch in patches) {
       final match = verified.texts.where((item) => item.locator == patch.locator);
       if (match.length != 1 || match.single.source != patch.target) {
         throw FormatException('WOLF CommonEvent 写回后校验失败：${patch.locator}');
       }
     }
-
     final backup = File('${file.path}.game-translator.bak');
     if (createBackup && !await backup.exists()) {
       await backup.writeAsBytes(originalBytes, flush: true);
     }
     final temp = File('${file.path}.game-translator.tmp');
     try {
-      await temp.writeAsBytes(updatedBytes, flush: true);
+      await temp.writeAsBytes(output, flush: true);
       final tempBytes = await temp.readAsBytes();
       _commonEventParser.parse(Uint8List.fromList(tempBytes));
       await temp.rename(file.path);
@@ -367,6 +469,13 @@ class WolfRpgAdapter implements EngineAdapter {
       rethrow;
     }
   }
+
+  List<int> _u32Bytes(int value) => [
+        value & 0xff,
+        (value >> 8) & 0xff,
+        (value >> 16) & 0xff,
+        (value >> 24) & 0xff,
+      ];
 
   bool _hasUtf8Bom(List<int> bytes) =>
       bytes.length >= 3 && bytes[0] == 0xEF && bytes[1] == 0xBB && bytes[2] == 0xBF;
