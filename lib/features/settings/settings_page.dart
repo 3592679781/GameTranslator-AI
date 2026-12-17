@@ -169,11 +169,15 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
   Future<void> _saveAgentModel() async {
     setState(() { saving = true; status = null; });
     try {
-      await ref.read(settingsRepositoryProvider).saveAgentModel(AgentModelSettings(
+      final repository = ref.read(settingsRepositoryProvider);
+      final previous = await repository.loadAgentModel();
+      await repository.saveAgentModel(AgentModelSettings(
         provider: agentProvider,
         model: agentModel.text.trim(),
         apiKey: agentKey.text.trim(),
         baseUrl: agentBase.text.trim(),
+        proofreadConcurrency: previous.proofreadConcurrency,
+        proofreadConcurrencyByModel: previous.proofreadConcurrencyByModel,
       ));
       if (!mounted) return;
       setState(() { status = 'Agent 模型配置已独立保存，不会影响翻译模型。'; statusOk = true; });
