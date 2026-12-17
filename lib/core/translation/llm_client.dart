@@ -246,6 +246,7 @@ class LlmClient {
     required String userPrompt,
     double temperature = 0.2,
     int maxTokens = 1800,
+    CancelToken? cancelToken,
   }) async {
     if (config.apiKeys.isEmpty) throw StateError('请先配置 AI 模型 API Key');
     if (config.provider == 'google_translate' || config.provider == 'bing_translate') {
@@ -258,6 +259,7 @@ class LlmClient {
     lastRouteFailure = null;
     final first = _routeIndex++ % clients.length;
     for (var offset = 0; offset < clients.length; offset++) {
+      if (cancelToken?.isCancelled == true) throw DioException(requestOptions: RequestOptions(path: ''), type: DioExceptionType.cancel, message: 'Agent 请求已取消');
       final client = clients[(first + offset) % clients.length];
       attempted.add('${client.config.provider} · ${client.config.model}');
       try {
@@ -266,11 +268,13 @@ class LlmClient {
           userPrompt: userPrompt,
           temperature: temperature,
           maxTokens: maxTokens,
+          cancelToken: cancelToken,
         );
         lastAttemptedRoutes = List.unmodifiable(attempted);
         lastSuccessfulRoute = attempted.last;
         return result;
       } catch (error) {
+        if (cancelToken?.isCancelled == true) rethrow;
         lastError = error;
         lastRouteFailure = error.toString();
         lastAttemptedRoutes = List.unmodifiable(attempted);
@@ -416,6 +420,7 @@ class LlmClient {
     required String userPrompt,
     required double temperature,
     required int maxTokens,
+    CancelToken? cancelToken,
   }) async {
     if (config.apiKeys.isEmpty) throw StateError('请先配置 AI 模型 API Key');
     final keyIndex = _keyIndex++ % config.apiKeys.length;
@@ -424,6 +429,7 @@ class LlmClient {
     try {
       final response = await _dio.post<dynamic>(
         '$_openAiBaseUrl/chat/completions',
+        cancelToken: cancelToken,
         options: Options(
           responseType: ResponseType.plain,
           headers: {
