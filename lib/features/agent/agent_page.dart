@@ -420,6 +420,28 @@ class AgentPageState extends ConsumerState<AgentPage> {
           action:SnackBarAction(label:'撤销',onPressed:()=>_undoAgentTranslation(id)),
         ));
         return {'saved':true,'entryId':id,'backupTranslation':entry.target,'message':'译文已保存；游戏原文件未修改，可使用撤销恢复旧译文'};
+      case 'supplement_untranslated':
+        if (project == null) throw StateError('请先选择项目');
+        final pendingCount = entries.where((entry) =>
+          entry.source.trim().isNotEmpty && entry.target?.trim().isNotEmpty != true
+        ).length;
+        if (pendingCount == 0) return {'started': false, 'pending': 0, 'message': '当前项目没有待补充翻译的条目。'};
+        final approved = await showDialog<bool>(
+          context: context,
+          builder: (dialogContext) => AlertDialog(
+            title: const Text('确认补全未翻译条目'),
+            content: Text('项目：${project.name}\\n待补充：$pendingCount 条\\n\\n只翻译原文非空且译文为空的条目，已有译文和人工编辑不会被覆盖。结果保存到当前项目；不会自动写回游戏原文件。'),
+            actions: [
+              TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('取消')),
+              FilledButton(onPressed: () => Navigator.pop(dialogContext, true), child: const Text('开始补全')),
+            ],
+          ),
+        );
+        if (approved != true) return {'started': false, 'cancelled': true, 'pending': pendingCount};
+        final start = widget.onStartTranslation;
+        if (start == null) throw StateError('当前页面未连接翻译任务入口。');
+        await start(true);
+        return {'started': true, 'pendingBefore': pendingCount, 'message': '补全任务已完成或已按任务结果停止；请读取项目进度确认剩余条目。'};
       case 'export_file':
         if(project==null) throw StateError('请先选择项目');
         final approved=await showDialog<bool>(
@@ -928,6 +950,7 @@ class AgentPageState extends ConsumerState<AgentPage> {
       } else if (savedCheckpoint != null) {
         await settingsRepository.clearAgentTaskCheckpoint('qa-$qaConversationId');
       }
+      var completedEntriesInWindow = 0;
       Future<Map<String, Object?>> processQaBatch(int offset) async {
         final batchIndex = offset ~/ 5;
         final end = (offset + 5).clamp(0, findings.length).toInt();
@@ -951,6 +974,11 @@ class AgentPageState extends ConsumerState<AgentPage> {
               cancelToken: qaControl.cancelToken,
             ));
             batchError = null;
+            completedEntriesInWindow += batch.length;
+            if (mounted && !qaControl.isCancelled) {
+              setState(() => _activeToolLabel =
+                  '并发 AI 校对中 ${completedBatches.length * 5 + completedEntriesInWindow} / ${findings.length}（当前并发 $activeQaConcurrency）');
+            }
             break;
           } catch (error) {
             batchError = error;
@@ -1105,6 +1133,7 @@ class AgentPageState extends ConsumerState<AgentPage> {
           throw firstBatchError;
         }
         rateLimitRecoveryAttempts = 0;
+        completedEntriesInWindow = 0;
         offset += windowSize;
         if (activeQaConcurrency < qaConcurrency) activeQaConcurrency++;
       }
