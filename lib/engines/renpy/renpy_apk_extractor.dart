@@ -98,7 +98,8 @@ class RenpyApkExtractor {
         if (candidateRoot == null) continue;
         root ??= candidateRoot;
         if (candidateRoot != root) continue;
-        if (!(lower.endsWith('.rpy') || lower.endsWith('.rpyc') ||
+        if (!(lower.endsWith('.rpy') || lower.endsWith('.rpym') ||
+            lower.endsWith('.rpyc') || lower.endsWith('.rpymc') ||
             lower.endsWith('.rpa'))) continue;
         if (uncompressed > maxSingleFileBytes) {
           throw FormatException('资源文件超过单文件安全上限：${normalized}');
@@ -230,7 +231,9 @@ class RenpyApkExtractionResult {
   final List<File> files;
   final int totalBytes;
   int get rpyCount => files.where((f) => f.path.toLowerCase().endsWith('.rpy')).length;
+  int get rpymCount => files.where((f) => f.path.toLowerCase().endsWith('.rpym')).length;
   int get rpycCount => files.where((f) => f.path.toLowerCase().endsWith('.rpyc')).length;
+  int get rpymcCount => files.where((f) => f.path.toLowerCase().endsWith('.rpymc')).length;
   int get rpaCount => files.where((f) => f.path.toLowerCase().endsWith('.rpa')).length;
 }
 
