@@ -421,6 +421,7 @@ class _ProjectsPageState extends ConsumerState<ProjectsPage> {
         renpyApkReport = [
           'APK 重建完成，正在使用手机本地密钥签名…',
           '翻译脚本：${rebuilt.translationsAdded} 个',
+          '启动语言：中文（已写入 Ren’Py config.language）',
           '已移除旧版编译译文：${rebuilt.compiledTranslationsRemoved} 个（首次启动时由 Ren’Py 重新编译）',
           '原生库：${rebuilt.nativeLibraryCount} 个',
           ...rebuilt.nativeLibraryReports,
