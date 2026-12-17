@@ -80,7 +80,7 @@ void main() {
     });
 
     test('extracts legacy RPA 4.0 archives using the legacy XOR key', () async {
-      const script = 'translate english strings:\\n    old "Hello"\\n    new "你好"\\n';
+      const script = 'translate english strings:\n    old "Hello"\n    new "你好"\n';
       const headerLength = 33;
       const key = 0x42;
       final payload = utf8.encode(script);
