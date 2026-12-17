@@ -526,6 +526,10 @@ class WolfRpgAdapter implements EngineAdapter {
         Uint8List.fromList(originalBytes),
         schema,
       );
+      // A 3.5+ 0xc4 database needs its own explicit opt-in. This used to be
+      // checked only by the gate's public helper, which nothing called, so a
+      // compressed database could be rewritten even when the lane was off.
+      _writebackGate.assertContainerSupported(compressed: parsed.compressed);
       final byLocator = <String, WolfDatabaseStringValue>{};
       for (final value in parsed.stringValues) {
         byLocator[value.locator] = value;

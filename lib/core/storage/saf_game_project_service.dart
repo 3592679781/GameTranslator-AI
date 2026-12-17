@@ -20,6 +20,7 @@ import '../../engines/structured/po_csv_adapter.dart';
 import '../../engines/kag/kag_adapter.dart';
 import '../../engines/saki/saki_adapter.dart';
 import '../../engines/wolfrpg/wolf_rpg_adapter.dart';
+import '../../engines/wolfrpg/wolf_writeback_gate.dart';
 import '../models/entry.dart';
 import 'wolf_unpack_service.dart';
 
@@ -128,7 +129,7 @@ class SafGameProjectService {
     TyranoScriptAdapter(),
     KirikiriAdapter(),
     SakiEngineAdapter(),
-    WolfRpgAdapter(),
+    WolfRpgAdapter(writebackGate: wolfAppWritebackGate),
   ];
 
   Future<GameProjectWorkspace?> restoreLastProject() async {
@@ -828,7 +829,7 @@ Future<List<TranslationEntry>> _extractProjectInBackground(
     'tyrano' => TyranoScriptAdapter(),
     'kirikiri' => KirikiriAdapter(),
     'saki' => SakiEngineAdapter(),
-    'wolfrpg' => WolfRpgAdapter(),
+    'wolfrpg' => WolfRpgAdapter(writebackGate: wolfAppWritebackGate),
     _ => throw FormatException('不支持的游戏引擎：$engineId'),
   };
   return adapter.extract(localPath);

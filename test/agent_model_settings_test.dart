@@ -82,14 +82,14 @@ void main() {
         },
       });
 
-      expect(restored.currentModelProofreadConcurrency, 6);
+      expect(restored.currentModelProofreadConcurrency, 10);
       expect(
         restored.proofreadConcurrencyByModel[
             'custom|https://example.com/v1|model-b'],
         1,
       );
       expect(restored.proofreadConcurrencyByModel.containsKey('bad'), isFalse);
-      expect(restored.proofreadConcurrency, 6);
+      expect(restored.proofreadConcurrency, 10);
     });
   });
 }

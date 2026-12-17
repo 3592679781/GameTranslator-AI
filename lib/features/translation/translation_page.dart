@@ -742,6 +742,45 @@ class TranslationPageState extends ConsumerState<TranslationPage> {
     controller.dispose();
   }
 
+  Future<void> _copyMessage(String text) async {
+    await Clipboard.setData(ClipboardData(text: text));
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('报错已复制到剪贴板')),
+    );
+  }
+
+  Future<void> _showMessageDialog() async {
+    final text = message;
+    if (text == null || text.trim().isEmpty) return;
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('完整报错'),
+        content: SizedBox(
+          width: double.maxFinite,
+          child: SingleChildScrollView(child: SelectableText(text, style: const TextStyle(fontSize: 12))),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('关闭')),
+          FilledButton.icon(
+            onPressed: () async {
+              await Clipboard.setData(ClipboardData(text: text));
+              if (!dialogContext.mounted) return;
+              Navigator.pop(dialogContext);
+              if (!mounted) return;
+              ScaffoldMessenger.of(context).showSnackBar(
+                const SnackBar(content: Text('报错已复制到剪贴板')),
+              );
+            },
+            icon: const Icon(Icons.copy, size: 18),
+            label: const Text('复制全部'),
+          ),
+        ],
+      ),
+    );
+  }
+
   Future<void> _writeBack({bool confirm = true}) async {
     final session = ref.read(projectSessionProvider);
     final project = session.project;
@@ -924,7 +963,20 @@ class TranslationPageState extends ConsumerState<TranslationPage> {
           ),
         ),
       ],
-      if (message != null) Padding(padding: const EdgeInsets.only(top: 10), child: Text(message!, style: Theme.of(context).textTheme.bodySmall?.copyWith(color: messageOk == false ? Theme.of(context).colorScheme.error : messageOk == true ? Colors.green : Theme.of(context).colorScheme.onSurfaceVariant))),
+      if (message != null) Padding(padding: const EdgeInsets.only(top: 10), child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Expanded(child: InkWell(
+            onTap: message!.length > 60 ? _showMessageDialog : null,
+            child: Text(message!, style: Theme.of(context).textTheme.bodySmall?.copyWith(color: messageOk == false ? Theme.of(context).colorScheme.error : messageOk == true ? Colors.green : Theme.of(context).colorScheme.onSurfaceVariant))),
+          ),
+          IconButton(
+            tooltip: '复制报错',
+            icon: const Icon(Icons.copy, size: 18),
+            onPressed: message!.trim().isEmpty ? null : () => _copyMessage(message!),
+          ),
+        ],
+      )),
       ]))),
 
       if (taskLogAsync != null) ...[

@@ -256,7 +256,7 @@ class AgentPageState extends ConsumerState<AgentPage> {
   }
 
   Future<void> _setProofreadConcurrency(int value) async {
-    final next = value.clamp(1, 6).toInt();
+    final next = value.clamp(1, 10).toInt();
     if (next != _proofreadConcurrency) setState(() => _proofreadConcurrency = next);
     try {
       final repository = ref.read(settingsRepositoryProvider);
@@ -792,7 +792,7 @@ class AgentPageState extends ConsumerState<AgentPage> {
     // Freeze run settings and checkpoint identity for the whole async job. The
     // user may switch chats or adjust preferences while requests are in flight.
     final qaConversationId = _conversationId;
-    final qaConcurrency = _proofreadConcurrency.clamp(1, 6).toInt();
+    final qaConcurrency = _proofreadConcurrency.clamp(1, 10).toInt();
     final qaMode = _mode;
     final qaAllowStylePolish = _allowStylePolish;
     if (projectRootAtStart == null) {
@@ -835,7 +835,7 @@ class AgentPageState extends ConsumerState<AgentPage> {
         context: context,
         builder: (dialogContext) => AlertDialog(
           title: const Text('确认 AI 抽查校对'),
-          content: Text(includeAllTranslated ? '将对最多 5000 条已有译文执行完整 AI 语言检查，覆盖语义、自然度、语病、翻译腔和术语一致性；跳过人工编辑锁定的条目。按每批 5 条调用模型，只发送当前批次的文本和必要上下文，不会上传整个项目。\\n\\n是否继续？' : '本地规则从项目文本中筛出 ${findings.length} 条可疑译文。将按每批 5 条调用模型，只发送候选条目的原文、译文和必要上下文，不会上传整个项目。辅助模式最多处理 200 条候选。\\n\\n是否继续？'),
+          content: Text(includeAllTranslated ? '将对最多 5000 条已有译文执行完整 AI 语言检查，覆盖语义、自然度、语病、翻译腔和术语一致性；跳过人工编辑锁定的条目。按每批 20 条调用模型，只发送当前批次的文本和必要上下文，不会上传整个项目。\\n\\n是否继续？' : '本地规则从项目文本中筛出 ${findings.length} 条可疑译文。将按每批 10 条调用模型，只发送候选条目的原文、译文和必要上下文，不会上传整个项目。辅助模式最多处理 200 条候选。\\n\\n是否继续？'),
           actions: [
             TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('取消')),
             FilledButton(onPressed: () => Navigator.pop(dialogContext, true), child: const Text('开始校对')),
@@ -851,9 +851,16 @@ class AgentPageState extends ConsumerState<AgentPage> {
       final suggestions = <AgentProofreadSuggestion>[];
       final assessments = <AgentQualityAssessment>[];
       final findingById = {for (final finding in findings) finding.entry.id: finding.entry};
+      // Batch size per mode. The agent's proofread request accepts up to 20
+      // entries (GameTranslationAgent.proofread takes .take(20)), but the UI
+      // was feeding it 5 at a time, so most of each request's capacity sat
+      // idle and every run took 4x as many round trips. Deep mode does the
+      // full-corpus pass, so it uses the full 20; assisted mode checks only
+      // risk candidates and uses 10 to keep JSON responses small.
+      final qaBatchSize = qaMode == AgentMode.deep ? 20 : 10;
       final fingerprint = jsonEncode({
         'projectRoot': projectRootAtStart,
-        'qaBatchSize': 5,
+        'qaBatchSize': qaBatchSize,
         'qaPromptVersion': 2,
         'entries': findings.map((finding) => [
           finding.entry.id,
@@ -874,7 +881,7 @@ class AgentPageState extends ConsumerState<AgentPage> {
         ]).toList(),
       });
       final savedCheckpoint = await settingsRepository.loadAgentTaskCheckpoint('qa-$qaConversationId');
-      final totalQaBatches = (findings.length + 4) ~/ 5;
+      final totalQaBatches = (findings.length + qaBatchSize - 1) ~/ qaBatchSize;
       final checkpointValid = savedCheckpoint != null &&
           savedCheckpoint['fingerprint'] == fingerprint &&
           savedCheckpoint['suggestions'] is List &&
@@ -889,8 +896,8 @@ class AgentPageState extends ConsumerState<AgentPage> {
           if (rawIndex is! num) continue;
           final batchIndex = rawIndex.toInt();
           if (batchIndex < 0 || batchIndex >= totalQaBatches) continue;
-          final start = batchIndex * 5;
-          final end = (start + 5).clamp(0, findings.length).toInt();
+          final start = batchIndex * qaBatchSize;
+          final end = (start + qaBatchSize).clamp(0, findings.length).toInt();
           final expectedIds = findings.sublist(start, end).map((item) => item.entry.id).toSet();
           final rawIds = savedBatchEntries['$batchIndex'];
           if (rawIds is! List) continue;
@@ -940,21 +947,21 @@ class AgentPageState extends ConsumerState<AgentPage> {
         }
         final restoredAssessmentIds = assessments.map((item) => item.entry.id).toSet();
         completedBatches.removeWhere((batchIndex) {
-          final start = batchIndex * 5;
-          final end = (start + 5).clamp(0, findings.length).toInt();
+          final start = batchIndex * qaBatchSize;
+          final end = (start + qaBatchSize).clamp(0, findings.length).toInt();
           final expectedIds = findings.sublist(start, end).map((item) => item.entry.id).toSet();
           return !restoredAssessmentIds.containsAll(expectedIds);
         });
         await _recordAgentEvent('agent_qa_checkpoint_restored',
-          '恢复校对进度：已完成 ${completedBatches.length} / ${(findings.length + 4) ~/ 5} 批；已恢复 ${suggestions.length} 条候选建议。');
+          '恢复校对进度：已完成 ${completedBatches.length} / ${(findings.length + qaBatchSize - 1) ~/ qaBatchSize} 批；已恢复 ${suggestions.length} 条候选建议。');
       } else if (savedCheckpoint != null) {
         await settingsRepository.clearAgentTaskCheckpoint('qa-$qaConversationId');
       }
       var completedEntriesInWindow = 0;
       var activeQaConcurrency = qaConcurrency;
       Future<Map<String, Object?>> processQaBatch(int offset) async {
-        final batchIndex = offset ~/ 5;
-        final end = (offset + 5).clamp(0, findings.length).toInt();
+        final batchIndex = offset ~/ qaBatchSize;
+        final end = (offset + qaBatchSize).clamp(0, findings.length).toInt();
         final batch = findings.sublist(offset, end);
         final batchSuggestions = <AgentProofreadSuggestion>[];
         final batchAssessments = <AgentQualityAssessment>[];
@@ -978,7 +985,7 @@ class AgentPageState extends ConsumerState<AgentPage> {
             completedEntriesInWindow += batch.length;
             if (mounted && !qaControl.isCancelled) {
               setState(() => _activeToolLabel =
-                  '并发 AI 校对中 ${completedBatches.length * 5 + completedEntriesInWindow} / ${findings.length}（当前并发 $activeQaConcurrency）');
+                  '并发 AI 校对中 ${completedBatches.length * qaBatchSize + completedEntriesInWindow} / ${findings.length}（当前并发 $activeQaConcurrency）');
             }
             break;
           } catch (error) {
@@ -1026,13 +1033,13 @@ class AgentPageState extends ConsumerState<AgentPage> {
           'type': 'agent_qa',
           'fingerprint': fingerprint,
           'projectRoot': projectRootAtStart,
-          'totalBatches': (findings.length + 4) ~/ 5,
+          'totalBatches': (findings.length + qaBatchSize - 1) ~/ qaBatchSize,
           'completedBatches': completedBatches.toList()..sort(),
           'completedBatchEntryIds': {
             for (final batchIndex in completedBatches)
               '$batchIndex': findings
-                  .skip(batchIndex * 5)
-                  .take(5)
+                  .skip(batchIndex * qaBatchSize)
+                  .take(qaBatchSize)
                   .map((item) => item.entry.id)
                   .toList(),
           },
@@ -1083,18 +1090,18 @@ class AgentPageState extends ConsumerState<AgentPage> {
       while (offset < findings.length) {
         if (!mounted || qaControl.isCancelled) throw StateError('AI 校对任务已取消');
         final windowConcurrency = activeQaConcurrency;
-        final windowSize = windowConcurrency * 5;
-        final remainingBatches = ((findings.length - offset) / 5).ceil();
+        final windowSize = windowConcurrency * qaBatchSize;
+        final remainingBatches = ((findings.length - offset) / qaBatchSize).ceil();
         final offsets = List<int>.generate(
           remainingBatches.clamp(0, windowConcurrency).toInt(),
-          (index) => offset + index * 5,
-        ).where((value) => !completedBatches.contains(value ~/ 5)).toList();
+          (index) => offset + index * qaBatchSize,
+        ).where((value) => !completedBatches.contains(value ~/ qaBatchSize)).toList();
         if (offsets.isEmpty) {
           offset += windowSize;
           continue;
         }
         var rateLimitHitInWindow = false;
-        final doneBefore = completedBatches.length * 5;
+        final doneBefore = completedBatches.length * qaBatchSize;
         setState(() => _activeToolLabel =
             '并发 AI 校对中 $doneBefore / ${findings.length}（当前并发 $windowConcurrency）');
         final results = await Future.wait(offsets.map(processQaBatch));
@@ -1958,13 +1965,13 @@ class AgentPageState extends ConsumerState<AgentPage> {
                         Slider(
                           value: _proofreadConcurrency.toDouble(),
                           min: 1,
-                          max: 6,
-                          divisions: 5,
+                          max: 10,
+                          divisions: 9,
                           label: '$_proofreadConcurrency',
                           onChanged: _sending ? null : (value) => setState(() => _proofreadConcurrency = value.round()),
                           onChangeEnd: _sending ? null : (value) => _setProofreadConcurrency(value.round()),
                         ),
-                        Text('独立控制 AI 校对与二次复核的同时请求数，不影响普通翻译并发。免费模型建议 1–2；稳定付费接口可尝试 3–6。并发越高越容易触发服务商限流。',
+                        Text('独立控制 AI 校对与二次复核的同时请求数，不影响普通翻译并发。免费模型建议 1–2；稳定付费接口可尝试 3–10。并发越高越容易触发服务商限流。辅助模式每批 10 条、深度模式每批 20 条，批大小已按模式自动调整。',
                           style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
                       ],
                     ),

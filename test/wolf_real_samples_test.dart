@@ -311,5 +311,33 @@ void main() {
       const open = WolfWritebackGate(allowCompressedDatabaseWriteback: true);
       expect(() => open.assertContainerSupported(compressed: true), returnsNormally);
     });
+
+    test('app gate enables the validated lanes and keeps .wolf blocked', () {
+      // The default constructor stays fail-closed for tests and other callers;
+      // the app wiring opts into the lanes already validated against real
+      // samples: database (incl. 3.5 0xc4) and .mps map events.
+      expect(wolfAppWritebackGate.allowDatabaseWriteback, isTrue);
+      expect(wolfAppWritebackGate.allowCompressedDatabaseWriteback, isTrue);
+      expect(wolfAppWritebackGate.allowMpsWriteback, isTrue);
+      expect(wolfAppWritebackGate.allowWolfArchiveWriteback, isFalse);
+      expect(
+        () => wolfAppWritebackGate.assertWritable(
+          entry('Data/BasicData/Item.dat', locator: 'database:type:0/record:0/string:0'),
+        ),
+        returnsNormally,
+      );
+      expect(
+        () => wolfAppWritebackGate.assertWritable(entry('Data/MapData/Map000.mps')),
+        returnsNormally,
+      );
+      expect(
+        () => wolfAppWritebackGate.assertWritable(entry('Data.wolf')),
+        throwsA(isA<WolfWritebackBlocked>()),
+      );
+      expect(
+        () => wolfAppWritebackGate.assertContainerSupported(compressed: true),
+        returnsNormally,
+      );
+    });
   });
 }

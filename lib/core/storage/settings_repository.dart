@@ -92,13 +92,18 @@ class AgentModelSettings {
 
   int get currentModelProofreadConcurrency =>
       (proofreadConcurrencyByModel[proofreadConcurrencyKey] ?? proofreadConcurrency)
-          .clamp(1, 6).toInt();
+          .clamp(1, 10).toInt();
 
+  /// The per-key semaphore inside LlmClient defaults to 1, which serialised
+  /// every Agent request no matter what the proofreading concurrency slider
+  /// said. Hand the slider value through as the per-key limit so the
+  /// configured number of requests can actually run at once.
   LlmConfig toLlmConfig() => LlmConfig(
     provider: provider,
     model: model,
     apiKeys: apiKey.trim().isEmpty ? const [] : [apiKey.trim()],
     baseUrl: baseUrl,
+    apiKeyConcurrencyLimits: [currentModelProofreadConcurrency],
   );
 
   Map<String, dynamic> toJson() => {
@@ -118,7 +123,7 @@ class AgentModelSettings {
         final value = entry.value;
         if (entry.key is String && value is num) {
           concurrencyByModel[entry.key as String] =
-              value.toInt().clamp(1, 6).toInt();
+              value.toInt().clamp(1, 10).toInt();
         }
       }
     }
@@ -129,7 +134,7 @@ class AgentModelSettings {
       baseUrl: json['baseUrl'] as String? ?? 'https://openrouter.ai/api/v1',
       proofreadConcurrency:
           ((json['proofreadConcurrency'] as num?)?.toInt() ?? 3)
-              .clamp(1, 6).toInt(),
+              .clamp(1, 10).toInt(),
       proofreadConcurrencyByModel: concurrencyByModel,
     );
   }

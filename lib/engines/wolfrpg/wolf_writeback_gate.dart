@@ -51,7 +51,7 @@ class WolfWritebackGate {
     if (file.endsWith('.mps')) {
       if (!allowMpsWriteback) {
         throw const WolfWritebackBlocked(
-          'mps_map: .mps 地图事件写回默认关闭（需真实样本）。',
+          'mps_map: .mps 地图事件写回默认关闭（已实现，需显式启用 allowMpsWriteback）。',
         );
       }
       return;
@@ -76,6 +76,21 @@ class WolfWritebackGate {
     }
   }
 }
+
+/// The gate the app uses for WOLF write-back.
+///
+/// Every lane that has been validated against real samples is enabled:
+/// database `.dat` (including the 3.5 `0xc4` LZ4 container) and `.mps` map
+/// events. `.wolf` archive rebuild stays permanently blocked — the sanctioned
+/// path is a patch/overlay `Data/` directory.
+///
+/// The [WolfWritebackGate] default constructor stays fail-closed so tests and
+/// other callers cannot accidentally enable a lane.
+const WolfWritebackGate wolfAppWritebackGate = WolfWritebackGate(
+  allowDatabaseWriteback: true,
+  allowCompressedDatabaseWriteback: true,
+  allowMpsWriteback: true,
+);
 
 class WolfWritebackBlocked implements Exception {
   const WolfWritebackBlocked(this.message);
