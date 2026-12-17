@@ -29,6 +29,7 @@ class _ProjectsPageState extends ConsumerState<ProjectsPage> {
   File? renpySignedApk;
   Map<String, dynamic>? renpySignatureResult;
   bool renpyRpycBridgeAvailable = false;
+  int renpyRpaRpycCount = 0;
 
   @override
   void initState() {
@@ -228,6 +229,7 @@ class _ProjectsPageState extends ConsumerState<ProjectsPage> {
     if (busy) return;
     var shouldAutoExtractText = false;
     renpyRpycBridgeAvailable = false;
+    renpyRpaRpycCount = 0;
     var rpycBridgeAvailable = false;
     String? rpycBridgeSummary;
     Map<String, dynamic>? rpycStats;
@@ -291,7 +293,8 @@ class _ProjectsPageState extends ConsumerState<ProjectsPage> {
       setState(() { busy = true; renpyApkReport = 'APK 已解包，正在自动扫描并解包 RPA…'; });
       try {
         final rpaResults = await ref.read(safGameProjectServiceProvider).extractRenpyRpaArchives(workspace);
-        if (mounted) setState(() => renpyApkReport = 'APK 资源已解包；RPA 归档 ${rpaResults.length} 个。正在从 .rpyc 生成对白/选项翻译模板…');
+        renpyRpaRpycCount = rpaResults.fold<int>(0, (sum, item) => sum + item.extraction.rpycCount);
+        if (mounted) setState(() => renpyApkReport = 'APK 资源已解包；RPA 归档 ${rpaResults.length} 个，其中包含 .rpyc ${renpyRpaRpycCount} 个。正在生成对白/选项翻译模板…');
       } catch (error) {
         if (mounted) setState(() => renpyApkReport = 'RPA 自动解包提示：$error；继续提取现有脚本。');
       }
@@ -304,7 +307,7 @@ class _ProjectsPageState extends ConsumerState<ProjectsPage> {
         }
         rpycStats = Map<String, dynamic>.from(decoded);
         final filesProcessed = (rpycStats!['filesProcessed'] as num?)?.toInt() ?? 0;
-        final compiledCount = renpyApkImport?.extraction.rpycCount ?? 0;
+        final compiledCount = (renpyApkImport?.extraction.rpycCount ?? 0) + renpyRpaRpycCount;
         // A non-empty JSON response only proves that Python ran. It does not
         // prove that any compiled script was decoded. Fail closed for .rpyc APKs.
         rpycBridgeAvailable = compiledCount == 0 || filesProcessed > 0;
@@ -358,7 +361,7 @@ class _ProjectsPageState extends ConsumerState<ProjectsPage> {
           !translatedEntries.any((entry) => entry.target?.trim().isNotEmpty == true)) {
         throw StateError('当前没有可写入 APK 的译文。请先完成文本提取和翻译。');
       }
-      final compiledScriptCount = imported.extraction.rpycCount;
+      final compiledScriptCount = imported.extraction.rpycCount + renpyRpaRpycCount;
       if (compiledScriptCount > 0 && !renpyRpycBridgeAvailable) {
         throw StateError(
           '检测到 $compiledScriptCount 个 .rpyc 编译脚本，但没有确认 rpycdec 实际处理成功。'
