@@ -502,6 +502,12 @@ class WolfRpgAdapter implements EngineAdapter {
       for (final value in parsed.stringValues) {
         byLocator[value.locator] = value;
       }
+      // The parser hands back string offsets relative to the *decompressed*
+      // bytes (for 0xc4) or the raw bytes (for legacy). Patch on the decoded
+      // payload, then re-wrap it if the container was LZ4-compressed.
+      final decodedBytes = parsed.compressed
+          ? _databaseDataParser.unpackC4(Uint8List.fromList(originalBytes))
+          : originalBytes;
       final patches = <({int offset, int length, String locator, String target, List<int> bytes})>[];
       final seen = <String>{};
       for (final entry in group.value) {
@@ -545,22 +551,25 @@ class WolfRpgAdapter implements EngineAdapter {
         ));
       }
       patches.sort((a, b) => b.offset.compareTo(a.offset));
-      final updated = <int>[...originalBytes];
-      var previousStart = originalBytes.length + 1;
+      final updatedDecoded = <int>[...decodedBytes];
+      var previousStart = decodedBytes.length + 1;
       for (final patch in patches) {
         if (patch.offset + patch.length > previousStart) {
           throw FormatException('WOLF 数据库字符串区间重叠：${patch.locator}');
         }
-        updated.replaceRange(
+        updatedDecoded.replaceRange(
           patch.offset,
           patch.offset + patch.length,
           patch.bytes,
         );
         previousStart = patch.offset;
       }
+      final updated = parsed.compressed
+          ? _databaseDataParser.repackC4(updatedDecoded)
+          : Uint8List.fromList(updatedDecoded);
       // Re-parse and verify every edited string reads back as the target.
       final verified = _databaseDataParser.parse(
-        Uint8List.fromList(updated),
+        updated,
         schema,
       );
       final verifiedByLocator = <String, WolfDatabaseStringValue>{};

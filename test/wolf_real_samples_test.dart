@@ -87,12 +87,56 @@ void main() {
         markTestSkipped('未设置 WOLF_SAMPLES_ROOT，跳过真实样本测试。');
         return;
       }
-      final candidate = Directory('${root.path}/v3_5x-utf8-compressed-database-001');
+      final candidate = Directory('${root.path}/v3_50-sjis-compressed-database-001');
       if (!candidate.existsSync()) {
         markTestSkipped('缺少样本目录 ${candidate.path}');
         return;
       }
-      expect(candidate.listSync(), isNotEmpty);
+      expect(File('${candidate.path}/BasicData/DataBase.dat').existsSync(), isTrue);
+      expect(File('${candidate.path}/BasicData/DataBase.project').existsSync(), isTrue);
+    });
+
+    test('compressed 0xc4 database write-back round-trips against a real sample', () async {
+      final root = _samplesRoot();
+      if (root == null) {
+        markTestSkipped('未设置 WOLF_SAMPLES_ROOT，跳过真实样本测试。');
+        return;
+      }
+      final candidate = Directory('${root.path}/v3_50-sjis-compressed-database-001');
+      if (!candidate.existsSync()) {
+        markTestSkipped('缺少样本目录 ${candidate.path}');
+        return;
+      }
+      final work = await Directory.systemTemp.createTemp('wolf_real_c4_');
+      addTearDown(() async {
+        if (await work.exists()) await work.delete(recursive: true);
+      });
+      final basic = Directory('${work.path}/Data/BasicData')..createSync(recursive: true);
+      for (final name in const ['DataBase.dat', 'DataBase.project', 'Game.dat']) {
+        File('${candidate.path}/BasicData/$name').copySync('${basic.path}/$name');
+      }
+      final adapter = WolfRpgAdapter(
+        writebackGate: const WolfWritebackGate(
+          allowDatabaseWriteback: true,
+          allowCompressedDatabaseWriteback: true,
+        ),
+      );
+      final entries = await adapter.extract(work.path);
+      final db = entries.where((e) => e.locator.startsWith('database:')).toList();
+      expect(db, isNotEmpty);
+      final first = db.first;
+      await adapter.apply(
+        work.path,
+        [first.copyWith(target: '译${first.source}')],
+        createBackup: true,
+      );
+      final after = await adapter.extract(work.path);
+      final firstAfter = after.firstWhere((e) => e.locator == first.locator);
+      expect(firstAfter.source, '译${first.source}');
+      expect(
+        await File('${basic.path}/DataBase.dat.game-translator.bak').exists(),
+        isTrue,
+      );
     });
 
     test('.mps map event parse/diff when a real sample is provided', () {
@@ -127,7 +171,7 @@ void main() {
       });
       final mapdata = Directory('${work.path}/Data/MapData')..createSync(recursive: true);
       final basic = Directory('${work.path}/Data/BasicData')..createSync(recursive: true);
-      File('${candidate.path}/Map002.mps').copySync('${mapdata.path}/Map002.mps');
+      File('${candidate.path}/SampleMapA.mps').copySync('${mapdata.path}/SampleMapA.mps');
       File('${candidate.path}/Game.dat').copySync('${basic.path}/Game.dat');
 
       final adapter = WolfRpgAdapter(
@@ -146,7 +190,7 @@ void main() {
           .firstWhere((e) => e.locator == first.locator);
       expect(firstAfter.source, '中${first.source}');
       expect(
-        await File('${mapdata.path}/Map002.mps.game-translator.bak').exists(),
+        await File('${mapdata.path}/SampleMapA.mps.game-translator.bak').exists(),
         isTrue,
       );
     });

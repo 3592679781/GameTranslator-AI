@@ -6,7 +6,7 @@ Real-sample status (validated against a WOLF v3.14 game, 妹相随～黑白世�
 
 1. database write-back — **unblocked**. `wolf_database_data_parser.dart` records each string's byte span and `wolf_rpg_adapter.dart` splices 101/102-adjacent database text fields with stale-source checks, re-parse verification, backup and atomic rename. Real `.project`+`.dat` round-trip passes.
 2. `.mps` map event write-back — **unblocked**. `wolf_mps_parser.dart` parses header/mapdata/events/pages/commands and records string byte spans; write-back splices only 101 (message) / 102 (choices) command strings and leaves 103 comment, 122 SetString, 140 sound, 150 picture, 210/212/213 call/label and 250 database strings untouched.
-3. compressed database write-back — **still blocked**; needs a WOLF 3.5+ `0xc4` container sample.
+3. compressed database write-back — **unblocked**. `wolf_database_data_parser.dart` unpacks the `0xc4` LZ4 container (10-byte magic + 0xc4 + u32 decoded/encoded size pair + raw LZ4 block) and repacks on write-back; validated against a real WOLF 3.50 Shift-JIS game.
 4. `.wolf` archive rebuild — **not planned**; the sanctioned path is a patch/overlay `Data/` directory.
 
 The remaining blocked lanes are enforced fail-closed by `wolf_writeback_gate.dart` (off by default, explicit opt-in per lane), and `wolf_dry_run_report.dart` provides a read-only diff. Unblock criteria and the sample checklist live in `docs/WOLF_SAMPLE_COLLECTION.md`.

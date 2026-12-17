@@ -2,13 +2,15 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:charset/charset.dart';
+import 'package:dart_lz4/dart_lz4.dart';
 
 import 'wolf_database_project_parser.dart';
 
 /// Conservative reader for legacy, uncompressed WOLF database .dat files.
 ///
-/// Both UTF-8 and Shift-JIS/CP932 encoded databases are decoded. The
-/// compressed 3.5+ marker is rejected until recompression fixtures exist.
+/// Both UTF-8 and Shift-JIS/CP932 encoded databases are decoded. WOLF 3.5+
+/// `0xc4` compressed databases are unpacked (LZ4 block after an 8-byte
+/// decoded/encoded size pair) so their strings can be read and written back.
 class WolfDatabaseDataParser {
   const WolfDatabaseDataParser();
 
@@ -20,6 +22,60 @@ class WolfDatabaseDataParser {
   static const int _stringIndexBase = 2000;
   static const int _integerIndexBase = 1000;
   static const int _recordMarker = 0xfffffffe;
+
+  /// Unpacks a WOLF 3.5+ `0xc4` database: 10-byte plain magic, 0xc4 version
+  /// byte, then a `u32 decoded_size, u32 encoded_size` pair and a raw LZ4
+  /// block. The 10-byte header + 0xc4 byte are preserved verbatim; the tail is
+  /// decompressed in place so offsets stay stable.
+  Uint8List unpackC4(Uint8List bytes) {
+    final header = 11; // 10-byte magic + 1-byte 0xc4 version
+    if (bytes.length < header + 8) {
+      throw const FormatException('WOLF 3.5+ database LZ4 header truncated.');
+    }
+    final decodedSize = ByteData.sublistView(bytes, header, header + 4).getUint32(0, Endian.little);
+    final encodedSize = ByteData.sublistView(bytes, header + 4, header + 8).getUint32(0, Endian.little);
+    if (decodedSize > encodedSize * 255) {
+      throw const FormatException('WOLF 3.5+ database LZ4 declared size is unreasonable.');
+    }
+    if (header + 8 + encodedSize > bytes.length) {
+      throw const FormatException('WOLF 3.5+ database LZ4 block truncated.');
+    }
+    final body = bytes.sublist(header + 8, header + 8 + encodedSize);
+    Uint8List tail;
+    try {
+      tail = lz4Decompress(body, decompressedSize: decodedSize);
+    } on Exception catch (e) {
+      throw FormatException('WOLF 3.5+ database LZ4 decompression failed: $e');
+    }
+    if (tail.length != decodedSize) {
+      throw const FormatException('WOLF 3.5+ database LZ4 output size mismatch.');
+    }
+    return Uint8List.fromList([...bytes.sublist(0, header), ...tail]);
+  }
+
+  /// Re-wraps a decoded 0xc4 database payload back into the LZ4 container:
+  /// 10-byte magic + 0xc4 + u32 decoded_size + u32 encoded_size + LZ4 block.
+  Uint8List repackC4(List<int> decoded) {
+    if (decoded.length < 11) {
+      throw const FormatException('WOLF 3.5+ database payload too short to repack.');
+    }
+    final header = 11;
+    final tail = Uint8List.fromList(decoded.sublist(header));
+    final recompressed = lz4Compress(tail);
+    return Uint8List.fromList([
+      ...decoded.sublist(0, header),
+      ..._u32Bytes(tail.length),
+      ..._u32Bytes(recompressed.length),
+      ...recompressed,
+    ]);
+  }
+
+  static List<int> _u32Bytes(int value) => [
+        value & 0xff,
+        (value >> 8) & 0xff,
+        (value >> 16) & 0xff,
+        (value >> 24) & 0xff,
+      ];
 
   WolfDatabaseData parse(Uint8List bytes, WolfDatabaseProject project) {
     if (bytes.length > maxFileBytes || bytes.length < 12) {
@@ -38,14 +94,18 @@ class WolfDatabaseDataParser {
       throw const FormatException('Unknown WOLF database .dat header.');
     }
     final version = bytes[10];
+    final bool compressed;
+    Uint8List working = bytes;
     if (version == 0xc4) {
-      throw const FormatException('Compressed WOLF 3.5+ database .dat is not supported by this reader yet.');
-    }
-    if (version != 0xc2 && version != 0xc3) {
+      working = unpackC4(bytes);
+      compressed = true;
+    } else if (version == 0xc2 || version == 0xc3) {
+      compressed = false;
+    } else {
       throw FormatException('Unsupported WOLF database .dat version marker: 0x${version.toRadixString(16)}.');
     }
 
-    final cursor = _DatabaseCursor(bytes, 11, bytes[6] == 0x55);
+    final cursor = _DatabaseCursor(working, 11, working[6] == 0x55);
     final typeCount = cursor.readCount(maxTypes, 'type');
     if (typeCount != project.types.length) {
       throw FormatException(
@@ -143,16 +203,26 @@ class WolfDatabaseDataParser {
     if (!cursor.isAtEnd) {
       throw FormatException('Unexpected trailing bytes in WOLF database .dat (${cursor.remaining} bytes).');
     }
-    return WolfDatabaseData(types: List.unmodifiable(parsedTypes), utf8Encoded: bytes[6] == 0x55);
+    return WolfDatabaseData(
+      types: List.unmodifiable(parsedTypes),
+      utf8Encoded: working[6] == 0x55,
+      compressed: compressed,
+    );
   }
 }
 
 class WolfDatabaseData {
-  const WolfDatabaseData({required this.types, required this.utf8Encoded});
+  const WolfDatabaseData({
+    required this.types,
+    required this.utf8Encoded,
+    required this.compressed,
+  });
   final List<WolfDatabaseDataType> types;
   /// True when the .dat header used the UTF-8 marker (0x55); false for
   /// Shift-JIS/CP932 (0x54). Write-back must re-encode with the same codec.
   final bool utf8Encoded;
+  /// True when the .dat used the WOLF 3.5+ `0xc4` LZ4 container.
+  final bool compressed;
 
   Iterable<WolfDatabaseStringValue> get stringValues sync* {
     for (final type in types) {

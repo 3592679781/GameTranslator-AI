@@ -71,7 +71,7 @@ class WolfWritebackGate {
   void assertContainerSupported({required bool compressed}) {
     if (compressed && !allowCompressedDatabaseWriteback) {
       throw const WolfWritebackBlocked(
-        'compressed_database: 压缩数据库写回默认关闭（需真实样本）。',
+        'compressed_database: 压缩数据库写回默认关闭（已实现，需显式启用 allowCompressedDatabaseWriteback）。',
       );
     }
   }

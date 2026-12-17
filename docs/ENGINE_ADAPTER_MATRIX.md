@@ -13,7 +13,7 @@
 | TyranoScript | `data/scenario/**/*.ks` | 已实现对白行提取、KAG 标签占位保护和按行写回 | 不解析/改写嵌入式 JavaScript、宏表达式；加密或打包资源不支持 |
 | Kirikiri / KAG | `.ks` 脚本及 `startup.tjs` 等项目标记 | 已实现 KAG 文本行提取、标签保护和写回 | XP3 归档、加密脚本、复杂脚本块尚未支持；不会解包受保护归档 |
 | SakiEngine | `GameScript/**/*.sks`，排除配置脚本 | 已实现对白/旁白/菜单文本提取，并按语言片段更新或追加目标语言 | 仅覆盖已识别 SKS 语法；复杂嵌套表达式、资源包和 SakiPack 归档不支持 |
-| WOLF RPG Editor | `Data/BasicData/Game.dat` 等项目标记、松散 UTF-8/Shift-JIS TXT、CommonEvent、旧版未压缩数据库与 `.mps` 地图事件 | 松散 TXT、旧版与 3.5+ LZ4 CommonEvent、数据库（UTF-8/Shift-JIS）与 `.mps` 地图对白/选项（101/102）均有写回 | 压缩数据库写回、`.wolf` 归档重建仍**阻塞：需真实样本**；解除条件见 `docs/WOLF_SAMPLE_COLLECTION.md`。 |
+| WOLF RPG Editor | `Data/BasicData/Game.dat` 等项目标记、松散 UTF-8/Shift-JIS TXT、CommonEvent、旧版未压缩与 3.5+ `0xc4` LZ4 压缩数据库、`.mps` 地图事件 | 松散 TXT、旧版与 3.5+ LZ4 CommonEvent、数据库（UTF-8/Shift-JIS，含压缩）与 `.mps` 地图对白/选项（101/102）均有写回 | `.wolf` 归档重建仍**阻塞：需真实样本**；解除条件见 `docs/WOLF_SAMPLE_COLLECTION.md`。 |
 | Godot | `project.godot`、PO/CSV 交换文件；部分 `.tscn/.tres` 文本属性（text、placeholder_text、tooltip_text、title、dialog_text、hint_text） | PO/CSV 结构化读写；指定场景/资源属性可定位写回 | 不处理 PCK、`.translation/.mo` 二进制和 GDScript；未覆盖的属性不会提取；不直接重建 APK |
 | Visionaire Studio | 项目中的 PO/CSV 语言交换文件 | 已实现 PO/CSV 提取与结构化写回 | 需要先从编辑器导出受支持的文本交换文件；不直接解析专有编译数据或重建游戏包 |
 | Unity / XUnity | 当前以 XUnity 文本导出/可识别文本资源为适配方向 | 请以实际导入后识别到的文件类型和提取结果为准 | 尚不能宣称通用 Unity APK/AssetBundle 重建；IL2CPP、AssetBundle、加密资源和运行时动态文本需要单独适配 |
