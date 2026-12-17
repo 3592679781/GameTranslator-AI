@@ -294,6 +294,9 @@ class TranslationPageState extends ConsumerState<TranslationPage> {
   /// Starts the existing translation pipeline after explicit Agent confirmation.
   bool _deferWriteBackForAgent = false;
 
+  /// Explicit standalone action for filling only untranslated entries.
+  Future<bool> supplementUntranslatedEntries() => startFromAgent(deferWriteBack: true);
+
   Future<bool> startFromAgent({bool deferWriteBack = false}) async {
     _deferWriteBackForAgent = deferWriteBack;
     try {
@@ -830,6 +833,12 @@ class TranslationPageState extends ConsumerState<TranslationPage> {
           subtitle: const Text('开启后由 Agent 统一启动翻译、检查、校对和导出；不要再单独启动第二个任务。'),
         ),
         const SizedBox(height: 6), SizedBox(width: double.infinity, child: FilledButton.icon(onPressed: running || writingBack ? null : _startSelectedWorkflow, icon: Icon(running ? Icons.hourglass_top : useAgentPipeline ? Icons.auto_awesome : Icons.play_arrow), label: Text(running ? '翻译进行中…' : useAgentPipeline ? '启动 Agent 全自动流水线' : translated > 0 ? '继续 / 翻译剩余条目' : '开始 AI 翻译'))),
+        const SizedBox(height: 8),
+        SizedBox(width: double.infinity, child: OutlinedButton.icon(
+          onPressed: running || writingBack ? null : supplementUntranslatedEntries,
+          icon: const Icon(Icons.playlist_add_check),
+          label: const Text('单独补全未翻译条目（不覆盖已有译文）'),
+        )),
         if (!running && !writingBack && _failedEntryIndexes.isNotEmpty) ...[
           const SizedBox(height: 8),
           SizedBox(width: double.infinity, child: OutlinedButton.icon(
