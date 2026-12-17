@@ -60,6 +60,8 @@ void main() {
         ..add(ArchiveFile.string('AndroidManifest.xml', 'manifest'))
         ..add(ArchiveFile.string('classes.dex', 'dex-binary-placeholder'))
         ..add(ArchiveFile.string('assets/x-game/game/script.rpyc', 'compiled-script'))
+        // Existing translation files must be replaced, not duplicated.
+        ..add(ArchiveFile.string('assets/x-game/game/tl/chinese/script.rpy', 'stale translation'))
         ..add(ArchiveFile('lib/arm64-v8a/libsample.so', fakeElf64(4096).length, fakeElf64(4096)))
         ..add(ArchiveFile.string('META-INF/MANIFEST.MF', 'old manifest'))
         ..add(ArchiveFile.string('META-INF/CERT.SF', 'old signature file'))
@@ -94,7 +96,12 @@ void main() {
       expect(rebuilt.find('AndroidManifest.xml')?.content, 'manifest'.codeUnits);
       expect(rebuilt.find('classes.dex')?.content, 'dex-binary-placeholder'.codeUnits);
       expect(rebuilt.find('assets/x-game/game/script.rpyc')?.content, 'compiled-script'.codeUnits);
-      expect(utf8.decode(rebuilt.find('assets/x-game/tl/chinese/script.rpy')!.content as List<int>), contains('你好'));
+      final translationEntries = rebuilt.files
+          .where((entry) => entry.name == 'assets/x-game/game/tl/chinese/script.rpy')
+          .toList();
+      expect(translationEntries, hasLength(1));
+      expect(utf8.decode(translationEntries.single.content as List<int>), contains('你好'));
+      expect(utf8.decode(translationEntries.single.content as List<int>), isNot(contains('stale translation')));
       expect(rebuilt.find('META-INF/MANIFEST.MF'), isNull);
       expect(rebuilt.find('META-INF/CERT.SF'), isNull);
       expect(rebuilt.find('META-INF/CERT.RSA'), isNull);
