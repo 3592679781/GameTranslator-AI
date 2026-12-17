@@ -79,6 +79,48 @@ void main() {
       expect(await File('${output.path}/game/tl/english.rpy').readAsString(), script);
     });
 
+    test('extracts legacy RPA 4.0 archives using the legacy XOR key', () async {
+      const script = 'translate english strings:\\n    old "Hello"\\n    new "你好"\\n';
+      const headerLength = 33;
+      const key = 0x42;
+      final payload = utf8.encode(script);
+      final indexOffset = headerLength + payload.length;
+      final pickle = _rpa3Pickle(
+        'game/tl/legacy.rpy', headerLength ^ key, payload.length ^ key,
+      );
+      final index = ZLibEncoder().convert(pickle);
+      final header = ascii.encode(
+        'RPA-4.0 ${indexOffset.toRadixString(16).padLeft(16, '0')} ${key.toRadixString(16).padLeft(8, '0')}',
+      );
+      final archive = File('${temp.path}/legacy_v4.rpa');
+      await archive.writeAsBytes([...header, ...payload, ...index]);
+      final output = Directory('${temp.path}/legacy_v4');
+
+      final result = await RenpyRpaExtractor().extractScripts(archive, output);
+      expect(result.version, '4.0-legacy');
+      expect(result.rpyCount, 1);
+      expect(await File('${output.path}/game/tl/legacy.rpy').readAsString(), script);
+    });
+
+    test('clearly rejects sealed RPA 4.0 without a game-specific key', () async {
+      final header = <int>[
+        ...ascii.encode('RPA-4.0 '),
+        ...ByteData(16)
+          ..setUint64(0, 24, Endian.big)
+          ..setUint64(8, 1, Endian.big),
+      ];
+      final archive = File('${temp.path}/sealed_v4.rpa');
+      await archive.writeAsBytes(header);
+      await expectLater(
+        RenpyRpaExtractor().extractScripts(archive, Directory('${temp.path}/sealed_v4')),
+        throwsA(isA<FormatException>().having(
+          (error) => error.message,
+          'message',
+          contains('密封 RPA-4.0'),
+        )),
+      );
+    });
+
     test('rejects unsupported pickle opcodes without writing files', () async {
       const headerLength = 24;
       final payload = utf8.encode('payload');
