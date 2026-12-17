@@ -545,8 +545,7 @@ class TranslationPageState extends ConsumerState<TranslationPage> {
           final changed = <TranslationEntry>[];
           for (final candidate in updated) {
             final targetIndex = entryIndexById[candidate.id];
-            if (targetIndex < 0 || targetIndex >= merged.length) continue;
-            final candidate = updated[i];
+            if (targetIndex == null || targetIndex < 0 || targetIndex >= merged.length) continue;
             final previous = merged[targetIndex];
             // A concurrent worker may have persisted this row after the
             // current snapshot was created. Never let an older empty snapshot
