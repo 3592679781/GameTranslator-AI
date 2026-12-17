@@ -305,8 +305,18 @@ class _ProjectsPageState extends ConsumerState<ProjectsPage> {
       setState(() { busy = true; renpyApkReport = 'APK 已解包，正在自动扫描并解包 RPA…'; });
       try {
         final rpaResults = await ref.read(safGameProjectServiceProvider).extractRenpyRpaArchives(workspace);
-        renpyRpaRpycCount = rpaResults.fold<int>(0, (sum, item) => sum + item.extraction.rpycCount);
-        if (mounted) setState(() => renpyApkReport = 'APK 资源已解包；RPA 归档 ${rpaResults.length} 个，其中包含 .rpyc ${renpyRpaRpycCount} 个。正在生成对白/选项翻译模板…');
+        renpyRpaRpycCount = rpaResults.items.fold<int>(0, (sum, item) => sum + item.extraction.rpycCount);
+        if (rpaResults.failures.isNotEmpty) {
+          renpyRpaExtractionFailed = true;
+        }
+        if (mounted) {
+          final failureSummary = rpaResults.failures
+              .map((failure) => '${p.basename(failure.archive.path)}：${failure.error}')
+              .join('；');
+          setState(() => renpyApkReport = rpaResults.failures.isEmpty
+              ? 'APK 资源已解包；RPA 归档 ${rpaResults.items.length} 个，其中包含 .rpyc ${renpyRpaRpycCount} 个。正在生成对白/选项翻译模板…'
+              : 'RPA 批量解包部分失败：成功 ${rpaResults.items.length} 个，失败 ${rpaResults.failures.length} 个。已保留成功结果，但不允许不完整 APK 重建。失败详情：$failureSummary');
+        }
       } catch (error) {
         renpyRpaExtractionFailed = true;
         if (mounted) setState(() => renpyApkReport = 'RPA 自动解包失败：$error；将继续读取可见脚本，但不会允许不完整 APK 重建。');
