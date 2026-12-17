@@ -507,6 +507,9 @@ class TranslationPageState extends ConsumerState<TranslationPage> {
         LlmClient(settings.toLlmConfig(), fallbackClients: alternateClients),
         cache: cacheRepository,
       );
+      final entryIndexById = <String, int>{
+        for (var i = 0; i < entryIndexes.length; i++) entriesToTranslate[i].id: entryIndexes[i],
+      };
       if (mounted) setState(() { message = '正在建立批次与缓存索引…'; messageOk = null; });
       await Future<void>.delayed(Duration.zero);
       final result = await service.translate(
@@ -535,14 +538,13 @@ class TranslationPageState extends ConsumerState<TranslationPage> {
           unawaited(ForegroundTranslationService.updateProgress(done, count).catchError((_) {}));
         },
         onBatchCompleted: (updated) async {
-          // TranslationService supplies a full snapshot for concurrency safety,
-          // but persist only rows that actually changed. Rewriting the entire
-          // 10k+ row project after every batch caused quadratic SQLite work.
+          // The service emits only changed rows. Map by stable entry ID so a
+          // large project does not scan/copy the entire task snapshot per batch.
           final latest = ref.read(projectSessionProvider).entries;
           final merged = [...latest];
           final changed = <TranslationEntry>[];
-          for (var i = 0; i < updated.length && i < entryIndexes.length; i++) {
-            final targetIndex = entryIndexes[i];
+          for (final candidate in updated) {
+            final targetIndex = entryIndexById[candidate.id];
             if (targetIndex < 0 || targetIndex >= merged.length) continue;
             final candidate = updated[i];
             final previous = merged[targetIndex];
@@ -569,8 +571,8 @@ class TranslationPageState extends ConsumerState<TranslationPage> {
             projectName: project.name,
             event: 'batch_saved',
             message: '已增量保存本批 ${changed.length} 条变化译文。',
-            completed: merged.where((entry) => entry.target?.isNotEmpty == true).length,
-            total: merged.length,
+            completed: completed,
+            total: total,
           );
         },
         control: control,
