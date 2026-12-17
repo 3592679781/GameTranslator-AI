@@ -250,7 +250,7 @@ class SafGameProjectService {
     final name = p.basename(path);
     if (path.endsWith('.json') &&
         (path.contains('/data/') || path.startsWith('data/') || path.contains('/www/data/'))) return true;
-    if (path.endsWith('.rpy') && (path.startsWith('game/tl/') || path.startsWith('game/'))) return true;
+    if ((path.endsWith('.rpy') || path.endsWith('.rpym')) && (path.startsWith('game/tl/') || path.startsWith('game/'))) return true;
     if (path == 'project.godot' || path.endsWith('.ved')) return true;
     if (path.toLowerCase().endsWith('.ks') || path.toLowerCase().endsWith('.sks') || name.toLowerCase() == 'startup.tjs') return true;
     final lowerPath = path.toLowerCase();
