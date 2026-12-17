@@ -407,6 +407,7 @@ class GameTranslationAgent {
     List<GlossaryTerm> glossary = const [],
     List<TranslationEntry> contextEntries = const [],
     List<AgentQualityAssessment>? assessments,
+    CancelToken? cancelToken,
   }) async {
     if (findings.isEmpty) return const [];
     final allowed = {for (final finding in findings) finding.entry.id: finding.entry};
@@ -465,6 +466,7 @@ class GameTranslationAgent {
       userPrompt: '请逐条审校以下最多 20 条游戏文本。优先保证忠实原意，再判断是否需要润色。评分仅供参考，不得为了提高分数而强行改写。每条只返回一个最有价值的修订版本，并严格保留占位符、变量、标签、数字及其出现次数：\n${jsonEncode(payload)}',
       temperature: 0.1,
       maxTokens: mode == AgentMode.deep ? 5000 : 3500,
+      cancelToken: cancelToken,
     );
     var normalized = response.trim();
     if (normalized.startsWith('```')) {
@@ -585,10 +587,12 @@ class GameTranslationAgent {
   Future<Set<String>> verifyProofreadSuggestions({
     required List<AgentProofreadSuggestion> suggestions,
     List<GlossaryTerm> glossary = const [],
+    CancelToken? cancelToken,
   }) async {
     if (suggestions.isEmpty) return const {};
     final approved = <String>{};
     for (var offset = 0; offset < suggestions.length; offset += 20) {
+      if (cancelToken?.isCancelled == true) throw StateError('AI 校对任务已取消');
       final batch = suggestions.skip(offset).take(20).map((item) => {
         'id': item.entry.id,
         'source': item.entry.source,
@@ -616,6 +620,7 @@ class GameTranslationAgent {
         userPrompt: '请独立复核以下建议：\n${jsonEncode(batch)}',
         temperature: 0,
         maxTokens: 1600,
+        cancelToken: cancelToken,
       );
       var normalized = response.trim();
       if (normalized.startsWith('```')) {
