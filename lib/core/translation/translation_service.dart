@@ -75,8 +75,9 @@ class TranslationStats {
 
 typedef TranslationStatsCallback = void Function(TranslationStats stats);
 typedef TranslationProgress = void Function(int completed, int total);
+/// Receives only rows changed by the latest cache/glossary/API batch.
 typedef TranslationBatchCompleted = Future<void> Function(
-  List<TranslationEntry> entries,
+  List<TranslationEntry> changedEntries,
 );
 
 class TranslationService {
