@@ -352,10 +352,18 @@ class SafGameProjectService {
       final source = File(p.join(entity.path, 'source.apk'));
       final files = <File>[];
       var totalBytes = 0;
+      var translationFileCount = 0;
       await for (final item in entity.list(recursive: true, followLinks: false)) {
         if (item is File) {
           files.add(item);
           try { totalBytes += await item.length(); } catch (_) {}
+          final normalized = item.path.replaceAll('\\\\', '/').toLowerCase();
+          final inChineseTranslationFolder = normalized.contains('/tl/chinese/') ||
+              normalized.contains('/tl/chinese\\\\');
+          if (inChineseTranslationFolder &&
+              (normalized.endsWith('.rpy') || normalized.endsWith('.rpym'))) {
+            translationFileCount++;
+          }
         }
       }
       DateTime modified;
@@ -368,6 +376,8 @@ class SafGameProjectService {
         totalBytes: totalBytes,
         modified: modified,
         hasSignedApk: await File(p.join(entity.path, 'rebuilt', 'game-translated-signed.apk')).exists(),
+        hasUnsignedApk: await File(p.join(entity.path, 'rebuilt', 'game-translated-unsigned.apk')).exists(),
+        translationFileCount: translationFileCount,
       ));
     }
     results.sort((a, b) => b.modified.compareTo(a.modified));
@@ -632,6 +642,8 @@ class RenpyApkWorkspaceInfo {
     required this.totalBytes,
     required this.modified,
     required this.hasSignedApk,
+    required this.hasUnsignedApk,
+    required this.translationFileCount,
   });
   final Directory directory;
   final File sourceApk;
@@ -639,6 +651,17 @@ class RenpyApkWorkspaceInfo {
   final int totalBytes;
   final DateTime modified;
   final bool hasSignedApk;
+  final bool hasUnsignedApk;
+  final int translationFileCount;
+
+  bool get hasEmbeddedTranslations => hasUnsignedApk || hasSignedApk;
+
+  String get statusLabel {
+    if (hasSignedApk) return '已内嵌翻译 · 已签名';
+    if (hasUnsignedApk) return '已内嵌翻译 · 待签名';
+    if (translationFileCount > 0) return '已写入翻译 · 待重建';
+    return '原始 APK 副本';
+  }
 }
 
 class RenpyApkImportResult {
