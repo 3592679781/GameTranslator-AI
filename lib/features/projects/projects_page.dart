@@ -277,6 +277,7 @@ class _ProjectsPageState extends ConsumerState<ProjectsPage> {
                 '原 APK 副本：${result.sourceApk.path}',
                 '.rpy：${result.extraction.rpyCount}',
                 '.rpyc：${result.extraction.rpycCount}',
+                '.rpymc：${result.extraction.rpymcCount}',
                 '.rpa：${result.extraction.rpaCount}',
                 '提取大小：${(result.extraction.totalBytes / (1024 * 1024)).toStringAsFixed(1)} MB',
                 '工作目录：${result.directory.path}',
@@ -340,7 +341,7 @@ class _ProjectsPageState extends ConsumerState<ProjectsPage> {
       if (mounted) await _extract();
       if (mounted) {
         final extractedCount = entries.length;
-        final compiledCount = renpyApkImport?.extraction.rpycCount ?? 0;
+        final compiledCount = renpyRpaRpycCount;
         final report = <String>[
           renpyApkReport ?? '',
           if (rpycBridgeAvailable && rpycStats != null) 'rpycdec 实际处理：${rpycStats!['filesProcessed'] ?? 0} 个文件；发现对白 ${rpycStats!['dialoguesFound'] ?? 0} 条、字符串 ${rpycStats!['stringsFound'] ?? 0} 条；写入对白 ${rpycStats!['dialoguesWritten'] ?? 0} 条、字符串 ${rpycStats!['stringsWritten'] ?? 0} 条。',
@@ -379,10 +380,10 @@ class _ProjectsPageState extends ConsumerState<ProjectsPage> {
       final compiledScriptCount = renpyRpaRpycCount;
       if (compiledScriptCount > 0 && !renpyRpycBridgeAvailable) {
         throw StateError(
-          '检测到 $compiledScriptCount 个 .rpyc 编译脚本，但没有确认 rpycdec 实际处理成功。'
+          '检测到 $compiledScriptCount 个 .rpyc/.rpymc 编译脚本，但没有确认 rpycdec 全部处理成功。'
           '目前只能翻译已提取的 .rpy 文件，不能保证游戏对白完整。'
           '为避免生成看似成功、实际缺少大量译文的 APK，已阻止重建。'
-          '请先完成 .rpyc 解码支持，或使用包含可编辑 .rpy 源码的游戏版本。',
+          '请先解决编译脚本解码失败，或使用包含可编辑 .rpy/.rpym 源码的游戏版本。',
         );
       }
       setState(() => renpyApkReport = '正在将已翻译文本合并到 APK 工作区脚本…');
