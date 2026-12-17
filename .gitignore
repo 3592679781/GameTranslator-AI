@@ -9,3 +9,6 @@ android/local.properties
 android/key.properties
 *.jks
 *.keystore
+
+# WOLF real samples live outside the repo; see docs/WOLF_SAMPLE_COLLECTION.md
+WOLF_SAMPLES/

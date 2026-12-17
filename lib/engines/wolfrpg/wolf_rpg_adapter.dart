@@ -13,6 +13,7 @@ import '../engine_adapter.dart';
 import 'wolf_common_event_parser.dart';
 import 'wolf_database_data_parser.dart';
 import 'wolf_database_project_parser.dart';
+import 'wolf_writeback_gate.dart';
 
 /// Conservative first-stage WOLF RPG Editor adapter.
 ///
@@ -20,6 +21,11 @@ import 'wolf_database_project_parser.dart';
 /// extraction and LZ4 write-back for v3.5+ CommonEvent containers, plus loose
 /// UTF-8 .txt. Database write-back and other native formats remain unsupported.
 class WolfRpgAdapter implements EngineAdapter {
+  WolfRpgAdapter({WolfWritebackGate writebackGate = const WolfWritebackGate()})
+      : _writebackGate = writebackGate;
+
+  final WolfWritebackGate _writebackGate;
+
   final WolfCommonEventParser _commonEventParser = const WolfCommonEventParser();
   final WolfDatabaseProjectParser _databaseProjectParser = const WolfDatabaseProjectParser();
   final WolfDatabaseDataParser _databaseDataParser = const WolfDatabaseDataParser();
@@ -232,9 +238,9 @@ class WolfRpgAdapter implements EngineAdapter {
     }
     final grouped = <String, List<TranslationEntry>>{};
     for (final entry in entries.where((entry) => entry.target?.isNotEmpty == true)) {
-      if (entry.locator.startsWith('database:')) {
-        throw FormatException('WOLF RPG 数据库文本当前为只读提取，尚未启用安全写回：${entry.file}');
-      }
+      // Fail closed first: any gated or unimplemented format raises before we
+      // touch the filesystem. Enabling a lane is an explicit opt-in.
+      _writebackGate.assertWritable(entry);
       if (!_isSupportedText(entry.file) && !_isCommonEventFile(entry.file)) {
         throw FormatException('当前 WOLF RPG 阶段不支持写回此文件：${entry.file}');
       }

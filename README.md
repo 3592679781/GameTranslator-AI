@@ -14,7 +14,7 @@ The following matrix summarizes the current implementation work, including the o
 | **Godot / Visionaire Studio** | CSV and PO localization extraction/write-back; multiline PO strings and staged validation | Godot `.tscn` / `.tres` scenes and compiled `.translation` / `.mo` catalogs are unsupported. |
 | **TyranoScript / Kirikiri（KAG）** | Token-preserving script dialogue extraction and write-back | Custom tag/plugin dialects still need broader real-game validation. |
 | **SakiEngine（SKS）** | `.sks` quoted-string extraction and guarded write-back, including multiple strings on one line | Engine-version variants and real-game fixtures still need validation. |
-| **WOLF RPG Editor** | Loose UTF-8 and Shift-JIS/CP932 `.txt`; legacy uncompressed and WOLF 3.5+ LZ4 `CommonEvent.dat` command-101 extraction/write-back; paired database `.project` + legacy uncompressed `.dat` text-field extraction (read-only, UTF-8 or Shift-JIS) | Database write-back, compressed database files, `.mps` maps and `.wolf` archive editing are unsupported. The parsers are bounded and reject unknown layouts; real-game fixtures and round-trip validation are still required. |
+| **WOLF RPG Editor** | Loose UTF-8 and Shift-JIS/CP932 `.txt`; legacy uncompressed and WOLF 3.5+ LZ4 `CommonEvent.dat` command-101 extraction/write-back; paired database `.project` + legacy uncompressed `.dat` text-field extraction (read-only, UTF-8 or Shift-JIS) | **Blocked — needs real samples:** database write-back, compressed database files, `.mps` map events and `.wolf` archive editing. See `docs/WOLFRPG_FORMAT_RESEARCH.md` and `docs/WOLF_SAMPLE_COLLECTION.md` for the exact unblock criteria and sample checklist. The parsers are bounded and fail closed on unknown layouts. |
 
 ### Development pull requests
 

@@ -1,6 +1,15 @@
 # WOLF RPG Editor format research
 
-Status: a bounded `CommonEvent.dat` parser handles the legacy uncompressed layout and the WOLF 3.5+ LZ4-wrapped layout. The 3.5+ wrapper is decoded as a bounded raw LZ4 block after the preserved 12-byte prefix; the newer route-extension byte count is validated and skipped. Command-101 strings support guarded write-back with stale-source checks, backups and re-parse verification for both legacy and 3.5+ LZ4 files: the compressed path recompresses the patched tail and rewrites the two size fields. Loose UTF-8 `.txt` and Shift-JIS/CP932 `.txt` are extracted and written back with their original encoding preserved. Legacy uncompressed database `.dat` files are decoded in both UTF-8 and Shift-JIS/CP932; database write-back, MPS map parsing and `.wolf` archives remain unsupported.
+Status: a bounded `CommonEvent.dat` parser handles the legacy uncompressed layout and the WOLF 3.5+ LZ4-wrapped layout. The 3.5+ wrapper is decoded as a bounded raw LZ4 block after the preserved 12-byte prefix; the newer route-extension byte count is validated and skipped. Command-101 strings support guarded write-back with stale-source checks, backups and re-parse verification for both legacy and 3.5+ LZ4 files: the compressed path recompresses the patched tail and rewrites the two size fields. Loose UTF-8 `.txt` and Shift-JIS/CP932 `.txt` are extracted and written back with their original encoding preserved. Legacy uncompressed database `.dat` files are decoded in both UTF-8 and Shift-JIS/CP932.
+
+The following four lanes are **blocked pending real samples** and must not be implemented from memory or synthetic bytes:
+
+1. database write-back — needs `*.project` + `*.dat` real files.
+2. compressed database write-back — needs WOLF 3.5+ `0xc4` container samples.
+3. `.mps` map event write-back — needs real map files with dialogue/choices.
+4. `.wolf` archive rebuild — not planned; the sanctioned path is a patch/overlay `Data/` directory.
+
+Unblock criteria and the exact sample checklist live in `docs/WOLF_SAMPLE_COLLECTION.md`. Until a lane is unblocked it is enforced fail-closed by `wolf_writeback_gate.dart` (off by default, explicit opt-in per lane), and `wolf_dry_run_report.dart` provides a read-only diff so translators can review a would-be write without touching disk.
 
 ## File families
 

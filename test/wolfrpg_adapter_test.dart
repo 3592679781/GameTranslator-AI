@@ -7,6 +7,7 @@ import 'package:dart_lz4/dart_lz4.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:game_translator_ai/core/models/entry.dart';
 import 'package:game_translator_ai/engines/wolfrpg/wolf_rpg_adapter.dart';
+import 'package:game_translator_ai/engines/wolfrpg/wolf_writeback_gate.dart';
 
 
 void _u1(List<int> out, int value) => out.add(value & 0xff);
@@ -318,10 +319,10 @@ void main() {
       expect(item.context, contains('read-only'));
       await expectLater(
         adapter.apply(root.path, [item.copyWith(target: '药水')], createBackup: true),
-        throwsA(isA<FormatException>().having(
+        throwsA(isA<WolfWritebackBlocked>().having(
           (error) => error.message,
           'message',
-          contains('只读提取'),
+          contains('database_writeback'),
         )),
       );
       expect(await database.readAsBytes(), _databaseDataFixture());
