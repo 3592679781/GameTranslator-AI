@@ -62,6 +62,7 @@ void main() {
         ..add(ArchiveFile.string('assets/x-game/game/script.rpyc', 'compiled-script'))
         // Existing translation files must be replaced, not duplicated.
         ..add(ArchiveFile.string('assets/x-game/game/tl/chinese/script.rpy', 'stale translation'))
+        ..add(ArchiveFile.string('assets/x-game/game/tl/chinese/script.rpyc', 'stale compiled translation'))
         ..add(ArchiveFile('lib/arm64-v8a/libsample.so', fakeElf64(4096).length, fakeElf64(4096)))
         ..add(ArchiveFile.string('META-INF/MANIFEST.MF', 'old manifest'))
         ..add(ArchiveFile.string('META-INF/CERT.SF', 'old signature file'))
@@ -87,6 +88,7 @@ void main() {
 
       expect(result.translationsAdded, 1);
       expect(result.signaturesRemoved, 3);
+      expect(result.compiledTranslationsRemoved, 1);
       expect(result.installable, isFalse);
       expect(result.nativeLibraryCount, 1);
       expect(result.nativeLibrary16KbCompatible, isFalse);
@@ -96,6 +98,7 @@ void main() {
       expect(rebuilt.find('AndroidManifest.xml')?.content, 'manifest'.codeUnits);
       expect(rebuilt.find('classes.dex')?.content, 'dex-binary-placeholder'.codeUnits);
       expect(rebuilt.find('assets/x-game/game/script.rpyc')?.content, 'compiled-script'.codeUnits);
+      expect(rebuilt.find('assets/x-game/game/tl/chinese/script.rpyc'), isNull);
       final translationEntries = rebuilt.files
           .where((entry) => entry.name == 'assets/x-game/game/tl/chinese/script.rpy')
           .toList();
