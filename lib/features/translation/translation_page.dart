@@ -510,6 +510,8 @@ class TranslationPageState extends ConsumerState<TranslationPage> {
       final entryIndexById = <String, int>{
         for (var i = 0; i < entryIndexes.length; i++) entriesToTranslate[i].id: entryIndexes[i],
       };
+      final pendingUiUpdates = <String, TranslationEntry>{};
+      var uiBatchSaveCount = 0;
       if (mounted) setState(() { message = '正在建立批次与缓存索引…'; messageOk = null; });
       await Future<void>.delayed(Duration.zero);
       final result = await service.translate(
@@ -538,38 +540,35 @@ class TranslationPageState extends ConsumerState<TranslationPage> {
           unawaited(ForegroundTranslationService.updateProgress(done, count).catchError((_) {}));
         },
         onBatchCompleted: (updated) async {
-          // The service emits only changed rows. Map by stable entry ID so a
-          // large project does not scan/copy the entire task snapshot per batch.
-          final latest = ref.read(projectSessionProvider).entries;
-          final merged = [...latest];
-          final changed = <TranslationEntry>[];
+          // Persist every completed batch immediately, but avoid rebuilding the
+          // entire in-memory project list on every tiny batch. Progress remains
+          // live; visible row data is flushed to Riverpod every five saves.
+          if (updated.isEmpty) return;
+          await repository.saveEntries(projectId, updated);
           for (final candidate in updated) {
-            final targetIndex = entryIndexById[candidate.id];
-            if (targetIndex == null || targetIndex < 0 || targetIndex >= merged.length) continue;
-            final previous = merged[targetIndex];
-            // A concurrent worker may have persisted this row after the
-            // current snapshot was created. Never let an older empty snapshot
-            // erase a translation that is already present in the live session.
-            if (candidate.target?.trim().isEmpty != false &&
-                previous.target?.trim().isNotEmpty == true) {
-              continue;
-            }
-            if (previous.target == candidate.target &&
-                previous.status == candidate.status) {
-              continue;
-            }
-            merged[targetIndex] = candidate;
-            changed.add(candidate);
+            pendingUiUpdates[candidate.id] = candidate;
           }
-          if (changed.isEmpty) return;
-          ref.read(projectSessionProvider.notifier).updateEntries(merged);
-          await repository.saveEntries(projectId, changed);
+          uiBatchSaveCount++;
+          if (uiBatchSaveCount % 5 == 0) {
+            final latest = ref.read(projectSessionProvider).entries;
+            final merged = [...latest];
+            for (final item in pendingUiUpdates.values) {
+              final targetIndex = entryIndexById[item.id];
+              if (targetIndex == null || targetIndex < 0 || targetIndex >= merged.length) continue;
+              final previous = merged[targetIndex];
+              // Preserve a newer in-memory edit if another view changed the row.
+              if (previous.status == EntryStatus.edited) continue;
+              merged[targetIndex] = item;
+            }
+            ref.read(projectSessionProvider.notifier).updateEntries(merged);
+            pendingUiUpdates.clear();
+          }
           await _recordTaskEvent(
             taskId: taskId,
             projectId: projectId,
             projectName: project.name,
             event: 'batch_saved',
-            message: '已增量保存本批 ${changed.length} 条变化译文。',
+            message: '已增量保存本批 ${updated.length} 条变化译文。',
             completed: completed,
             total: total,
           );
