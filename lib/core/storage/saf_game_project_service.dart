@@ -188,9 +188,15 @@ class SafGameProjectService {
         failures.add('$relative：工作区里没有这个文件（旧版本导入时只记录了文件名），需要重新导入游戏目录。');
         continue;
       }
-      // fenriir expects a game root holding data.<ext>. Point it at the
-      // archive's parent folder; entries expand beside the archive.
+      // fenriir expects a game root holding data.<ext>. A whole-data archive
+      // (`Data.wolf`) expands into the Data/ folder the game reads; an archive
+      // named for one folder (`BasicData.wolf`) expands beside itself, which
+      // is already the right place. Getting this wrong put the loose tree at
+      // the workspace root and broke write-back, which looks for Data/...
       final gameRoot = archive.parent.path;
+      final outDir = _isWholeDataWol(archive.path)
+          ? p.join(gameRoot, 'Data')
+          : gameRoot;
       try {
         onProgress?.call(ProjectImportProgress(
           stage: ProjectImportStage.copying,
@@ -198,7 +204,7 @@ class SafGameProjectService {
           total: total,
           currentFile: '解包 ${p.basename(relative)}',
         ));
-        await service.unpack(gameDir: gameRoot, outDir: gameRoot);
+        await service.unpack(gameDir: gameRoot, outDir: outDir);
         any = true;
       } catch (error) {
         failures.add('$relative：$error');
@@ -212,6 +218,99 @@ class SafGameProjectService {
       await errorFile.writeAsString(failures.join('\n'), flush: true);
     }
     return any;
+  }
+
+  /// True for a `Data.wolf`-style archive that holds the whole data folder
+  /// rather than one named sub-folder.
+  bool _isWholeDataWol(String path) {
+    final name = p.basename(path).toLowerCase();
+    return name.endsWith('.wolf') && name.substring(0, name.length - 5) == 'data';
+  }
+
+  /// Copies the unpacked workspace tree into the game's `Data/` folder when the
+  /// game ships as a single `.wolf` archive with no loose data yet.
+  ///
+  /// Runs before the adapter modifies the workspace so the files that land in
+  /// the game folder are still the original, unmodified ones — the backup in
+  /// [writeBack] must hold the original bytes, not the translated ones.
+  Future<bool> _copyWolfLooseDataIfMissing(GameProjectWorkspace project) async {
+    final looseBasic = await _saf.child(project.rootUri, ['Data', 'BasicData']);
+    if (looseBasic != null) return false;
+    final workspace = Directory(project.localPath);
+    final files = <({String relative, File file})>[];
+    await for (final entity in workspace.list(recursive: true, followLinks: false)) {
+      if (entity is! File) continue;
+      final rel = p.relative(entity.path, from: workspace.path).replaceAll('\\', '/');
+      if (rel.startsWith('.game-translator/')) continue;
+      if (rel.toLowerCase().endsWith('.wolf')) continue;
+      files.add((relative: rel, file: entity));
+    }
+    for (final item in files) {
+      var rel = item.relative;
+      if (!rel.startsWith('Data/')) rel = 'Data/$rel';
+      final segments = rel.split('/');
+      final fileName = segments.removeLast();
+      final parent = await _saf.mkdirp(project.rootUri, segments);
+      await _saf.pasteLocalFile(
+        item.file.path,
+        parent.uri,
+        fileName,
+        _mimeFor(fileName),
+        overwrite: true,
+      );
+    }
+    return true;
+  }
+
+  /// Renames `.wolf` archives out of the game's way so it reads loose files.
+  ///
+  /// WOLF prefers a `.wolf` archive over loose files under `Data/`, so
+  /// writing translated files without retiring the archive changes nothing.
+  /// For a pure-archive game every archive is retired; for a hybrid game only
+  /// the ones shadowing the folders that were written.
+  ///
+  /// The archive is renamed, not deleted: `Data.wolf` becomes
+  /// `Data.wolf.game-translator-bak`, so reverting is a rename back.
+  Future<void> _retireWolfArchives(
+    GameProjectWorkspace project,
+    Set<String> changedFiles, {
+    required bool wasPureArchive,
+  }) async {
+    final marker = File(p.join(project.localPath, '.game-translator', 'wolf-archives.txt'));
+    if (!await marker.exists()) return;
+    final gameRootUri = project.rootUri;
+    final archiveUris = <({String name, String uri, String parentUri})>[];
+    Future<void> collect(String dirUri) async {
+      for (final item in await _saf.list(dirUri)) {
+        if (item.isDir) continue;
+        if (item.name.toLowerCase().endsWith('.wolf')) {
+          archiveUris.add((name: item.name, uri: item.uri, parentUri: dirUri));
+        }
+      }
+    }
+    await collect(gameRootUri);
+    final dataDir = await _saf.child(gameRootUri, ['Data']);
+    if (dataDir != null) await collect(dataDir.uri);
+
+    for (final archive in archiveUris) {
+      // A pure-archive game has no loose tree at all: every archive must go,
+      // including `Data.wolf` whose stem ('data') matches no `Data/data/` path.
+      // A hybrid game keeps archives the written folders do not shadow.
+      if (!wasPureArchive) {
+        final stem = archive.name.toLowerCase().replaceAll(RegExp(r'\.wolf$'), '');
+        final shadows = changedFiles.any((file) {
+          var lower = file.toLowerCase().replaceAll('\\', '/');
+          if (!lower.startsWith('data/')) lower = 'data/$lower';
+          return lower == 'data/$stem' || lower.startsWith('data/$stem/');
+        });
+        if (!shadows) continue;
+      }
+      // Check beside the archive: an archive inside Data/ keeps its backup
+      // there, not at the game root.
+      final retired = await _saf.child(archive.parentUri, ['${archive.name}.game-translator-bak']);
+      if (retired != null) continue;
+      await _saf.rename(archive.uri, '${archive.name}.game-translator-bak');
+    }
   }
 
   Future<GameProjectWorkspace?> pickAndImport({
@@ -710,19 +809,39 @@ class SafGameProjectService {
     }
     final changedFiles = entries.where((e) => e.target?.isNotEmpty == true).map((e) => e.file).toSet();
     if (changedFiles.isEmpty) return;
+
+    // A WOLF game distributed as a single `.wolf` archive has no loose files
+    // to overwrite. Copy the unpacked workspace into the game's Data/ BEFORE
+    // the adapter edits it, so the copy still holds the original bytes; the
+    // archive itself is retired only after every write succeeded.
+    var wasPureArchive = false;
+    if (project.engineId == 'wolfrpg') {
+      wasPureArchive = await _copyWolfLooseDataIfMissing(project);
+    }
     await adapterFor(project).apply(project.localPath, entries, createBackup: false, targetLanguage: targetLanguage);
 
     final pending = <({String parentUri, String fileName, String mime, Uint8List bytes, Uint8List original, String backupName})>[];
     for (final relativePath in changedFiles) {
       final localFile = File(p.join(project.localPath, relativePath));
       if (!await localFile.exists()) throw FileSystemException('本地待写回文件不存在', relativePath);
-      final relative = relativePath.replaceAll('\\', '/');
+      // An old WOLF workspace unpacked the archive at its root, so entries are
+      // `BasicData/...`; the game reads `Data/BasicData/...`. Prefix `Data/`
+      // when missing so both workspace layouts resolve to the game path.
+      var relative = relativePath.replaceAll('\\', '/');
+      if (project.engineId == 'wolfrpg' && !relative.startsWith('Data/')) {
+        relative = 'Data/$relative';
+      }
       final segments = relative.split('/');
       final fileName = segments.removeLast();
       final parent = segments.isEmpty ? null : await _saf.mkdirp(project.rootUri, segments);
       final parentUri = parent?.uri ?? project.rootUri;
       final existing = await _saf.child(parentUri, [fileName]);
-      if (existing == null) throw FileSystemException('原游戏文件已不存在，拒绝无备份写入', relative);
+      if (existing == null) {
+        if (project.engineId == 'wolfrpg') {
+          throw FileSystemException('展开后的游戏文件不存在，写回中断', relative);
+        }
+        throw FileSystemException('原游戏文件已不存在，拒绝无备份写入', relative);
+      }
       final originalBytes = await _saf.readFileBytes(existing.uri);
       final backupName = '$fileName.game-translator-${DateTime.now().microsecondsSinceEpoch}.bak';
       pending.add((parentUri: parentUri, fileName: fileName, mime: _mimeFor(fileName),
@@ -736,6 +855,10 @@ class SafGameProjectService {
     // Phase 2: write translated files. If a later write fails, every original is backed up.
     for (final item in pending) {
       await _saf.writeFileBytes(item.parentUri, item.fileName, item.mime, item.bytes, overwrite: true);
+    }
+    // Phase 3: only now retire the archive so the game reads the loose tree.
+    if (project.engineId == 'wolfrpg') {
+      await _retireWolfArchives(project, changedFiles, wasPureArchive: wasPureArchive);
     }
   }
 
