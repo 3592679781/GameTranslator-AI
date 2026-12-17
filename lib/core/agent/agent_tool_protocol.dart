@@ -101,7 +101,8 @@ class AgentToolProtocol {
     AgentToolDefinition(name:'search_glossary',description:'按关键词搜索术语表，返回固定译名和分类。',parameters:{'type':'object','properties':{'query':{'type':'string','minLength':1,'maxLength':120},'limit':{'type':'integer','minimum':1,'maximum':30}},'required':['query'],'additionalProperties':false}),
     AgentToolDefinition(name:'compare_translation',description:'比较指定条目的原文与译文并检查占位符和数字。',parameters:{'type':'object','properties':{'entry_id':{'type':'string','minLength':1,'maxLength':160}},'required':['entry_id'],'additionalProperties':false}),
     AgentToolDefinition(name:'save_translation',description:'保存译文到 App 内项目数据库，不写游戏原文件；必须先取得用户确认。',requiresConfirmation:true,parameters:{'type':'object','properties':{'entry_id':{'type':'string','minLength':1,'maxLength':160},'translation':{'type':'string','minLength':1,'maxLength':20000}},'required':['entry_id','translation'],'additionalProperties':false}),
-    AgentToolDefinition(name:'export_file',description:'导出项目译文到独立文件，不覆盖游戏原文件；必须先取得用户确认。',requiresConfirmation:true,parameters:{'type':'object','properties':{'format':{'type':'string','enum':['json']},'file_name':{'type':'string','minLength':1,'maxLength':80}},'required':['format'],'additionalProperties':false}),
+    AgentToolDefinition(name:'supplement_untranslated',description:'补全当前项目所有原文非空且译文为空的条目；已有译文和人工编辑不会被覆盖。执行前必须向用户确认。',requiresConfirmation:true,parameters:{'type':'object','properties':{},'required':[],'additionalProperties':false}),
+        AgentToolDefinition(name:'export_file',description:'导出项目译文到独立文件，不覆盖游戏原文件；必须先取得用户确认。',requiresConfirmation:true,parameters:{'type':'object','properties':{'format':{'type':'string','enum':['json']},'file_name':{'type':'string','minLength':1,'maxLength':80}},'required':['format'],'additionalProperties':false}),
   ];
   static final byName={for(final tool in definitions) tool.name:tool};
   static List<Map<String,dynamic>> get openAiTools=>definitions.map((tool)=>tool.toOpenAiTool()).toList();
