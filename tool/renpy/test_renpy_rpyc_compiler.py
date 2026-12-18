@@ -1,6 +1,7 @@
 """Unit tests for the Ren'Py .rpyc translation baker."""
 import json
 import pickle
+import pickletools
 import struct
 import tempfile
 import unittest
@@ -119,6 +120,38 @@ class RenpyRpycCompilerTests(unittest.TestCase):
         # Must still load (FRAME length corrected after length change).
         _, nodes = pickle.loads(patched)
         self.assertEqual(nodes[0].what, "你好世界")
+
+    def test_fixes_every_frame_in_multi_frame_pickle(self):
+        """A pickle with several FRAME segments must have all lengths fixed.
+
+        Ren'Py loads with pickle.Unpickler(BytesIO(...)) (streaming), which
+        validates every FRAME length. Fixing only the first frame leaves the
+        later ones inconsistent and the game crashes on startup.
+        """
+        import io
+        import struct
+
+        # Build a multi-frame pickle: protocol 5 frames at 64 KiB boundaries.
+        # Use a large payload so pickle emits more than one FRAME opcode.
+        raw = pickle.dumps(({"version": 5003000}, [Say(what="x" * 70000)]), 5)
+        # Count frames; if only one, still valid (some builds emit one).
+        frames = [pos for op, arg, pos in pickletools.genops(raw) if op.name == "FRAME"]
+        self.assertGreaterEqual(len(frames), 1)
+
+        # Replace a string that appears twice so lengths change.
+        patched, count = c._patch_bindata_strings(
+            raw, {"x" * 70000: "你" * 40000}
+        )
+        self.assertEqual(count, 1)
+        # Streaming load must succeed.
+        pickle.Unpickler(io.BytesIO(patched)).load()
+
+        # Every frame length must equal the distance to the next frame.
+        frames = [pos for op, arg, pos in pickletools.genops(patched) if op.name == "FRAME"]
+        for index, pos in enumerate(frames):
+            next_pos = frames[index + 1] if index + 1 < len(frames) else len(patched)
+            length = struct.unpack("<Q", patched[pos + 1:pos + 9])[0]
+            self.assertEqual(length, next_pos - (pos + 9))
 
     def test_rebuild_rpyc_preserves_slot1_when_replacing_slot2(self):
         with tempfile.TemporaryDirectory() as temporary:

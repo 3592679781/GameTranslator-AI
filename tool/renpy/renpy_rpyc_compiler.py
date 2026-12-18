@@ -116,17 +116,24 @@ def _patch_bindata_strings(bindata: bytes, replacements: dict[str, str]) -> tupl
     out = bytearray(bindata)
     for pos, old_len, token in edits:
         out[pos:pos + old_len] = token
-    # Protocol 5 wraps the payload in one FRAME whose length is a fixed
-    # 8-byte little-endian field right after the FRAME opcode. Every string
-    # substitution changes the total byte count, so the frame length must be
-    # adjusted or pickle.loads reports "pickle data was truncated".
-    delta = len(out) - len(bindata)
-    if delta:
-        for op, arg, pos in pickletools.genops(bytes(out)):
-            if op.name == "FRAME":
-                frame_len = struct.unpack("<Q", bytes(out[pos + 1:pos + 9]))[0]
-                struct.pack_into("<Q", out, pos + 1, frame_len + delta)
-                break
+    # Protocol 5 wraps the payload in FRAME segments, each with an 8-byte
+    # little-endian length right after the FRAME opcode. A pickle can contain
+    # SEVERAL frames (one per 64 KiB chunk); every frame's length must match
+    # the byte distance to the next FRAME opcode (or end of data). Only fixing
+    # the first frame leaves the rest inconsistent -> pickle.loads raises
+    # "pickle data was truncated" and Ren'Py aborts loading the script.
+    if edits:
+        frame_positions = [
+            pos for op, arg, pos in pickletools.genops(bytes(out))
+            if op.name == "FRAME"
+        ]
+        for index, pos in enumerate(frame_positions):
+            next_pos = (
+                frame_positions[index + 1]
+                if index + 1 < len(frame_positions)
+                else len(out)
+            )
+            struct.pack_into("<Q", out, pos + 1, next_pos - (pos + 9))
     return bytes(out), len(edits)
 
 
