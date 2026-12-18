@@ -12,3 +12,7 @@ android/key.properties
 
 # WOLF real samples live outside the repo; see docs/WOLF_SAMPLE_COLLECTION.md
 WOLF_SAMPLES/
+
+# Python bytecode
+__pycache__/
+*.pyc
