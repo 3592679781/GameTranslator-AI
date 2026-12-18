@@ -113,7 +113,7 @@ jobs:
           cp tool/renpy/renpy_bridge.py build_app/android/app/src/main/python/renpy_bridge.py
           cp tool/renpy/renpy_rpyc_compiler.py build_app/android/app/src/main/python/renpy_rpyc_compiler.py
           python -m compileall -q build_app/android/app/src/main/python
-          PYTHONPATH=tool/renpy python -m unittest discover -s tool/renpy -p 'test_*.py' -v
+          PYTHONPATH=tool/renpy:/tmp/rpycdec/src python -m unittest discover -s tool/renpy -p 'test_*.py' -v
       - name: Configure embedded Python runtime
         run: |
           python3 - <<'PYCODE'

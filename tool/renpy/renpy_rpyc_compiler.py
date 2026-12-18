@@ -130,12 +130,19 @@ def _rebuild_rpyc(data: bytes, slot: int, new_bindata: bytes) -> bytes:
     return bytes(out)
 
 
-def parse_translation_templates(tl_dir: Path, language: str) -> tuple[dict[str, str], dict[str, str]]:
-    """Scan tl/<language>/*.rpy -> (identifier->text, old->new)."""
+def parse_translation_templates(tl_dir: Path, language: str) -> tuple[dict[str, str], dict[str, str], dict[str, str]]:
+    """Scan tl/<language>/*.rpy -> (identifier->text, old->new, source->text).
+
+    The source->text map is built from each block's `# "original"` comment and
+    is used to rewrite the pre-transform script (slot 1), whose Say nodes have
+    no identifier. Baking both slots makes the translation survive even when a
+    game/loader falls back to slot 1 or re-runs static transforms at runtime.
+    """
     dialogues: dict[str, str] = {}
     strings: dict[str, str] = {}
+    source_map: dict[str, str] = {}
     if not tl_dir.is_dir():
-        return dialogues, strings
+        return dialogues, strings, source_map
     for rpy in sorted(tl_dir.rglob("*.rpy")):
         try:
             lines = rpy.read_text(encoding="utf-8-sig").splitlines()
@@ -144,6 +151,7 @@ def parse_translation_templates(tl_dir: Path, language: str) -> tuple[dict[str, 
         current_lang: str | None = None
         current_id: str | None = None
         pending_old: str | None = None
+        pending_source: str | None = None
         for line in lines:
             stripped = line.strip()
             if not stripped:
@@ -153,6 +161,15 @@ def parse_translation_templates(tl_dir: Path, language: str) -> tuple[dict[str, 
                 current_lang, current_id = header.group(1), header.group(2)
                 continue
             if stripped.startswith("#"):
+                # The source line is emitted as `# "original text"` just above
+                # the TODO marker. Capture it for slot-1 text-based rewriting.
+                if (current_id and current_id != "strings" and current_lang == language):
+                    comment = stripped.lstrip('#').strip()
+                    sm = _SAY_LINE.match(comment)
+                    if sm:
+                        source_text = _unescape(sm.group("text"))
+                        if source_text:
+                            pending_source = source_text
                 continue
             if current_id == "strings" and current_lang == language:
                 om = _OLD_LINE.match(line)
@@ -172,7 +189,10 @@ def parse_translation_templates(tl_dir: Path, language: str) -> tuple[dict[str, 
                     text = _unescape(sm.group("text"))
                     if text:
                         dialogues[current_id] = text
-    return dialogues, strings
+                        if pending_source and pending_source != text:
+                            source_map[pending_source] = text
+                        pending_source = None
+    return dialogues, strings, source_map
 
 
 def _walk_nodes(nodes, visit):
@@ -196,7 +216,11 @@ def compile_translated_rpyc(game_dir: str, language: str = "chinese") -> str:
     root = Path(game_dir).resolve()
     if not root.is_dir():
         raise ValueError("Ren'Py workspace does not exist")
-    dialog_map, string_map = parse_translation_templates(root / "tl" / language, language)
+    # Match bridge.extract_rpyc_translations: templates may live under a
+    # `game/` subdirectory or at the workspace root depending on how the APK
+    # was imported. Resolve the same way on both sides.
+    game_root = root / "game" if (root / "game").is_dir() else root
+    dialog_map, string_map, source_map = parse_translation_templates(game_root / "tl" / language, language)
     if not dialog_map and not string_map:
         return json.dumps({
             "filesScanned": 0, "filesRewritten": 0,
@@ -212,31 +236,23 @@ def compile_translated_rpyc(game_dir: str, language: str = "chinese") -> str:
 
     compiled = [f for f in root.rglob("*") if f.is_file() and f.suffix.lower() in (".rpyc", ".rpymc")]
 
-    for path in compiled:
-        files_scanned += 1
-        try:
-            raw = path.read_bytes()
-            slots = _read_slots(raw)
-            slot = 2 if 2 in slots else 1
-            bindata = _read_slot_bindata(raw, slot)
-            if bindata is None:
-                continue
-            meta, nodes = pickle.loads(bindata)
-        except Exception as exc:  # noqa: BLE001 - per-file isolation, reported in result
-            errors.append(f"{path.name}: {type(exc).__name__}: {exc}")
-            continue
-
-        changed = [0, 0]
-
+    def make_visit(slot_num: int, changed: list[int]):
         def visit(node):
             cls = type(node).__name__
             if cls in ("TranslateSay", "Say"):
+                # Slot 2 nodes carry an identifier; slot 1 plain Say nodes do
+                # not, so for those fall back to the source-text map.
                 ident = getattr(node, "identifier", None)
+                new_text = None
                 if ident and ident in dialog_map:
                     new_text = dialog_map[ident]
-                    if getattr(node, "what", None) != new_text:
-                        node.what = new_text
-                        changed[0] += 1
+                elif slot_num == 1:
+                    what = getattr(node, "what", None)
+                    if what in source_map:
+                        new_text = source_map[what]
+                if new_text and getattr(node, "what", None) != new_text:
+                    node.what = new_text
+                    changed[0] += 1
             elif cls == "Menu":
                 items = getattr(node, "items", None) or []
                 for item in items:
@@ -253,17 +269,49 @@ def compile_translated_rpyc(game_dir: str, language: str = "chinese") -> str:
                     if old in string_map and getattr(node, "new", None) != string_map[old]:
                         node.new = string_map[old]
                         changed[1] += 1
+        return visit
 
-        _walk_nodes(nodes, visit)
-        if changed[0] or changed[1]:
+    for path in compiled:
+        files_scanned += 1
+        try:
+            raw = path.read_bytes()
+            slots = _read_slots(raw)
+        except Exception as exc:
+            errors.append(f"{path.name}: {type(exc).__name__}: {exc}")
+            continue
+
+        file_changed = False
+        # Bake every slot present. Modern Ren'Py stores pre-transform AST in
+        # slot 1 and post-transform (TranslateSay) in slot 2. A game may load
+        # either depending on version/flags; rewriting both is the only way to
+        # guarantee the translated text is what actually renders.
+        for slot_num in sorted(s for s in slots.keys() if s in (1, 2)):
             try:
-                new_bindata = pickle.dumps((meta, nodes), 5)
-                path.write_bytes(_rebuild_rpyc(raw, slot, new_bindata))
+                bindata = _read_slot_bindata(raw, slot_num)
+                if bindata is None:
+                    continue
+                meta, nodes = pickle.loads(bindata)
+            except Exception as exc:  # noqa: BLE001 - per-file isolation
+                errors.append(f"{path.name} slot{slot_num}: {type(exc).__name__}: {exc}")
+                continue
+
+            changed = [0, 0]
+            _walk_nodes(nodes, make_visit(slot_num, changed))
+            if changed[0] or changed[1]:
+                try:
+                    new_bindata = pickle.dumps((meta, nodes), 5)
+                    raw = _rebuild_rpyc(raw, slot_num, new_bindata)
+                    file_changed = True
+                    dialogues_replaced += changed[0]
+                    strings_replaced += changed[1]
+                except Exception as exc:  # noqa: BLE001
+                    errors.append(f"{path.name} slot{slot_num}: write: {type(exc).__name__}: {exc}")
+        if file_changed:
+            try:
+                path.write_bytes(raw)
                 files_rewritten += 1
-                dialogues_replaced += changed[0]
-                strings_replaced += changed[1]
             except Exception as exc:  # noqa: BLE001
-                errors.append(f"{path.name}: write: {type(exc).__name__}: {exc}")
+                errors.append(f"{path.name}: write file: {type(exc).__name__}: {exc}")
 
     return json.dumps({
         "filesScanned": files_scanned,

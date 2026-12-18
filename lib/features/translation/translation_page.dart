@@ -342,6 +342,16 @@ class TranslationPageState extends ConsumerState<TranslationPage> {
   Future<bool> _startWithRecovery({int maxAttempts = 3}) async {
     if (running) return await (_activeRunCompleter?.future ?? Future<bool>.value(false));
     _lastRunSucceeded = false;
+    // Guard before the "scanning" message: without a project the scan loop has
+    // zero entries and returned true, leaving the UI stuck on "正在扫描…".
+    final sessionAtStart = ref.read(projectSessionProvider);
+    if (sessionAtStart.project == null || sessionAtStart.entries.isEmpty) {
+      if (mounted) setState(() {
+        message = '请先在「项目」页面导入游戏并提取文本，再开始翻译。';
+        messageOk = false;
+      });
+      return false;
+    }
     for (var attempt = 0; attempt < maxAttempts; attempt++) {
       final current = ref.read(projectSessionProvider).entries;
       final pending = <int>{};

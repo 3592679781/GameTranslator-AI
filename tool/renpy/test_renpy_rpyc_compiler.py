@@ -1,0 +1,115 @@
+"""Unit tests for the Ren'Py .rpyc translation baker."""
+import json
+import pickle
+import struct
+import tempfile
+import unittest
+from pathlib import Path
+
+import renpy_rpyc_compiler as c
+
+RPYC2 = b"RENPY RPC2"
+
+
+def _make_slot(meta, nodes):
+    return pickle.dumps((meta, nodes), 5)
+
+
+def _make_rpyc(slot1_bindata, slot2_bindata):
+    """Build a minimal RPYC2 archive with slot 1 and slot 2."""
+    comp1 = __import__("zlib").compress(slot1_bindata, 3)
+    comp2 = __import__("zlib").compress(slot2_bindata, 3)
+    header_len = len(RPYC2) + 12 * 3  # slot1, slot2, slot0 terminator
+    off1 = header_len
+    off2 = off1 + len(comp1)
+    out = bytearray(RPYC2)
+    out += struct.pack("III", 1, off1, len(comp1))
+    out += struct.pack("III", 2, off2, len(comp2))
+    out += struct.pack("III", 0, 0, 0)
+    out += comp1 + comp2
+    out += b"\x00" * 16  # md5 trailer
+    return bytes(out)
+
+
+class StubNode:
+    def __init__(self, **kwargs):
+        for key, value in kwargs.items():
+            setattr(self, key, value)
+
+
+class Say(StubNode):
+    pass
+
+
+class TranslateSay(StubNode):
+    pass
+
+
+class RenpyRpycCompilerTests(unittest.TestCase):
+    def test_bakes_both_slot1_say_and_slot2_translate_say(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            game = root / "game"
+            tl = game / "tl" / "chinese"
+            tl.mkdir(parents=True)
+
+            # Translation template: source comment + Chinese new line.
+            (tl / "script.rpy").write_text(
+                'translate chinese script_abc123:\n'
+                '\n'
+                '    # "Hello world"\n'
+                '    # TODO\n'
+                '    "你好世界"\n',
+                encoding="utf-8",
+            )
+
+            meta = {"version": 5003000, "key": "unlocked"}
+            # Slot 1: plain Say (no identifier), English text.
+            slot1_nodes = [Say(what="Hello world")]
+            # Slot 2: TranslateSay with identifier, English text.
+            slot2_nodes = [TranslateSay(identifier="script_abc123", what="Hello world")]
+
+            rpyc = game / "script.rpyc"
+            rpyc.write_bytes(
+                _make_rpyc(_make_slot(meta, slot1_nodes), _make_slot(meta, slot2_nodes))
+            )
+
+            result = json.loads(c.compile_translated_rpyc(str(game), "chinese"))
+
+            self.assertEqual(result["filesRewritten"], 1)
+            self.assertEqual(result["dialoguesReplaced"], 2)  # one per slot
+            self.assertEqual(result["errors"], [])
+
+            raw = rpyc.read_bytes()
+            _, nodes1 = pickle.loads(c._read_slot_bindata(raw, 1))
+            _, nodes2 = pickle.loads(c._read_slot_bindata(raw, 2))
+            self.assertEqual(nodes1[0].what, "你好世界")
+            self.assertEqual(nodes2[0].what, "你好世界")
+
+    def test_source_map_from_template_comment(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            tl = Path(temporary) / "tl" / "chinese"
+            tl.mkdir(parents=True)
+            (tl / "script.rpy").write_text(
+                'translate chinese script_abc123:\n'
+                '\n'
+                '    # "Hello world"\n'
+                '    # TODO\n'
+                '    "你好世界"\n',
+                encoding="utf-8",
+            )
+            dialog, strings, source = c.parse_translation_templates(tl, "chinese")
+            self.assertEqual(dialog, {"script_abc123": "你好世界"})
+            self.assertEqual(source, {"Hello world": "你好世界"})
+
+    def test_rebuild_rpyc_preserves_slot1_when_replacing_slot2(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            raw = _make_rpyc(b"slot1", b"slot2")
+            rebuilt = c._rebuild_rpyc(raw, 2, b"new-slot2")
+            self.assertEqual(c._read_slot_bindata(rebuilt, 1), b"slot1")
+            self.assertEqual(c._read_slot_bindata(rebuilt, 2), b"new-slot2")
+            self.assertEqual(rebuilt[-16:], raw[-16:])
+
+
+if __name__ == "__main__":
+    unittest.main()
