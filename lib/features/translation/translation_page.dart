@@ -75,6 +75,7 @@ class TranslationPageState extends ConsumerState<TranslationPage> {
   int _cacheWrites = 0;
   int _cacheWriteFailures = 0;
   int _cacheWriteSkipped = 0;
+  int _skippedUntranslatable = 0;
   String? _cacheWriteError;
   DateTime? _translationStartedAt;
   List<int> _failedEntryIndexes = [];
@@ -524,7 +525,7 @@ class TranslationPageState extends ConsumerState<TranslationPage> {
     _activeRunCompleter = Completer<bool>();
     _translationStartedAt = DateTime.now();
     if (retryOnly == null) _failedEntryIndexes = [];
-    setState(() { running = true; paused = false; completed = 0; total = entriesToTranslate.length; _glossaryHits = 0; _cacheHits = 0; _deduplicatedHits = 0; _requestBatches = 0; _cacheWrites = 0; _cacheWriteFailures = 0; _cacheWriteSkipped = 0; _cacheWriteError = null; message = retryOnly == null ? '正在准备翻译…' : '正在重新翻译 ${entriesToTranslate.length} 条失败文本…'; messageOk = null; });
+    setState(() { running = true; paused = false; completed = 0; total = entriesToTranslate.length; _glossaryHits = 0; _cacheHits = 0; _deduplicatedHits = 0; _requestBatches = 0; _cacheWrites = 0; _cacheWriteFailures = 0; _cacheWriteSkipped = 0; _skippedUntranslatable = 0; _cacheWriteError = null; message = retryOnly == null ? '正在准备翻译…' : '正在重新翻译 ${entriesToTranslate.length} 条失败文本…'; messageOk = null; });
     try {
       await _recordTaskEvent(
         taskId: taskId,
@@ -607,6 +608,7 @@ class TranslationPageState extends ConsumerState<TranslationPage> {
           _cacheWriteFailures = stats.cacheWriteFailures;
           _cacheWriteSkipped = stats.cacheWriteSkipped;
           _cacheWriteError = stats.cacheWriteError;
+          _skippedUntranslatable = stats.skippedUntranslatable;
           _scheduleUiRefresh();
         },
         onProgress: (done, count) {
@@ -922,6 +924,8 @@ class TranslationPageState extends ConsumerState<TranslationPage> {
             Text('缓存失败 $_cacheWriteFailures', style: Theme.of(context).textTheme.bodySmall?.copyWith(color: Theme.of(context).colorScheme.error)),
           if (_cacheWriteSkipped > 0)
             Text('缓存跳过 $_cacheWriteSkipped（当前模式不保存）', style: Theme.of(context).textTheme.bodySmall),
+          if (_skippedUntranslatable > 0)
+            Text('跳过不可翻译 $_skippedUntranslatable 条（纯符号/控制码）', style: Theme.of(context).textTheme.bodySmall),
         ]),
         if (!running && _cacheHits == 0 && _cacheWrites > 0)
           Padding(padding: const EdgeInsets.only(top: 4), child: Text('提示：本次没有复用到任务开始前已存在的缓存；本次新翻译已写入缓存，后续重复翻译时才会计入缓存命中。术语命中单独统计。', style: Theme.of(context).textTheme.bodySmall)),
