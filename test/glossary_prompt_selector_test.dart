@@ -42,4 +42,28 @@ void main() {
       expect(selected.keys, containsAll(['Orc', 'オーク']));
     });
   });
+  _termBenchmarkGroup();
+}
+
+void _termBenchmarkGroup() {
+  group('GlossaryRepository.selectPromptTerms performance', () {
+    test('selects terms across a large text set without per-term rescanning', () {
+      final terms = List.generate(120, (i) => GlossaryTerm(
+        id: i, source: 'term$i', target: '译$i', lang: 'en',
+      ));
+      final texts = List.generate(6000, (i) =>
+        'line $i ordinary dialogue with no special words here');
+      // Inject a few real matches so the result is meaningful.
+      texts[10] = 'hero meets term7 in the forest';
+      texts[500] = 'watch out for term99 ahead';
+      final sw = Stopwatch()..start();
+      final selected = GlossaryRepository.selectPromptTerms(terms, texts, 'English');
+      sw.stop();
+      expect(selected, {'term7': '译7', 'term99': '译99'});
+      // One compiled alternation + single pass: must stay well below the old
+      // O(terms x texts) cost (which was seconds for this size).
+      expect(sw.elapsedMilliseconds, lessThan(2000),
+        reason: 'took ${sw.elapsedMilliseconds}ms; glossary scan regressed to per-term rescanning');
+    });
+  });
 }

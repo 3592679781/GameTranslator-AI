@@ -554,15 +554,26 @@ class TranslationService {
     return Duration(milliseconds: (700 * (1 << attempt)).clamp(700, 15000).toInt());
   }
 
+  // Cache the shape test and the compiled whole-word regex per term. The old
+  // version recompiled two RegExp objects on every (text, term) check, which
+  // dominated补全 runs with large glossaries.
+  final Map<String, bool> _asciiTermShape = {};
+  final Map<String, RegExp?> _termRegex = {};
+
   bool _containsGlossaryTerm(String text, String term) {
     if (term.isEmpty) return false;
-    if (RegExp(r'^[A-Za-z0-9 _+.-]+$').hasMatch(term)) {
-      return RegExp(
+    final isAscii = _asciiTermShape.putIfAbsent(
+      term, () => RegExp(r'^[A-Za-z0-9 _+.-]+$').hasMatch(term),
+    );
+    if (!isAscii) return text.contains(term);
+    final re = _termRegex.putIfAbsent(
+      term,
+      () => RegExp(
         r'(?<![A-Za-z0-9_])' + RegExp.escape(term) + r'(?![A-Za-z0-9_])',
         caseSensitive: false,
-      ).hasMatch(text);
-    }
-    return text.contains(term);
+      ),
+    );
+    return re!.hasMatch(text);
   }
 
   bool _shouldSplitBatch(Object error) {

@@ -72,13 +72,60 @@ class GlossaryRepository {
   static Map<String, String> selectPromptTerms(List<GlossaryTerm> terms, Iterable<String> sourceTexts, String sourceLanguage) {
     final language = _languageCode(sourceLanguage);
     final texts = sourceTexts.where((s) => s.isNotEmpty).toList();
-    final candidates = terms.where((term) {
-      if (!term.enabled) return false;
-      if (term.protect || term.category == 'protect') return false;
-      if (term.lang != 'all' && language.isNotEmpty && term.lang != language) return false;
-      if (term.lang != 'all' && language.isEmpty && term.lang != 'en' && term.lang != 'ja') return false;
-      return texts.any((text) => _containsTerm(text, term.source, term.lang));
-    }).toList()
+
+    // Group eligible terms by matching class, then build ONE compiled matcher
+    // per class and scan each text once. This replaces the previous
+    // O(terms × texts) scan that recompiled a RegExp on every single check and
+    // was the main cause of slow补全 runs on large projects.
+    final asciiTerms = <String>[];
+    final plainTerms = <String>[];
+    final bySource = <String, GlossaryTerm>{};
+    for (final term in terms) {
+      if (!term.enabled) continue;
+      if (term.protect || term.category == 'protect') continue;
+      if (term.lang != 'all' && language.isNotEmpty && term.lang != language) continue;
+      if (term.lang != 'all' && language.isEmpty && term.lang != 'en' && term.lang != 'ja') continue;
+      bySource.putIfAbsent(term.source, () => term);
+      final needle = term.source;
+      // Mirrors the old _containsTerm: pure-ASCII needles used a whole-word
+      // regex, everything else (Japanese, CJK, symbols) used plain contains.
+      if (RegExp(r'^[A-Za-z0-9 _+.-]+$').hasMatch(needle)) {
+        asciiTerms.add(needle);
+      } else {
+        plainTerms.add(needle);
+      }
+    }
+
+    // ASCII whole-word matcher (one compiled alternation for all terms).
+    final matchedWords = <String>{};
+    if (asciiTerms.isNotEmpty) {
+      final sorted = [...asciiTerms]..sort((a, b) => b.length.compareTo(a.length));
+      final re = RegExp(
+        sorted.map((t) => r'(?<![A-Za-z0-9_])' + RegExp.escape(t) + r'(?![A-Za-z0-9_])').join('|'),
+        caseSensitive: false,
+      );
+      final lowerByWord = <String, String>{
+        for (final t in asciiTerms) t.toLowerCase(): t,
+      };
+      for (final text in texts) {
+        for (final match in re.allMatches(text)) {
+          final word = match.group(0);
+          if (word == null) continue;
+          final canonical = lowerByWord[word.toLowerCase()];
+          if (canonical != null) matchedWords.add(canonical);
+        }
+      }
+    }
+    // Plain substring and Japanese terms: scan each text once per needle set.
+    final matchedPlain = <String>{};
+    for (final text in texts) {
+      for (final needle in plainTerms) {
+        if (text.contains(needle)) matchedPlain.add(needle);
+      }
+    }
+
+    final matched = <String>{...matchedWords, ...matchedPlain};
+    final candidates = matched.where(bySource.containsKey).map((source) => bySource[source]!).toList()
       ..sort((a, b) {
         final priority = (a.lang == 'all' ? 0 : 1).compareTo(b.lang == 'all' ? 0 : 1);
         return priority != 0 ? priority : b.source.length.compareTo(a.source.length);
@@ -96,14 +143,6 @@ class GlossaryRepository {
     if (value == 'english' || value == 'en' || value.contains('英语')) return 'en';
     if (value == 'auto' || value.isEmpty || value.contains('自动')) return '';
     return value;
-  }
-
-  static bool _containsTerm(String text, String term, String lang) {
-    if (term.isEmpty) return false;
-    if (lang == 'en' || RegExp(r'^[A-Za-z0-9 _+.-]+$').hasMatch(term)) {
-      return RegExp(r'(?<![A-Za-z0-9_])' + RegExp.escape(term) + r'(?![A-Za-z0-9_])', caseSensitive: false).hasMatch(text);
-    }
-    return text.contains(term);
   }
 
   Future<void> save({int? id, required String source, required String target, String? note, String category = '自定义', String lang = 'all', bool protect = false, bool enabled = true}) async {

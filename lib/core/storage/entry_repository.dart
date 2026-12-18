@@ -64,13 +64,29 @@ class EntryRepository {
   }
 
   Future<void> _upsertEntries(String projectId, List<TranslationEntry> entries, {required bool preserveExistingTranslations}) async {
+    if (entries.isEmpty) return;
     final targetUpdate = preserveExistingTranslations ? "CASE WHEN entries.source_hash = excluded.source_hash THEN entries.target ELSE NULL END" : "excluded.target";
     final statusUpdate = preserveExistingTranslations ? "CASE WHEN entries.source_hash = excluded.source_hash THEN entries.status ELSE 'fresh' END" : "excluded.status";
-    for (final entry in entries) {
-      final sourceHash = sha1.convert(utf8.encode(entry.source)).toString();
+    // Batch rows into multi-value INSERTs. The previous version issued one
+    // customStatement + one SHA-1 per row, which dominated write-back and
+    // per-batch saves on projects with tens of thousands of entries.
+    const chunkSize = 200;
+    final rowPlaceholder = '(?, ?, ?, ?, ?, ?, ?, ?, ?, ?)';
+    for (var offset = 0; offset < entries.length; offset += chunkSize) {
+      final chunk = entries.skip(offset).take(chunkSize).toList();
+      if (chunk.isEmpty) continue;
+      final valuesSql = List.filled(chunk.length, rowPlaceholder).join(', ');
+      final variables = <Object?>[];
+      for (final entry in chunk) {
+        final sourceHash = sha1.convert(utf8.encode(entry.source)).toString();
+        variables.addAll([
+          entry.id, projectId, entry.file, entry.locator, entry.speaker,
+          entry.source, entry.target, entry.context, entry.status.name, sourceHash,
+        ]);
+      }
       await database.customStatement('''
         INSERT INTO entries(id, project_id, file, locator, speaker, source, target, context, status, source_hash)
-        VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        VALUES $valuesSql
         ON CONFLICT(id) DO UPDATE SET
           project_id=excluded.project_id,
           file=excluded.file,
@@ -81,7 +97,7 @@ class EntryRepository {
           context=excluded.context,
           status=$statusUpdate,
           source_hash=excluded.source_hash
-      ''', [entry.id, projectId, entry.file, entry.locator, entry.speaker, entry.source, entry.target, entry.context, entry.status.name, sourceHash]);
+      ''', variables);
     }
   }
 }
