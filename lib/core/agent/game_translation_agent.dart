@@ -162,6 +162,9 @@ class AgentProjectContext {
       final target = entry.target?.trim();
       // Manual edits are user-locked; automated QA must never propose overwriting them.
       if (entry.status == EntryStatus.edited) continue;
+      // Rows with no language content were copied through as skipped; they
+      // cannot be improved by proofreading and must not become findings.
+      if (entry.status == EntryStatus.skipped) continue;
       if (target == null || target.isEmpty) continue;
       if (scanned >= scanLimit) break;
       scanned++;
@@ -408,14 +411,16 @@ class GameTranslationAgent {
     List<TranslationEntry> contextEntries = const [],
     List<AgentQualityAssessment>? assessments,
     CancelToken? cancelToken,
+    int batchLimit = 20,
   }) async {
     if (findings.isEmpty) return const [];
-    final allowed = {for (final finding in findings) finding.entry.id: finding.entry};
+    final effectiveLimit = batchLimit.clamp(1, 20).toInt();
+    final allowed = {for (final finding in findings.take(effectiveLimit)) finding.entry.id: finding.entry};
     final positions = <String, int>{};
     for (var i = 0; i < contextEntries.length; i++) {
       positions[contextEntries[i].id] = i;
     }
-    final payload = findings.take(20).map((finding) {
+    final payload = findings.take(effectiveLimit).map((finding) {
       final entry = finding.entry;
       final position = positions[entry.id];
       final nearby = <Map<String, String?>>[];
@@ -463,7 +468,7 @@ class GameTranslationAgent {
 格式：{"assessments":[{"id":"原条目ID","scores":{"semantic":30,"naturalness":25,"context":20,"terminology":15,"expression":10},"summary":"简短质量评价"}],"suggestions":[{"id":"原条目ID","category":"语义/自然度/角色上下文/术语格式/表达情绪","severity":"严重/重要/一般/可选","score":0,"scores":{"semantic":0,"naturalness":0,"context":0,"terminology":0,"expression":0},"issue":"具体问题","explanation":"简短说明修改理由","suggestedTranslation":"建议译文"}]}
 没有修改建议时返回 {"suggestions":[]}，但 assessments 仍必须包含全部输入条目。
 ''',
-      userPrompt: '请逐条审校以下最多 20 条游戏文本。优先保证忠实原意，再判断是否需要润色。评分仅供参考，不得为了提高分数而强行改写。每条只返回一个最有价值的修订版本，并严格保留占位符、变量、标签、数字及其出现次数：\n${jsonEncode(payload)}',
+      userPrompt: '请逐条审校以下最多 $effectiveLimit 条游戏文本。优先保证忠实原意，再判断是否需要润色。评分仅供参考，不得为了提高分数而强行改写。每条只返回一个最有价值的修订版本，并严格保留占位符、变量、标签、数字及其出现次数：\n${jsonEncode(payload)}',
       temperature: 0.1,
       maxTokens: mode == AgentMode.deep ? 5000 : 3500,
       cancelToken: cancelToken,
@@ -588,12 +593,14 @@ class GameTranslationAgent {
     required List<AgentProofreadSuggestion> suggestions,
     List<GlossaryTerm> glossary = const [],
     CancelToken? cancelToken,
+    int batchLimit = 20,
   }) async {
     if (suggestions.isEmpty) return const {};
+    final effectiveLimit = batchLimit.clamp(1, 20).toInt();
     final approved = <String>{};
-    for (var offset = 0; offset < suggestions.length; offset += 20) {
+    for (var offset = 0; offset < suggestions.length; offset += effectiveLimit) {
       if (cancelToken?.isCancelled == true) throw StateError('AI 校对任务已取消');
-      final batch = suggestions.skip(offset).take(20).map((item) => {
+      final batch = suggestions.skip(offset).take(effectiveLimit).map((item) => {
         'id': item.entry.id,
         'source': item.entry.source,
         'currentTranslation': item.entry.target,

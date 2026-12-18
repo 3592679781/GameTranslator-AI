@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/agent/game_translation_agent.dart';
 import '../../core/agent/agent_tool_protocol.dart';
 import '../../core/models/entry.dart';
+import '../../core/translation/translation_eligibility.dart';
 import '../../core/storage/storage_providers.dart';
 import '../../core/storage/settings_repository.dart';
 import '../../core/storage/translation_export_service.dart';
@@ -29,6 +30,7 @@ class AgentPageState extends ConsumerState<AgentPage> {
   bool _sending = false;
   bool _allowStylePolish = true;
   int _proofreadConcurrency = 3;
+  int _proofreadBatchSize = 10;
   int _callsToday = 0;
   final String _agentTaskId = 'agent-${DateTime.now().microsecondsSinceEpoch}';
   String _modelLabel = '读取模型配置中…';
@@ -249,9 +251,37 @@ class AgentPageState extends ConsumerState<AgentPage> {
       setState(() {
         _modelLabel = '${settings.model} · ${settings.provider}';
         _proofreadConcurrency = settings.currentModelProofreadConcurrency;
+        _proofreadBatchSize = settings.currentModelProofreadBatchSize;
       });
     } catch (_) {
       if (mounted) setState(() => _modelLabel = '模型配置不可用');
+    }
+  }
+
+  Future<void> _setProofreadBatchSize(int value) async {
+    final next = value.clamp(1, 20).toInt();
+    if (next != _proofreadBatchSize) setState(() => _proofreadBatchSize = next);
+    try {
+      final repository = ref.read(settingsRepositoryProvider);
+      final current = await repository.loadAgentModel();
+      final byModel = Map<String, int>.from(current.proofreadBatchSizeByModel)
+        ..[current.proofreadConcurrencyKey] = next;
+      await repository.saveAgentModel(AgentModelSettings(
+        provider: current.provider,
+        model: current.model,
+        apiKey: current.apiKey,
+        baseUrl: current.baseUrl,
+        proofreadConcurrency: current.proofreadConcurrency,
+        proofreadConcurrencyByModel: current.proofreadConcurrencyByModel,
+        proofreadBatchSize: current.proofreadBatchSize,
+        proofreadBatchSizeByModel: byModel,
+      ));
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('保存 Agent 每批条数失败：$error')),
+        );
+      }
     }
   }
 
@@ -423,7 +453,7 @@ class AgentPageState extends ConsumerState<AgentPage> {
       case 'supplement_untranslated':
         if (project == null) throw StateError('请先选择项目');
         final pendingCount = entries.where((entry) =>
-          entry.source.trim().isNotEmpty && entry.target?.trim().isNotEmpty != true
+          !TranslationEligibility.isDone(entry.source, entry.target)
         ).length;
         if (pendingCount == 0) return {'started': false, 'pending': 0, 'message': '当前项目没有待补充翻译的条目。'};
         final approved = await showDialog<bool>(
@@ -768,7 +798,7 @@ class AgentPageState extends ConsumerState<AgentPage> {
       _addMessage('还没有可翻译的游戏文本。请先到「项目」页面导入游戏并提取文本。', user: false, error: true);
       return;
     }
-    final pending = session.entries.where((entry) => entry.target?.trim().isNotEmpty != true).length;
+    final pending = session.entries.where((entry) => !TranslationEligibility.isDone(entry.source, entry.target)).length;
     final approved = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
@@ -814,6 +844,7 @@ class AgentPageState extends ConsumerState<AgentPage> {
           ? currentEntries
               .where((entry) =>
                   entry.status != EntryStatus.edited &&
+                  entry.status != EntryStatus.skipped &&
                   entry.target?.trim().isNotEmpty == true)
               .take(5000)
               .map((entry) => AgentQualityFinding(
@@ -857,7 +888,9 @@ class AgentPageState extends ConsumerState<AgentPage> {
       // idle and every run took 4x as many round trips. Deep mode does the
       // full-corpus pass, so it uses the full 20; assisted mode checks only
       // risk candidates and uses 10 to keep JSON responses small.
-      final qaBatchSize = qaMode == AgentMode.deep ? 20 : 10;
+      // Manual per-model batch size (1..20). Falls back to the mode default
+      // when the user has not adjusted it: deep=20, assisted=10.
+      final qaBatchSize = _proofreadBatchSize.clamp(1, 20).toInt();
       final fingerprint = jsonEncode({
         'projectRoot': projectRootAtStart,
         'qaBatchSize': qaBatchSize,
@@ -980,6 +1013,7 @@ class AgentPageState extends ConsumerState<AgentPage> {
               contextEntries: projectContext.entries,
               assessments: batchAssessments,
               cancelToken: qaControl.cancelToken,
+              batchLimit: qaBatchSize,
             ));
             batchError = null;
             completedEntriesInWindow += batch.length;
@@ -1073,8 +1107,8 @@ class AgentPageState extends ConsumerState<AgentPage> {
             'verificationBatchEntryIds': {
               for (final batchIndex in verificationCompletedBatches)
                 '$batchIndex': suggestions
-                    .skip(batchIndex * 20)
-                    .take(20)
+                    .skip(batchIndex * qaBatchSize)
+                    .take(qaBatchSize)
                     .map((item) => item.entry.id)
                     .toList(),
             },
@@ -1157,7 +1191,7 @@ class AgentPageState extends ConsumerState<AgentPage> {
           item.issue,
           item.explanation,
         ]).toList());
-        final totalVerificationBatches = (suggestions.length + 19) ~/ 20;
+        final totalVerificationBatches = (suggestions.length + qaBatchSize - 1) ~/ qaBatchSize;
         final verificationStateValid = checkpointValid &&
             savedCheckpoint['verificationFingerprint'] == verificationFingerprint &&
             savedCheckpoint['verificationBatchEntryIds'] is Map;
@@ -1177,8 +1211,8 @@ class AgentPageState extends ConsumerState<AgentPage> {
             if (rawIndex is! num) continue;
             final batchIndex = rawIndex.toInt();
             if (batchIndex < 0 || batchIndex >= totalVerificationBatches) continue;
-            final start = batchIndex * 20;
-            final end = (start + 20).clamp(0, suggestions.length).toInt();
+            final start = batchIndex * qaBatchSize;
+            final end = (start + qaBatchSize).clamp(0, suggestions.length).toInt();
             final expectedIds = suggestions.sublist(start, end).map((item) => item.entry.id).toSet();
             final rawIds = savedVerificationEntries['$batchIndex'];
             if (rawIds is! List) continue;
@@ -1190,13 +1224,14 @@ class AgentPageState extends ConsumerState<AgentPage> {
         }
         Future<Map<String, Object?>> processVerificationBatch(int offset) async {
           if (qaControl.isCancelled) throw StateError('AI 校对任务已取消');
-          final batchIndex = offset ~/ 20;
-          final end = (offset + 20).clamp(0, suggestions.length).toInt();
+          final batchIndex = offset ~/ qaBatchSize;
+          final end = (offset + qaBatchSize).clamp(0, suggestions.length).toInt();
           try {
             final approvedIds = await agent.verifyProofreadSuggestions(
               suggestions: suggestions.sublist(offset, end),
               glossary: projectContext.glossary,
               cancelToken: qaControl.cancelToken,
+              batchLimit: qaBatchSize,
             );
             return {'index': batchIndex, 'approved': approvedIds, 'error': null};
           } catch (error) {
@@ -1209,12 +1244,12 @@ class AgentPageState extends ConsumerState<AgentPage> {
         while (verificationOffset < suggestions.length) {
           if (!mounted || qaControl.isCancelled) throw StateError('AI 校对任务已取消');
           final windowConcurrency = activeQaConcurrency;
-          final windowSize = windowConcurrency * 20;
-          final remainingBatches = ((suggestions.length - verificationOffset) / 20).ceil();
+          final windowSize = windowConcurrency * qaBatchSize;
+          final remainingBatches = ((suggestions.length - verificationOffset) / qaBatchSize).ceil();
           final offsets = List<int>.generate(
             remainingBatches.clamp(0, windowConcurrency),
-            (index) => verificationOffset + index * 20,
-          ).where((value) => !verificationCompletedBatches.contains(value ~/ 20)).toList();
+            (index) => verificationOffset + index * qaBatchSize,
+          ).where((value) => !verificationCompletedBatches.contains(value ~/ qaBatchSize)).toList();
           if (offsets.isEmpty) {
             verificationOffset += windowSize;
             continue;
@@ -1489,7 +1524,7 @@ class AgentPageState extends ConsumerState<AgentPage> {
       return;
     }
     final mode = _mode;
-    final pending = initial.entries.where((e) => e.target?.trim().isNotEmpty != true).length;
+    final pending = initial.entries.where((e) => !TranslationEligibility.isDone(e.source, e.target)).length;
     final approved = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
@@ -1567,7 +1602,7 @@ class AgentPageState extends ConsumerState<AgentPage> {
         projectName: project.name, engineId: project.engineId, engineName: project.engineName,
         sourceLanguage: 'auto', targetLanguage: 'zh-CN', entries: entries,
       );
-      final skipped = entries.where((e) => e.target?.trim().isNotEmpty != true).length;
+      final skipped = entries.where((e) => !TranslationEligibility.isDone(e.source, e.target)).length;
       final translated = entries.length - skipped;
       final manualLocked = entries.where((e) => e.status == EntryStatus.edited).length;
       final hasOutstanding = pendingReview > 0 || skipped > 0;
@@ -1971,7 +2006,25 @@ class AgentPageState extends ConsumerState<AgentPage> {
                           onChanged: _sending ? null : (value) => setState(() => _proofreadConcurrency = value.round()),
                           onChangeEnd: _sending ? null : (value) => _setProofreadConcurrency(value.round()),
                         ),
-                        Text('独立控制 AI 校对与二次复核的同时请求数，不影响普通翻译并发。免费模型建议 1–2；稳定付费接口可尝试 3–10。并发越高越容易触发服务商限流。辅助模式每批 10 条、深度模式每批 20 条，批大小已按模式自动调整。',
+                        Text('独立控制 AI 校对与二次复核的同时请求数，不影响普通翻译并发。免费模型建议 1–2；稳定付费接口可尝试 3–10。并发越高越容易触发服务商限流。',
+                          style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
+                        const SizedBox(height: 10),
+                        Row(children: [
+                          const Icon(Icons.view_list_outlined, size: 19),
+                          const SizedBox(width: 8),
+                          const Expanded(child: Text('Agent 每批文本条数')),
+                          Text('$_proofreadBatchSize 条', style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700)),
+                        ]),
+                        Slider(
+                          value: _proofreadBatchSize.toDouble().clamp(1, 20),
+                          min: 1,
+                          max: 20,
+                          divisions: 19,
+                          label: '$_proofreadBatchSize 条',
+                          onChanged: _sending ? null : (value) => setState(() => _proofreadBatchSize = value.round()),
+                          onChangeEnd: _sending ? null : (value) => _setProofreadBatchSize(value.round()),
+                        ),
+                        Text('手动控制每次 AI 校对/复核请求的条目数（1–20）。批量大更快但更容易触发限流或返回被截断；批量小更稳但请求次数多。默认辅助 10、深度 20。',
                           style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
                       ],
                     ),

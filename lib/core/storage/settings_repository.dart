@@ -75,6 +75,8 @@ class AgentModelSettings {
     this.baseUrl = 'https://openrouter.ai/api/v1',
     this.proofreadConcurrency = 3,
     this.proofreadConcurrencyByModel = const {},
+    this.proofreadBatchSize = 10,
+    this.proofreadBatchSizeByModel = const {},
   });
   final String provider;
   final String model;
@@ -87,12 +89,24 @@ class AgentModelSettings {
   /// Per provider/base URL/model values. API keys are deliberately excluded.
   final Map<String, int> proofreadConcurrencyByModel;
 
+  /// Number of entries sent per Agent proofreading request. Defaults to 10
+  /// (assisted mode); deep mode may use a larger value. Bounded 1..20 because
+  /// the agent prompt/response schema is designed for up to 20 entries.
+  final int proofreadBatchSize;
+
+  /// Per provider/base URL/model batch sizes.
+  final Map<String, int> proofreadBatchSizeByModel;
+
   String get proofreadConcurrencyKey =>
       '${provider.trim().toLowerCase()}|${baseUrl.trim().toLowerCase()}|${model.trim().toLowerCase()}';
 
   int get currentModelProofreadConcurrency =>
       (proofreadConcurrencyByModel[proofreadConcurrencyKey] ?? proofreadConcurrency)
           .clamp(1, 10).toInt();
+
+  int get currentModelProofreadBatchSize =>
+      (proofreadBatchSizeByModel[proofreadConcurrencyKey] ?? proofreadBatchSize)
+          .clamp(1, 20).toInt();
 
   /// The per-key semaphore inside LlmClient defaults to 1, which serialised
   /// every Agent request no matter what the proofreading concurrency slider
@@ -113,6 +127,8 @@ class AgentModelSettings {
     'baseUrl': baseUrl,
     'proofreadConcurrency': proofreadConcurrency,
     'proofreadConcurrencyByModel': proofreadConcurrencyByModel,
+    'proofreadBatchSize': proofreadBatchSize,
+    'proofreadBatchSizeByModel': proofreadBatchSizeByModel,
   };
 
   factory AgentModelSettings.fromJson(Map<String, dynamic> json) {
@@ -127,6 +143,17 @@ class AgentModelSettings {
         }
       }
     }
+    final rawBatchSize = json['proofreadBatchSizeByModel'];
+    final batchSizeByModel = <String, int>{};
+    if (rawBatchSize is Map) {
+      for (final entry in rawBatchSize.entries) {
+        final value = entry.value;
+        if (entry.key is String && value is num) {
+          batchSizeByModel[entry.key as String] =
+              value.toInt().clamp(1, 20).toInt();
+        }
+      }
+    }
     return AgentModelSettings(
       provider: json['provider'] as String? ?? 'ai',
       model: json['model'] as String? ?? 'openrouter/free',
@@ -136,6 +163,10 @@ class AgentModelSettings {
           ((json['proofreadConcurrency'] as num?)?.toInt() ?? 3)
               .clamp(1, 10).toInt(),
       proofreadConcurrencyByModel: concurrencyByModel,
+      proofreadBatchSize:
+          ((json['proofreadBatchSize'] as num?)?.toInt() ?? 10)
+              .clamp(1, 20).toInt(),
+      proofreadBatchSizeByModel: batchSizeByModel,
     );
   }
 }

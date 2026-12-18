@@ -5,6 +5,7 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../core/translation/translation_eligibility.dart';
 
 import '../../core/models/entry.dart';
 import '../../core/storage/storage_providers.dart';
@@ -203,7 +204,9 @@ class _TranslatedFilesPageState extends ConsumerState<TranslatedFilesPage> {
       ref.read(projectSessionProvider.notifier).updateEntries(updated);
       final pendingByFile = <String, int>{};
       for (final entry in updated) {
-        if (entry.source.trim().isEmpty || entry.target?.trim().isNotEmpty == true) continue;
+        // Only rows that can actually be translated and still lack a target
+        // count as pending; symbol/control-only rows can never be completed.
+        if (TranslationEligibility.isDone(entry.source, entry.target)) continue;
         pendingByFile.update(entry.file, (count) => count + 1, ifAbsent: () => 1);
       }
       final pendingFiles = pendingByFile.entries.toList()

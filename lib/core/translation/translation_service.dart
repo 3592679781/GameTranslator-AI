@@ -7,6 +7,7 @@ import 'package:dio/dio.dart';
 import '../models/entry.dart';
 import 'llm_client.dart';
 import 'placeholder_guard.dart';
+import 'translation_eligibility.dart';
 
 abstract interface class TranslationCache {
   Future<String?> lookup(String source, String sourceLanguage, String targetLanguage);
@@ -62,6 +63,7 @@ class TranslationStats {
     this.cacheWriteFailures = 0,
     this.cacheWriteSkipped = 0,
     this.cacheWriteError,
+    this.skippedUntranslatable = 0,
   });
   final int glossaryHits;
   final int cacheHits;
@@ -71,6 +73,10 @@ class TranslationStats {
   final int cacheWriteFailures;
   final int cacheWriteSkipped;
   final String? cacheWriteError;
+
+  /// Rows whose source is only symbols/control codes and were copied through
+  /// without calling the model.
+  final int skippedUntranslatable;
 }
 
 typedef TranslationStatsCallback = void Function(TranslationStats stats);
@@ -134,6 +140,7 @@ class TranslationService {
     var cacheWrites = 0;
     var cacheWriteFailures = 0;
     var cacheWriteSkipped = 0;
+    var skippedUntranslatable = 0;
     String? cacheWriteError;
     bool? cacheWriteEnabled;
     Future<bool> writesEnabled() async {
@@ -152,6 +159,7 @@ class TranslationService {
       cacheWriteFailures: cacheWriteFailures,
       cacheWriteSkipped: cacheWriteSkipped,
       cacheWriteError: cacheWriteError,
+      skippedUntranslatable: skippedUntranslatable,
     ));
     Future<void> persistCache({
       required String source,
@@ -208,6 +216,16 @@ class TranslationService {
       }
       final entry = output[i];
       if (entry.target?.isNotEmpty == true) continue;
+      // Rows that carry no language at all (only `...`, `?!`, `[mc]!` or
+      // control codes) can never yield a non-empty model translation; sending
+      // them makes the batch validator throw and the task stalls on the last
+      // few entries. Copy the source through and mark the row skipped.
+      if (!TranslationEligibility.isTranslatable(entry.source)) {
+        skippedUntranslatable++;
+        output[i] = entry.copyWith(target: entry.source, status: EntryStatus.skipped);
+        initialChangedEntries.add(output[i]);
+        continue;
+      }
       final normalized = TranslationTextNormalizer.normalize(entry.source);
       if (normalized.isEmpty) continue;
       final locked = lockedTranslations[normalized];
@@ -424,8 +442,7 @@ class TranslationService {
     }
     final incompleteIndexes = <int>[
       for (var i = 0; i < output.length; i++)
-        if (output[i].source.trim().isNotEmpty &&
-            output[i].target?.trim().isNotEmpty != true)
+        if (!TranslationEligibility.isDone(output[i].source, output[i].target))
           i,
     ];
     if (incompleteIndexes.isNotEmpty) {

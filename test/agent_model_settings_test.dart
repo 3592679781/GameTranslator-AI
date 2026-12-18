@@ -69,6 +69,41 @@ void main() {
       );
     });
 
+    test('round-trips per-model proofread batch size', () {
+      const original = AgentModelSettings(
+        provider: 'ai',
+        baseUrl: 'https://example.com/v1',
+        model: 'model-a',
+        proofreadBatchSize: 15,
+        proofreadBatchSizeByModel: {
+          'ai|https://example.com/v1|model-a': 12,
+          'custom|https://other.example/v1|model-b': 7,
+        },
+      );
+
+      final restored = AgentModelSettings.fromJson(original.toJson());
+
+      expect(restored.proofreadBatchSize, 15);
+      expect(restored.proofreadBatchSizeByModel,
+          original.proofreadBatchSizeByModel);
+      expect(restored.currentModelProofreadBatchSize, 12);
+    });
+
+    test('clamps batch size to 1..20 and defaults to 10', () {
+      final restored = AgentModelSettings.fromJson({
+        'provider': 'ai',
+        'model': 'model-a',
+        'baseUrl': 'https://example.com/v1',
+        'proofreadBatchSize': 99,
+        'proofreadBatchSizeByModel': {
+          'ai|https://example.com/v1|model-a': 0,
+        },
+      });
+      expect(restored.proofreadBatchSize, 20);
+      expect(restored.currentModelProofreadBatchSize, 1);
+      expect(const AgentModelSettings().currentModelProofreadBatchSize, 10);
+    });
+
     test('clamps concurrency values and ignores malformed map entries', () {
       final restored = AgentModelSettings.fromJson({
         'provider': 'ai',

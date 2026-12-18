@@ -143,6 +143,47 @@ TranslationEntry _entry(String id, String source) => TranslationEntry(id: id, fi
 
 void main() {
   group('Translation memory pipeline', () {
+    test('skips symbol/control-only rows instead of stalling the batch', () async {
+      final client = _FakeClient();
+      final result = await TranslationService(client).translate(
+        entries: [
+          _entry('1', 'Hello'),
+          _entry('2', '...'),
+          _entry('3', '[mc]!'),
+        ],
+        sourceLanguage: 'English',
+        targetLanguage: '简体中文',
+        batchSize: 10,
+        maxRetries: 0,
+        maxConcurrentBatches: 1,
+        contextWindow: 0,
+      );
+      // Only the row with language content reaches the model.
+      expect(client.calls, 1);
+      expect(client.lastItems.map((item) => item['source']).toList(), ['Hello']);
+      expect(result[0].target, '译:Hello');
+      // Untranslatable rows are copied through and marked skipped.
+      expect(result[1].target, '...');
+      expect(result[1].status, EntryStatus.skipped);
+      expect(result[2].target, '[mc]!');
+      expect(result[2].status, EntryStatus.skipped);
+    });
+
+    test('does not call the model when every row is untranslatable', () async {
+      final client = _FakeClient();
+      final result = await TranslationService(client).translate(
+        entries: [_entry('1', '...'), _entry('2', '?!')],
+        sourceLanguage: 'English',
+        targetLanguage: '简体中文',
+        batchSize: 10,
+        maxRetries: 0,
+        maxConcurrentBatches: 1,
+        contextWindow: 0,
+      );
+      expect(client.calls, 0);
+      expect(result.every((entry) => entry.status == EntryStatus.skipped), isTrue);
+    });
+
     test('backs off request concurrency on 429 and releases slots during retry', () async {
       final client = _RateLimitedOnceClient();
       final result = await TranslationService(client).translate(

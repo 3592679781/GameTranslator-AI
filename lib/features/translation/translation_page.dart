@@ -9,6 +9,7 @@ import '../../core/storage/glossary_repository.dart';
 import '../../core/storage/translation_export_service.dart';
 import '../../core/background/foreground_translation_service.dart';
 import '../../core/models/entry.dart';
+import '../../core/translation/translation_eligibility.dart';
 import '../../core/translation/llm_client.dart';
 import '../../core/translation/api_error_formatter.dart';
 import '../../core/translation/translation_service.dart';
@@ -339,6 +340,32 @@ class TranslationPageState extends ConsumerState<TranslationPage> {
     return messageOk == true;
   }
 
+  /// Rows whose source is only punctuation/control codes can never be
+  /// translated by a model. Mark them skipped (target = source) once, so they
+  /// stop being counted as "pending" and can never stall the task.
+  Future<void> _markUntranslatableSkipped() async {
+    final session = ref.read(projectSessionProvider);
+    if (session.project == null || session.entries.isEmpty) return;
+    final updated = [...session.entries];
+    var changed = false;
+    for (var i = 0; i < updated.length; i++) {
+      final entry = updated[i];
+      if (TranslationEligibility.hasTranslation(entry.target)) continue;
+      if (TranslationEligibility.isTranslatable(entry.source)) continue;
+      updated[i] = entry.copyWith(target: entry.source, status: EntryStatus.skipped);
+      changed = true;
+    }
+    if (!changed) return;
+    try {
+      final repository = ref.read(entryRepositoryProvider);
+      final projectId = repository.projectIdFor(session.project!.rootUri);
+      await repository.saveEntries(projectId, updated);
+      ref.read(projectSessionProvider.notifier).updateEntries(updated);
+    } catch (_) {
+      // Best effort: a failed skip-mark must not block the translation run.
+    }
+  }
+
   Future<bool> _startWithRecovery({int maxAttempts = 3}) async {
     if (running) return await (_activeRunCompleter?.future ?? Future<bool>.value(false));
     _lastRunSucceeded = false;
@@ -352,6 +379,7 @@ class TranslationPageState extends ConsumerState<TranslationPage> {
       });
       return false;
     }
+    await _markUntranslatableSkipped();
     for (var attempt = 0; attempt < maxAttempts; attempt++) {
       final current = ref.read(projectSessionProvider).entries;
       final pending = <int>{};
@@ -364,15 +392,23 @@ class TranslationPageState extends ConsumerState<TranslationPage> {
       await Future<void>.delayed(Duration.zero);
       for (var i = 0; i < current.length; i++) {
         final entry = current[i];
-        if (entry.source.trim().isNotEmpty &&
-            entry.target?.trim().isNotEmpty != true) {
+        if (!TranslationEligibility.isDone(entry.source, entry.target)) {
           pending.add(i);
         }
         if (i > 0 && i % 400 == 0) {
           await Future<void>.delayed(Duration.zero);
         }
       }
-      if (pending.isEmpty) return true;
+      if (pending.isEmpty) {
+        // Nothing left to send. Clear the "正在扫描…" status so the page does
+        // not look stuck when every row is already translated or skipped.
+        if (mounted) setState(() {
+          message = '没有待翻译条目：已全部完成或无需翻译。';
+          messageOk = true;
+        });
+        _lastRunSucceeded = true;
+        return true;
+      }
       if (mounted && attempt > 0) {
         setState(() {
           message = '检测到 ${pending.length} 条未完成文本，正在自动续跑（第 ${attempt + 1}/$maxAttempts 次）…';
@@ -384,7 +420,7 @@ class TranslationPageState extends ConsumerState<TranslationPage> {
       if (!mounted) return false;
     }
     final remaining = ref.read(projectSessionProvider).entries.where((entry) =>
-      entry.source.trim().isNotEmpty && entry.target?.trim().isNotEmpty != true
+      !TranslationEligibility.isDone(entry.source, entry.target)
     ).length;
     if (mounted) setState(() {
       message = '自动续跑已达到安全重试上限，仍有 $remaining 条未完成。已完成批次已保存；请检查 API 错误后再次启动。';
@@ -425,8 +461,7 @@ class TranslationPageState extends ConsumerState<TranslationPage> {
       await Future<void>.delayed(Duration.zero);
       for (var index = 0; index < session.entries.length; index++) {
         final entry = session.entries[index];
-        if (entry.target?.trim().isNotEmpty != true &&
-            entry.source.trim().isNotEmpty) {
+        if (!TranslationEligibility.isDone(entry.source, entry.target)) {
           entryIndexes.add(index);
         }
         if (index > 0 && index % 400 == 0) {
@@ -647,7 +682,7 @@ class TranslationPageState extends ConsumerState<TranslationPage> {
       if (foregroundStarted) {
         try { await ForegroundTranslationService.updateStatus('GameTranslator AI 翻译完成', '已完成 ${mergedResult.where((e) => e.target?.isNotEmpty == true).length} / ${mergedResult.length} 条，结果已保存'); } catch (_) {}
       }
-      _lastRunSucceeded = mergedResult.every((entry) => entry.source.trim().isEmpty || entry.target?.trim().isNotEmpty == true);
+      _lastRunSucceeded = mergedResult.every((entry) => TranslationEligibility.isDone(entry.source, entry.target));
       if (mounted) setState(() { message = '翻译完成：${mergedResult.where((e) => e.target?.isNotEmpty == true).length} / ${mergedResult.length} 条；结果已导出'; messageOk = true; });
       if (mounted && export.translatedCount > 0 && !_deferWriteBackForAgent) {
         final shouldReplace = await showDialog<bool>(
