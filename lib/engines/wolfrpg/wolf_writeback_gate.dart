@@ -25,9 +25,8 @@ class WolfWritebackGate {
   /// `.mps` map event write-back.
   final bool allowMpsWriteback;
 
-  /// `.wolf` archive write-back. Intentionally never implemented: the
-  /// approved approach is a patch-directory/overlay-Data flow, not rebuilding
-  /// the archive.
+  /// `.wolf` archive rebuild. The archive is rebuilt from its loose tree by
+  /// the native fenriir bridge and replaces the original after a backup.
   final bool allowWolfArchiveWriteback;
 
   bool get anythingEnabled =>
@@ -41,12 +40,12 @@ class WolfWritebackGate {
   void assertWritable(TranslationEntry entry) {
     final file = entry.file.toLowerCase().replaceAll('\\', '/');
     if (file.endsWith('.wolf')) {
-      // .wolf rebuild is permanently off; the overlay-Data path is the
-      // sanctioned alternative and is described in the sample checklist.
-      throw const WolfWritebackBlocked(
-        'wolf_archive: .wolf 重建已停用；请使用「补丁目录/覆盖 Data 目录」方案，'
-        '不要直接改写归档。',
-      );
+      if (!allowWolfArchiveWriteback) {
+        throw const WolfWritebackBlocked(
+          'wolf_archive: .wolf 封包重建默认关闭（已实现，需显式启用 allowWolfArchiveWriteback）。',
+        );
+      }
+      return;
     }
     if (file.endsWith('.mps')) {
       if (!allowMpsWriteback) {
@@ -80,9 +79,8 @@ class WolfWritebackGate {
 /// The gate the app uses for WOLF write-back.
 ///
 /// Every lane that has been validated against real samples is enabled:
-/// database `.dat` (including the 3.5 `0xc4` LZ4 container) and `.mps` map
-/// events. `.wolf` archive rebuild stays permanently blocked — the sanctioned
-/// path is a patch/overlay `Data/` directory.
+/// database `.dat` (including the 3.5 `0xc4` LZ4 container), `.mps` map
+/// events, and `.wolf` archive rebuild.
 ///
 /// The [WolfWritebackGate] default constructor stays fail-closed so tests and
 /// other callers cannot accidentally enable a lane.
@@ -90,6 +88,7 @@ const WolfWritebackGate wolfAppWritebackGate = WolfWritebackGate(
   allowDatabaseWriteback: true,
   allowCompressedDatabaseWriteback: true,
   allowMpsWriteback: true,
+  allowWolfArchiveWriteback: true,
 );
 
 class WolfWritebackBlocked implements Exception {

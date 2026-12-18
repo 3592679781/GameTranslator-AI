@@ -369,22 +369,42 @@ class WolfRpgAdapter implements EngineAdapter {
       final updated = lines.map((line) => line.content + line.ending).join();
       // Preserve the source encoding. Loose UTF-8 text keeps UTF-8; CP932 text
       // keeps Shift-JIS bytes so the game still reads them correctly.
-      final encoded = sourceEncoding == 'shift-jis'
-          ? shiftJis.encode(updated)
-          : utf8.encode(updated);
+      //
+      // Shift-JIS cannot carry most simplified Chinese: `shiftJis.encode`
+      // silently emits U+FFFD for every character outside CP932, which then
+      // fails the read-back check. When that happens the file is promoted to
+      // UTF-8 with a BOM instead, which WOLF reads for text files.
+      List<int> encoded;
+      var wroteUtf8Bom = hasBom;
+      if (sourceEncoding == 'shift-jis') {
+        final sjis = shiftJis.encode(updated);
+        var lossless = false;
+        try {
+          lossless = shiftJis.decode(sjis) == updated;
+        } on FormatException {
+          lossless = false;
+        }
+        if (lossless) {
+          encoded = sjis;
+        } else {
+          encoded = [0xEF, 0xBB, 0xBF, ...utf8.encode(updated)];
+          wroteUtf8Bom = true;
+        }
+      } else {
+        encoded = hasBom ? [0xEF, 0xBB, 0xBF, ...utf8.encode(updated)] : utf8.encode(updated);
+      }
       final backup = File('${file.path}.game-translator.bak');
       if (createBackup && !await backup.exists()) {
         await backup.writeAsBytes(originalBytes, flush: true);
       }
       final temp = File('${file.path}.game-translator.tmp');
-      await temp.writeAsBytes(
-        hasBom && sourceEncoding == 'utf-8' ? [0xEF, 0xBB, 0xBF, ...encoded] : encoded,
-        flush: true,
-      );
+      await temp.writeAsBytes(encoded, flush: true);
       final checkBytes = await temp.readAsBytes();
-      final decodedCheck = sourceEncoding == 'shift-jis'
-          ? shiftJis.decode(checkBytes)
-          : utf8.decode(hasBom ? checkBytes.sublist(3) : checkBytes);
+      final decodedCheck = wroteUtf8Bom
+          ? utf8.decode(checkBytes.sublist(3))
+          : (sourceEncoding == 'shift-jis'
+              ? shiftJis.decode(checkBytes)
+              : utf8.decode(checkBytes));
       if (decodedCheck != updated) throw const FormatException('WOLF RPG 临时文件校验失败。');
       await temp.rename(file.path);
     }

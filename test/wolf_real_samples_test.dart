@@ -328,12 +328,14 @@ void main() {
       expect(defaultGate.anythingEnabled, isFalse);
     });
 
-    test('.wolf rebuild stays blocked even with the flag on', () {
-      const gate = WolfWritebackGate(allowWolfArchiveWriteback: true);
+    test('.wolf rebuild opens only with its explicit flag', () {
+      const closed = WolfWritebackGate();
       expect(
-        () => gate.assertWritable(entry('Data.wolf')),
+        () => closed.assertWritable(entry('Data.wolf')),
         throwsA(isA<WolfWritebackBlocked>()),
       );
+      const gate = WolfWritebackGate(allowWolfArchiveWriteback: true);
+      expect(() => gate.assertWritable(entry('Data.wolf')), returnsNormally);
     });
 
     test('opens a lane only when its explicit flag is set', () {
@@ -355,14 +357,14 @@ void main() {
       expect(() => open.assertContainerSupported(compressed: true), returnsNormally);
     });
 
-    test('app gate enables the validated lanes and keeps .wolf blocked', () {
+    test('app gate enables every validated lane including .wolf rebuild', () {
       // The default constructor stays fail-closed for tests and other callers;
       // the app wiring opts into the lanes already validated against real
       // samples: database (incl. 3.5 0xc4) and .mps map events.
       expect(wolfAppWritebackGate.allowDatabaseWriteback, isTrue);
       expect(wolfAppWritebackGate.allowCompressedDatabaseWriteback, isTrue);
       expect(wolfAppWritebackGate.allowMpsWriteback, isTrue);
-      expect(wolfAppWritebackGate.allowWolfArchiveWriteback, isFalse);
+      expect(wolfAppWritebackGate.allowWolfArchiveWriteback, isTrue);
       expect(
         () => wolfAppWritebackGate.assertWritable(
           entry('Data/BasicData/Item.dat', locator: 'database:type:0/record:0/string:0'),
@@ -375,7 +377,7 @@ void main() {
       );
       expect(
         () => wolfAppWritebackGate.assertWritable(entry('Data.wolf')),
-        throwsA(isA<WolfWritebackBlocked>()),
+        returnsNormally,
       );
       expect(
         () => wolfAppWritebackGate.assertContainerSupported(compressed: true),

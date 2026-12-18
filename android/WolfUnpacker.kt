@@ -21,4 +21,12 @@ object WolfUnpacker {
     }
 
     external fun unpack(gameDir: String, outDir: String): String
+
+    /**
+     * Rebuilds one `.wolf` archive from its loose tree: every entry whose
+     * relative path exists under [looseDir] is replaced with that file's
+     * bytes, everything else is copied from the source archive untouched.
+     * The rebuilt archive is written to [outPath] atomically.
+     */
+    external fun repack(archivePath: String, looseDir: String, outPath: String): String
 }

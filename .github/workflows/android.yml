@@ -264,6 +264,28 @@ jobs:
                                       runOnUiThread { result.error("WOLF_UNPACK_FAILED", error.message, error.stackTraceToString()) }
                                   }
                               }
+                              "repack" -> filesExecutor.execute {
+                                  try {
+                                      val loadError = WolfUnpacker.loadError
+                                      if (loadError != null) {
+                                          runOnUiThread { result.error("WOLF_REPACK_FAILED", loadError, null) }
+                                          return@execute
+                                      }
+                                      val archivePath = call.argument<String>("archivePath") ?: throw IllegalArgumentException("archivePath missing")
+                                      val looseDir = call.argument<String>("looseDir") ?: throw IllegalArgumentException("looseDir missing")
+                                      val outPath = call.argument<String>("outPath") ?: throw IllegalArgumentException("outPath missing")
+                                      val reply = WolfUnpacker.repack(archivePath, looseDir, outPath)
+                                      runOnUiThread {
+                                          if (reply.startsWith("OK:")) {
+                                              result.success(reply.substring(3).toIntOrNull() ?: 0)
+                                          } else {
+                                              result.error("WOLF_REPACK_FAILED", reply.removePrefix("ERR:"), null)
+                                          }
+                                      }
+                                  } catch (error: Throwable) {
+                                      runOnUiThread { result.error("WOLF_REPACK_FAILED", error.message, error.stackTraceToString()) }
+                                  }
+                              }
                               else -> result.notImplemented()
                           }
                       }
