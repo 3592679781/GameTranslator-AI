@@ -46,7 +46,42 @@ class TranslateSay(StubNode):
     pass
 
 
+class Menu(StubNode):
+    pass
+
+
 class RenpyRpycCompilerTests(unittest.TestCase):
+    def test_menu_caption_tuples_are_translated(self):
+        """Menu.items is a list of (caption, condition, block) TUPLES.
+
+        A previous version only accepted list items, so every menu caption in
+        strings.rpy silently stayed English (the first screen a player sees).
+        """
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            game = root / "game"
+            tl = game / "tl" / "chinese"
+            tl.mkdir(parents=True)
+            (tl / "strings.rpy").write_text(
+                'translate chinese strings:\n'
+                '\n'
+                '    old "Continue with the prologue."\n'
+                '    new "继续序章。"\n',
+                encoding="utf-8",
+            )
+            meta = {"version": 5003000, "key": "unlocked"}
+            # Real Ren'Py stores each item as a tuple.
+            menu = Menu(items=[("Continue with the prologue.", "True", None)])
+            rpyc = game / "script.rpyc"
+            rpyc.write_bytes(
+                _make_rpyc(_make_slot(meta, []), _make_slot(meta, [menu]))
+            )
+            result = json.loads(c.compile_translated_rpyc(str(game), "chinese"))
+            self.assertEqual(result["errors"], [])
+            self.assertGreaterEqual(result["stringsReplaced"], 1)
+            _, nodes = pickle.loads(c._read_slot_bindata(rpyc.read_bytes(), 2))
+            self.assertEqual(nodes[0].items[0][0], "继续序章。")
+
     def test_bakes_both_slot1_say_and_slot2_translate_say(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)

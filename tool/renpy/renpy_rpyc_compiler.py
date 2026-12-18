@@ -30,6 +30,151 @@ from pathlib import Path
 
 RPYC2_HEADER = b"RENPY RPC2"
 
+# Ren'Py's built-in UI strings (_("...") literals in the game menu, settings
+# and about screens). These are engine strings, not part of the game's own
+# translation templates, so they are never present in an exported
+# translation_result.json. Ship a standard Simplified-Chinese table and bake
+# it by rewriting the `_("English")` literal in place; _() returns the literal
+# verbatim, so a Chinese literal displays as Chinese even with no language
+# string table loaded. Interpolation/markup strings are kept only when every
+# [...] and {...} token can be preserved byte-for-byte.
+BUILTIN_UI_STRINGS: dict[str, str] = {
+    "Back": "返回",
+    "History": "历史记录",
+    "Skip": "跳过",
+    "Auto": "自动",
+    "Save": "保存",
+    "Q.Save": "快速保存",
+    "Q.Load": "快速读取",
+    "Prefs": "设置",
+    "Start": "开始",
+    "Load": "读取",
+    "Preferences": "偏好设置",
+    "About": "关于",
+    "Help": "帮助",
+    "Quit": "退出",
+    "Return": "返回",
+    "Main Menu": "主菜单",
+    "Display": "显示",
+    "Window": "窗口",
+    "Fullscreen": "全屏",
+    "Rollback Side": "回滚方向",
+    "Disable": "禁用",
+    "Left": "左",
+    "Right": "右",
+    "Unseen Text": "未读文本",
+    "After Choices": "选项之后",
+    "Transitions": "场景转换",
+    "Text Speed": "文字速度",
+    "Auto-Forward Time": "自动推进时间",
+    "Music Volume": "音乐音量",
+    "Sound Volume": "音效音量",
+    "Test": "测试",
+    "Voice Volume": "语音音量",
+    "Mute All": "全部静音",
+    "The dialogue history is empty.": "对话记录为空。",
+    "Keyboard": "键盘",
+    "Mouse": "鼠标",
+    "Gamepad": "游戏手柄",
+    "Enter": "回车",
+    "Space": "空格",
+    "Escape": "Esc 键",
+    "Ctrl": "Ctrl 键",
+    "Tab": "Tab 键",
+    "Page Up": "上一页",
+    "Page Down": "下一页",
+    "Yes": "是",
+    "No": "否",
+    "Skipping": "跳过中",
+    "Menu": "菜单",
+    "Self-Voicing": "自我朗读",
+    "Off": "关闭",
+    "Text-to-speech": "文字转语音",
+    "Clipboard": "剪贴板",
+    "Debug": "调试",
+    "Reset": "重置",
+    "Enable": "启用",
+    "Default": "默认",
+    "Done": "完成",
+    "Change": "更改",
+    "Add": "添加",
+    "Cancel": "取消",
+    "Remove": "移除",
+    "Continue": "继续",
+    "Reload": "重新载入",
+    "Retry": "重试",
+    "Open": "打开",
+    "Rollback": "回滚",
+    "Ignore": "忽略",
+    "Console": "控制台",
+    "Proceed": "继续",
+    "Select Gamepad to Calibrate": "选择要校准的游戏手柄",
+    "No Gamepads Available": "没有可用的游戏手柄",
+    "Skip (A)": "跳过 (A)",
+    "Back (B)": "返回 (B)",
+    "Renderer": "渲染器",
+    "Automatically Choose": "自动选择",
+    "Screen": "屏幕",
+    "Tearing": "画面撕裂",
+    "Performance Warning": "性能警告",
+    "Updater": "更新程序",
+    "Sync Success": "同步成功",
+    "Sync Error": "同步错误",
+    "Displayable Inspector": "显示对象检查器",
+    "Nothing to inspect.": "没有可检查的内容。",
+    "Size": "大小",
+    "Style": "样式",
+    "Location": "位置",
+    "Statement:": "语句：",
+    "Tag:": "标签：",
+    "Attributes:": "属性：",
+    "Transforms:": "变换：",
+    "Channel:": "通道：",
+    "Audio Filename:": "音频文件名：",
+    "prev": "上一个",
+    "next": "下一个",
+    "slideshow": "幻灯片",
+    "return": "返回",
+    "Version [config.version!t]\\n": "版本 [config.version!t]\\n",
+    "Made with {a=https://www.renpy.org/}Ren'Py{/a} [renpy.version_only].\\n\\n[renpy.license!t]":
+        "由 {a=https://www.renpy.org/}Ren'Py{/a} [renpy.version_only] 制作。\\n\\n[renpy.license!t]",
+    "End Replay": "结束回放",
+    " Get more on Patreon": " 在 Patreon 上支持我们",
+    " Join Discord!": " 加入 Discord！",
+    " Join Instagram!": " 关注 Instagram！",
+    " Join Twitter!": " 关注 Twitter！",
+    "Voice actress twitter": "配音演员的 Twitter",
+    "This program contains free software under a number of licenses, including the MIT License and GNU Lesser General Public License. A complete list of software, including links to full source code, can be found {a=https://www.renpy.org/l/license}here{/a}.":
+        "本程序包含遵循多种许可协议的自由软件，包括 MIT 许可证和 GNU 宽通用公共许可证。软件完整列表及源代码链接请见{a=https://www.renpy.org/l/license}此处{/a}。",
+    "Accesses the game menu.": "打开游戏菜单。",
+    "Advances dialogue and activates the interface.": "推进对话并显示界面。",
+    "Advances dialogue without selecting choices.": "推进对话但不选择选项。",
+    "Arrow Keys": "方向键",
+    "Calibrate": "校准",
+    "D-Pad, Sticks": "方向键、摇杆",
+    "Hides the user interface.": "隐藏用户界面。",
+    "Left Click": "左键单击",
+    "Middle Click": "中键单击",
+    "Right Click": "右键单击",
+    "Mouse Wheel Down": "鼠标滚轮向下",
+    "Mouse Wheel Up\\nClick Rollback Side": "鼠标滚轮向上\\n点击回滚方向",
+    "Navigate the interface.": "浏览界面。",
+    "Right Shoulder": "右肩键",
+    "Right Trigger\\nA/Bottom Button": "右扳机键\\nA/底部按钮",
+    "Left Trigger\\nLeft Shoulder": "左扳机键\\n左肩键",
+    "Rolls back to earlier dialogue.": "回退到之前的对话。",
+    "Rolls forward to later dialogue.": "前进到之后的对话。",
+    "Skips dialogue while held down.": "按住时跳过对话。",
+    "Start, Guide": "开始、指南",
+    "Takes a screenshot.": "截屏。",
+    "Toggles assistive {a=https://www.renpy.org/l/voicing}self-voicing{/a}.": "切换辅助{a=https://www.renpy.org/l/voicing}自我朗读{/a}。",
+    "Toggles dialogue skipping.": "切换对话跳过。",
+    "Y/Top Button": "Y/顶部按钮",
+    "Version [config.version!t]\\n": "版本 [config.version!t]\\n",
+    "{#auto_page}A": "{#auto_page}自",
+    "{#quick_page}Q": "{#quick_page}快",
+}
+
 # single-line say:  [who] "text"  /  "text"  (quotes already escaped on one line)
 _SAY_LINE = re.compile(
     r'^(?:(?P<who>[A-Za-z_]\w*|"(?:[^"\\]|\\.)*"|\'(?:[^\'\\]|\\.)*\')\s+)?'
@@ -315,8 +460,11 @@ def compile_translated_rpyc(game_dir: str, language: str = "chinese") -> str:
                 if new_text and new_text != what:
                     result[what] = new_text
             elif cls == "Menu":
+                # Ren'Py stores Menu.items as tuples (caption, condition, block),
+                # not lists. Checking only for list silently skipped every menu
+                # caption, so strings.rpy translations never reached the APK.
                 for item in getattr(node, "items", None) or []:
-                    if isinstance(item, list) and len(item) >= 3:
+                    if isinstance(item, (list, tuple)) and len(item) >= 1:
                         caption = item[0]
                         if isinstance(caption, str) and caption in string_map and string_map[caption] != caption:
                             result[caption] = string_map[caption]
@@ -327,6 +475,61 @@ def compile_translated_rpyc(game_dir: str, language: str = "chinese") -> str:
                         result[old] = string_map[old]
 
         _walk_nodes(nodes, visit)
+
+        # Built-in engine UI strings: `_("History")`, `_("Save")`, ... These
+        # live inside PyExpr/PyCode objects (screen definitions), not in any
+        # node attribute, so the node-based visit above cannot see them. Scan
+        # every string in the object graph and rewrite the literal in place.
+        # Only Chinese target language uses the built-in table.
+        if language in ("chinese", "zh", "zh_CN", "zh-Hans"):
+            ui_pattern = re.compile(r'^_\((["\'])(.*)\1\)$', re.S)
+            seen: set[int] = set()
+
+            def scan_strings(value):
+                if id(value) in seen:
+                    return
+                seen.add(id(value))
+                if isinstance(value, str):
+                    match = ui_pattern.match(value)
+                    if match:
+                        inner = match.group(2)
+                        translated = BUILTIN_UI_STRINGS.get(inner)
+                        if translated and translated != inner:
+                            quote = match.group(1)
+                            old_literal = f"_({quote}{inner}{quote})"
+                            new_literal = f"_({quote}{translated}{quote})"
+                            result[old_literal] = new_literal
+                    elif len(value) > 512:
+                        # PyCode.source blobs embed several `_("...")` calls in
+                        # one big string (e.g. x-00library.rpyc holds the About
+                        # page license text). Build the translated whole blob
+                        # so _patch_bindata_strings can swap the BINUNICODE
+                        # token in place, keeping every other opcode intact.
+                        translated_blob = value
+                        for inner_match in re.finditer(r'_\((["\'])((?:[^"\\]|\\.)*)\1\)', value):
+                            inner = inner_match.group(2)
+                            translated = BUILTIN_UI_STRINGS.get(inner)
+                            if translated and translated != inner:
+                                quote = inner_match.group(1)
+                                translated_blob = translated_blob.replace(
+                                    f"_({quote}{inner}{quote})",
+                                    f"_({quote}{translated}{quote})",
+                                )
+                        if translated_blob != value:
+                            result[value] = translated_blob
+                    return
+                if isinstance(value, (list, tuple, set)):
+                    for item in value:
+                        scan_strings(item)
+                elif isinstance(value, dict):
+                    for key, val in value.items():
+                        scan_strings(key)
+                        scan_strings(val)
+                elif hasattr(value, "__dict__"):
+                    for val in vars(value).values():
+                        scan_strings(val)
+
+            scan_strings(nodes)
         return result
 
     for path in compiled:
