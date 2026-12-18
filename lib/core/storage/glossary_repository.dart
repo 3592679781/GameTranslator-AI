@@ -104,15 +104,18 @@ class GlossaryRepository {
         sorted.map((t) => r'(?<![A-Za-z0-9_])' + RegExp.escape(t) + r'(?![A-Za-z0-9_])').join('|'),
         caseSensitive: false,
       );
-      final lowerByWord = <String, String>{
-        for (final t in asciiTerms) t.toLowerCase(): t,
-      };
+      final lowerByWord = <String, List<String>>{};
+      for (final t in asciiTerms) {
+        lowerByWord.putIfAbsent(t.toLowerCase(), () => <String>[]).add(t);
+      }
       for (final text in texts) {
         for (final match in re.allMatches(text)) {
           final word = match.group(0);
           if (word == null) continue;
-          final canonical = lowerByWord[word.toLowerCase()];
-          if (canonical != null) matchedWords.add(canonical);
+          // A case-insensitive hit applies to every registered casing variant,
+          // matching the old per-term hasMatch behaviour exactly.
+          final variants = lowerByWord[word.toLowerCase()];
+          if (variants != null) matchedWords.addAll(variants);
         }
       }
     }

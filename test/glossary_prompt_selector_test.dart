@@ -41,6 +41,19 @@ void main() {
       );
       expect(selected.keys, containsAll(['Orc', 'オーク']));
     });
+
+    test('matches every casing variant registered for the same term', () {
+      final variants = [
+        const GlossaryTerm(id: 10, source: 'Hero', target: '英雄A', lang: 'en'),
+        const GlossaryTerm(id: 11, source: 'hero', target: '英雄B', lang: 'en'),
+      ];
+      final selected = GlossaryRepository.selectPromptTerms(
+        variants,
+        ['the HERO appears'],
+        'English',
+      );
+      expect(selected, {'Hero': '英雄A', 'hero': '英雄B'});
+    });
   });
   _termBenchmarkGroup();
 }
