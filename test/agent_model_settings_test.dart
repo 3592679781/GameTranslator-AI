@@ -89,19 +89,33 @@ void main() {
       expect(restored.currentModelProofreadBatchSize, 12);
     });
 
-    test('clamps batch size to 1..20 and defaults to 10', () {
+    test('clamps batch size to 1..100 and defaults to 10', () {
       final restored = AgentModelSettings.fromJson({
         'provider': 'ai',
         'model': 'model-a',
         'baseUrl': 'https://example.com/v1',
-        'proofreadBatchSize': 99,
+        'proofreadBatchSize': 150,
         'proofreadBatchSizeByModel': {
           'ai|https://example.com/v1|model-a': 0,
         },
       });
-      expect(restored.proofreadBatchSize, 20);
+      expect(restored.proofreadBatchSize, 100);
       expect(restored.currentModelProofreadBatchSize, 1);
       expect(const AgentModelSettings().currentModelProofreadBatchSize, 10);
+    });
+
+    test('accepts a batch size of exactly 100', () {
+      final restored = AgentModelSettings.fromJson({
+        'provider': 'ai',
+        'model': 'model-a',
+        'baseUrl': 'https://example.com/v1',
+        'proofreadBatchSize': 100,
+        'proofreadBatchSizeByModel': {
+          'ai|https://example.com/v1|model-a': 100,
+        },
+      });
+      expect(restored.proofreadBatchSize, 100);
+      expect(restored.currentModelProofreadBatchSize, 100);
     });
 
     test('clamps concurrency values and ignores malformed map entries', () {

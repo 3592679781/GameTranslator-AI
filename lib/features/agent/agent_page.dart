@@ -261,7 +261,7 @@ class AgentPageState extends ConsumerState<AgentPage> {
   }
 
   Future<void> _setProofreadBatchSize(int value) async {
-    final next = value.clamp(1, 20).toInt();
+    final next = value.clamp(1, 100).toInt();
     setState(() {
       _proofreadBatchSize = next;
       _hasCustomBatchSize = true;
@@ -870,11 +870,20 @@ class AgentPageState extends ConsumerState<AgentPage> {
         return true;
       }
       if (qaControl.isCancelled) throw StateError('AI 校对任务已取消');
+      // Manual per-model batch size (1..100). When the user has never adjusted
+      // it, keep the per-mode defaults: deep=20, assisted=10. Once adjusted the
+      // manual value wins. Computed before the dialog so the confirmation text
+      // reflects the batch size actually used.
+      final qaBatchSize = (_hasCustomBatchSize
+              ? _proofreadBatchSize
+              : (qaMode == AgentMode.deep ? 20 : 10))
+          .clamp(1, 100)
+          .toInt();
       final approved = autoApply ? true : await showDialog<bool>(
         context: context,
         builder: (dialogContext) => AlertDialog(
           title: const Text('确认 AI 抽查校对'),
-          content: Text(includeAllTranslated ? '将对最多 5000 条已有译文执行完整 AI 语言检查，覆盖语义、自然度、语病、翻译腔和术语一致性；跳过人工编辑锁定的条目。按每批 20 条调用模型，只发送当前批次的文本和必要上下文，不会上传整个项目。\\n\\n是否继续？' : '本地规则从项目文本中筛出 ${findings.length} 条可疑译文。将按每批 10 条调用模型，只发送候选条目的原文、译文和必要上下文，不会上传整个项目。辅助模式最多处理 200 条候选。\\n\\n是否继续？'),
+          content: Text(includeAllTranslated ? '将对最多 5000 条已有译文执行完整 AI 语言检查，覆盖语义、自然度、语病、翻译腔和术语一致性；跳过人工编辑锁定的条目。按每批 $qaBatchSize 条调用模型，只发送当前批次的文本和必要上下文，不会上传整个项目。\\n\\n是否继续？' : '本地规则从项目文本中筛出 ${findings.length} 条可疑译文。将按每批 $qaBatchSize 条调用模型，只发送候选条目的原文、译文和必要上下文，不会上传整个项目。辅助模式最多处理 200 条候选。\\n\\n是否继续？'),
           actions: [
             TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('取消')),
             FilledButton(onPressed: () => Navigator.pop(dialogContext, true), child: const Text('开始校对')),
@@ -890,20 +899,6 @@ class AgentPageState extends ConsumerState<AgentPage> {
       final suggestions = <AgentProofreadSuggestion>[];
       final assessments = <AgentQualityAssessment>[];
       final findingById = {for (final finding in findings) finding.entry.id: finding.entry};
-      // Batch size per mode. The agent's proofread request accepts up to 20
-      // entries (GameTranslationAgent.proofread takes .take(20)), but the UI
-      // was feeding it 5 at a time, so most of each request's capacity sat
-      // idle and every run took 4x as many round trips. Deep mode does the
-      // full-corpus pass, so it uses the full 20; assisted mode checks only
-      // risk candidates and uses 10 to keep JSON responses small.
-      // Manual per-model batch size (1..20). When the user has never adjusted
-      // it for this model, keep the original per-mode defaults: deep=20,
-      // assisted=10. Once adjusted, the manual value always wins.
-      final qaBatchSize = (_hasCustomBatchSize
-              ? _proofreadBatchSize
-              : (qaMode == AgentMode.deep ? 20 : 10))
-          .clamp(1, 20)
-          .toInt();
       final fingerprint = jsonEncode({
         'projectRoot': projectRootAtStart,
         'qaBatchSize': qaBatchSize,
@@ -2029,15 +2024,15 @@ class AgentPageState extends ConsumerState<AgentPage> {
                           Text('$_proofreadBatchSize 条', style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700)),
                         ]),
                         Slider(
-                          value: _proofreadBatchSize.toDouble().clamp(1, 20),
+                          value: _proofreadBatchSize.toDouble().clamp(1, 100),
                           min: 1,
-                          max: 20,
-                          divisions: 19,
+                          max: 100,
+                          divisions: 99,
                           label: '$_proofreadBatchSize 条',
                           onChanged: _sending ? null : (value) => setState(() => _proofreadBatchSize = value.round()),
                           onChangeEnd: _sending ? null : (value) => _setProofreadBatchSize(value.round()),
                         ),
-                        Text('手动控制每次 AI 校对/复核请求的条目数（1–20）。批量大更快但更容易触发限流或返回被截断；批量小更稳但请求次数多。默认辅助 10、深度 20。',
+                        Text('手动控制每次 AI 校对/复核请求的条目数（1–100）。批量大更快、请求次数少，但更容易触发限流；输出上限会随批量自动放大。批量小更稳但请求次数多。默认辅助 10、深度 20。',
                           style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
                       ],
                     ),

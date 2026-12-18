@@ -106,7 +106,7 @@ class AgentModelSettings {
 
   int get currentModelProofreadBatchSize =>
       (proofreadBatchSizeByModel[proofreadConcurrencyKey] ?? proofreadBatchSize)
-          .clamp(1, 20).toInt();
+          .clamp(1, 100).toInt();
 
   /// True when the user explicitly chose a batch size for this model. When
   /// false the Agent falls back to the mode default (assisted 10, deep 20).
@@ -155,7 +155,7 @@ class AgentModelSettings {
         final value = entry.value;
         if (entry.key is String && value is num) {
           batchSizeByModel[entry.key as String] =
-              value.toInt().clamp(1, 20).toInt();
+              value.toInt().clamp(1, 100).toInt();
         }
       }
     }
@@ -170,7 +170,7 @@ class AgentModelSettings {
       proofreadConcurrencyByModel: concurrencyByModel,
       proofreadBatchSize:
           ((json['proofreadBatchSize'] as num?)?.toInt() ?? 10)
-              .clamp(1, 20).toInt(),
+              .clamp(1, 100).toInt(),
       proofreadBatchSizeByModel: batchSizeByModel,
     );
   }

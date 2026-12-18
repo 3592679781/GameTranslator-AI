@@ -414,7 +414,7 @@ class GameTranslationAgent {
     int batchLimit = 20,
   }) async {
     if (findings.isEmpty) return const [];
-    final effectiveLimit = batchLimit.clamp(1, 20).toInt();
+    final effectiveLimit = batchLimit.clamp(1, 100).toInt();
     final allowed = {for (final finding in findings.take(effectiveLimit)) finding.entry.id: finding.entry};
     final positions = <String, int>{};
     for (var i = 0; i < contextEntries.length; i++) {
@@ -470,7 +470,10 @@ class GameTranslationAgent {
 ''',
       userPrompt: '请逐条审校以下最多 $effectiveLimit 条游戏文本。优先保证忠实原意，再判断是否需要润色。评分仅供参考，不得为了提高分数而强行改写。每条只返回一个最有价值的修订版本，并严格保留占位符、变量、标签、数字及其出现次数：\n${jsonEncode(payload)}',
       temperature: 0.1,
-      maxTokens: mode == AgentMode.deep ? 5000 : 3500,
+      // Each assessed entry still needs its score + summary in the response;
+      // scale the token budget with the batch so a 100-entry batch is not
+      // truncated mid-JSON (which would fail parsing and stall the run).
+      maxTokens: (mode == AgentMode.deep ? 5000 : 3500) + effectiveLimit * 90,
       cancelToken: cancelToken,
     );
     var normalized = response.trim();
@@ -596,7 +599,7 @@ class GameTranslationAgent {
     int batchLimit = 20,
   }) async {
     if (suggestions.isEmpty) return const {};
-    final effectiveLimit = batchLimit.clamp(1, 20).toInt();
+    final effectiveLimit = batchLimit.clamp(1, 100).toInt();
     final approved = <String>{};
     for (var offset = 0; offset < suggestions.length; offset += effectiveLimit) {
       if (cancelToken?.isCancelled == true) throw StateError('AI 校对任务已取消');
@@ -626,7 +629,8 @@ class GameTranslationAgent {
 ''',
         userPrompt: '请独立复核以下建议：\n${jsonEncode(batch)}',
         temperature: 0,
-        maxTokens: 1600,
+        // Scale with the batch: each candidate yields an approve/reject line.
+        maxTokens: 1600 + batch.length * 60,
         cancelToken: cancelToken,
       );
       var normalized = response.trim();
