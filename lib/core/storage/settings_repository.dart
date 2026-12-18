@@ -108,6 +108,11 @@ class AgentModelSettings {
       (proofreadBatchSizeByModel[proofreadConcurrencyKey] ?? proofreadBatchSize)
           .clamp(1, 20).toInt();
 
+  /// True when the user explicitly chose a batch size for this model. When
+  /// false the Agent falls back to the mode default (assisted 10, deep 20).
+  bool get hasCustomProofreadBatchSize =>
+      proofreadBatchSizeByModel.containsKey(proofreadConcurrencyKey);
+
   /// The per-key semaphore inside LlmClient defaults to 1, which serialised
   /// every Agent request no matter what the proofreading concurrency slider
   /// said. Hand the slider value through as the per-key limit so the

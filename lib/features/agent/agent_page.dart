@@ -31,6 +31,7 @@ class AgentPageState extends ConsumerState<AgentPage> {
   bool _allowStylePolish = true;
   int _proofreadConcurrency = 3;
   int _proofreadBatchSize = 10;
+  bool _hasCustomBatchSize = false;
   int _callsToday = 0;
   final String _agentTaskId = 'agent-${DateTime.now().microsecondsSinceEpoch}';
   String _modelLabel = '读取模型配置中…';
@@ -251,6 +252,7 @@ class AgentPageState extends ConsumerState<AgentPage> {
       setState(() {
         _modelLabel = '${settings.model} · ${settings.provider}';
         _proofreadConcurrency = settings.currentModelProofreadConcurrency;
+        _hasCustomBatchSize = settings.hasCustomProofreadBatchSize;
         _proofreadBatchSize = settings.currentModelProofreadBatchSize;
       });
     } catch (_) {
@@ -260,7 +262,10 @@ class AgentPageState extends ConsumerState<AgentPage> {
 
   Future<void> _setProofreadBatchSize(int value) async {
     final next = value.clamp(1, 20).toInt();
-    if (next != _proofreadBatchSize) setState(() => _proofreadBatchSize = next);
+    setState(() {
+      _proofreadBatchSize = next;
+      _hasCustomBatchSize = true;
+    });
     try {
       final repository = ref.read(settingsRepositoryProvider);
       final current = await repository.loadAgentModel();
@@ -301,6 +306,9 @@ class AgentPageState extends ConsumerState<AgentPage> {
         baseUrl: current.baseUrl,
         proofreadConcurrency: current.proofreadConcurrency,
         proofreadConcurrencyByModel: concurrencyByModel,
+        // Preserve the batch-size preference instead of resetting it.
+        proofreadBatchSize: current.proofreadBatchSize,
+        proofreadBatchSizeByModel: current.proofreadBatchSizeByModel,
       ));
     } catch (error) {
       if (mounted) {
@@ -888,9 +896,14 @@ class AgentPageState extends ConsumerState<AgentPage> {
       // idle and every run took 4x as many round trips. Deep mode does the
       // full-corpus pass, so it uses the full 20; assisted mode checks only
       // risk candidates and uses 10 to keep JSON responses small.
-      // Manual per-model batch size (1..20). Falls back to the mode default
-      // when the user has not adjusted it: deep=20, assisted=10.
-      final qaBatchSize = _proofreadBatchSize.clamp(1, 20).toInt();
+      // Manual per-model batch size (1..20). When the user has never adjusted
+      // it for this model, keep the original per-mode defaults: deep=20,
+      // assisted=10. Once adjusted, the manual value always wins.
+      final qaBatchSize = (_hasCustomBatchSize
+              ? _proofreadBatchSize
+              : (qaMode == AgentMode.deep ? 20 : 10))
+          .clamp(1, 20)
+          .toInt();
       final fingerprint = jsonEncode({
         'projectRoot': projectRootAtStart,
         'qaBatchSize': qaBatchSize,
