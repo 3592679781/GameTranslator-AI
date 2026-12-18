@@ -147,6 +147,48 @@ void main() {
       expect(await outputApk.exists(), isFalse);
     });
 
+    test('replaces the Ren’Py default fonts with the bundled CJK fonts', () async {
+      final sourceArchive = Archive()
+        ..add(ArchiveFile.string('AndroidManifest.xml', 'manifest'))
+        ..add(ArchiveFile('assets/x-game/x-script.rpyc', 4, utf8.encode('OLD!')))
+        ..add(ArchiveFile('assets/x-renpy/x-common/x-DejaVuSans.ttf', 4, utf8.encode('LAT1')))
+        ..add(ArchiveFile('assets/x-renpy/x-common/x-DejaVuSans-Bold.ttf', 4, utf8.encode('LATB')))
+        ..add(ArchiveFile('assets/x-renpy/x-common/x-TwemojiCOLRv0.ttf', 4, utf8.encode('EMOJ')));
+      final sourceApk = File('${temp.path}/source.apk');
+      await sourceApk.writeAsBytes(ZipEncoder().encodeBytes(sourceArchive));
+      final workspace = Directory('${temp.path}/workspace');
+      await workspace.create(recursive: true);
+      await File('${workspace.path}/x-script.rpyc').writeAsBytes(utf8.encode('NEW!'));
+      final outputApk = File('${temp.path}/out/unsigned.apk');
+      final cjkFont = utf8.encode('CJK-REGULAR-FONT-BYTES');
+      final cjkBold = utf8.encode('CJK-BOLD-FONT-BYTES');
+
+      final result = await RenpyApkRebuilder().rebuild(
+        sourceApk: sourceApk,
+        workspace: workspace,
+        assetRoot: 'assets/x-game/',
+        outputApk: outputApk,
+        cjkFontBytes: cjkFont,
+        cjkBoldFontBytes: cjkBold,
+      );
+
+      expect(result.cjkFontsReplaced, 2);
+      final rebuilt = ZipDecoder().decodeBytes(await outputApk.readAsBytes());
+      expect(
+        utf8.decode(rebuilt.find('assets/x-renpy/x-common/x-DejaVuSans.ttf')!.content as List<int>),
+        'CJK-REGULAR-FONT-BYTES',
+      );
+      expect(
+        utf8.decode(rebuilt.find('assets/x-renpy/x-common/x-DejaVuSans-Bold.ttf')!.content as List<int>),
+        'CJK-BOLD-FONT-BYTES',
+      );
+      // Other bundled fonts stay untouched.
+      expect(
+        utf8.decode(rebuilt.find('assets/x-renpy/x-common/x-TwemojiCOLRv0.ttf')!.content as List<int>),
+        'EMOJ',
+      );
+    });
+
     test('rejects unsupported asset roots before writing output', () async {
       final sourceApk = File('${temp.path}/source.apk');
       await sourceApk.writeAsBytes(ZipEncoder().encodeBytes(Archive()..add(ArchiveFile.string('classes.dex', 'dex'))));

@@ -31,6 +31,8 @@ class RenpyApkRebuilder {
     required String assetRoot,
     required File outputApk,
     void Function(int completed, int total, String path)? onProgress,
+    List<int>? cjkFontBytes,
+    List<int>? cjkBoldFontBytes,
   }) async {
     if (!await sourceApk.exists()) {
       throw FileSystemException('原始 APK 不存在', sourceApk.path);
@@ -85,6 +87,7 @@ class RenpyApkRebuilder {
     Archive? archive;
     var rewritten = 0;
     var removedSignatures = 0;
+    var fontsReplaced = 0;
     final nativeReports = <String>[];
     var nativeLibCount = 0;
     var nativeLibCompatible = 0;
@@ -118,6 +121,20 @@ class RenpyApkRebuilder {
             rewritten++;
             onProgress?.call(rewritten, replacementBytes.length, entryName);
           }
+          continue;
+        }
+        // Ren'Py renders CJK text through the bundled DejaVuSans.ttf family
+        // (gui.text_font / config.font_replacement_map point at it). Replacing
+        // the two TTF entries with a CJK-capable subset keeps every script
+        // reference identical and stops Chinese from showing up as tofu boxes.
+        final font = _fontReplacementFor(entryName, cjkFontBytes, cjkBoldFontBytes);
+        if (font != null) {
+          final original = entry.content as List<int>;
+          if (!_sameBytes(original, font)) {
+            archive.removeFile(entry);
+            archive.addFile(ArchiveFile(entryName, font.length, font));
+            fontsReplaced++;
+          }
         }
       }
       if (rewritten == 0) {
@@ -134,13 +151,17 @@ class RenpyApkRebuilder {
         rebuiltBytes: outputLength,
         translationsAdded: rewritten,
         languageBootstrapAdded: false,
+        cjkFontsReplaced: fontsReplaced,
         signaturesRemoved: removedSignatures,
         compiledTranslationsRemoved: 0,
         installable: false,
         nativeLibraryCount: nativeLibCount,
         nativeLibrary16KbCompatible: nativeLibCount > 0 && nativeLibCount == nativeLibCompatible,
         nativeLibraryReports: nativeReports,
-        note: '已生成未签名 APK。译文已直接烘焙进原有 .rpyc 的 slot 2，游戏加载编译脚本时即为中文，无需语言切换。还需执行 ZIP 对齐、APK 签名和签名验证，当前文件不能直接安装。\nAPK 内原生库：$nativeLibCount 个；通过 16 KB ELF 对齐筛查：$nativeLibCompatible 个。该筛查不能替代 Android 官方工具和真机验证。',
+        note: '已生成未签名 APK。译文已直接烘焙进原有 .rpyc 的 slot 2，游戏加载编译脚本时即为中文，无需语言切换。'
+            '${fontsReplaced > 0 ? '已替换 $fontsReplaced 个字体为内置中文字体，中文不再显示为方框。' : '未注入中文字体，中文可能仍显示为方框。'}'
+            '还需执行 ZIP 对齐、APK 签名和签名验证，当前文件不能直接安装。\n'
+            'APK 内原生库：$nativeLibCount 个；通过 16 KB ELF 对齐筛查：$nativeLibCompatible 个。该筛查不能替代 Android 官方工具和真机验证。',
       );
     } catch (_) {
       try {
@@ -152,6 +173,19 @@ class RenpyApkRebuilder {
       if (archive != null) await archive.clear();
       await input.close();
     }
+  }
+
+  static List<int>? _fontReplacementFor(
+    String entryName,
+    List<int>? cjkFontBytes,
+    List<int>? cjkBoldFontBytes,
+  ) {
+    if (cjkFontBytes == null) return null;
+    final lower = entryName.toLowerCase();
+    if (!lower.endsWith('.ttf') && !lower.endsWith('.otf')) return null;
+    if (lower.endsWith('x-dejavusans.ttf')) return cjkFontBytes;
+    if (lower.endsWith('x-dejavusans-bold.ttf')) return cjkBoldFontBytes ?? cjkFontBytes;
+    return null;
   }
 
   static bool _sameBytes(List<int> a, List<int> b) {
@@ -194,6 +228,7 @@ class RenpyApkRebuildResult {
     required this.rebuiltBytes,
     required this.translationsAdded,
     required this.languageBootstrapAdded,
+    this.cjkFontsReplaced = 0,
     required this.signaturesRemoved,
     required this.compiledTranslationsRemoved,
     required this.installable,
@@ -208,6 +243,7 @@ class RenpyApkRebuildResult {
   final int rebuiltBytes;
   final int translationsAdded;
   final bool languageBootstrapAdded;
+  final int cjkFontsReplaced;
   final int signaturesRemoved;
   final int compiledTranslationsRemoved;
 

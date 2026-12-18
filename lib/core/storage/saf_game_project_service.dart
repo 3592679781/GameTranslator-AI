@@ -689,18 +689,24 @@ class SafGameProjectService {
   Future<RenpyApkRebuildResult> rebuildRenpyApk({
     required RenpyApkImportResult imported,
     void Function(int completed, int total, String path)? onProgress,
-  }) {
+  }) async {
     final output = File(p.join(
       imported.directory.path,
       'rebuilt',
       'game-translated-unsigned.apk',
     ));
+    // The built-in CJK subset replaces DejaVuSans.ttf inside the APK so the
+    // baked Chinese text stops rendering as empty boxes on Android.
+    final cjkFont = await rootBundle.load('assets/fonts/gt-cjk.ttf');
+    final cjkBoldFont = await rootBundle.load('assets/fonts/gt-cjk-bold.ttf');
     return RenpyApkRebuilder().rebuild(
       sourceApk: imported.sourceApk,
       workspace: imported.directory,
       assetRoot: imported.assetRoot,
       outputApk: output,
       onProgress: onProgress,
+      cjkFontBytes: cjkFont.buffer.asUint8List(),
+      cjkBoldFontBytes: cjkBoldFont.buffer.asUint8List(),
     );
   }
 

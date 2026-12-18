@@ -173,6 +173,11 @@ BUILTIN_UI_STRINGS: dict[str, str] = {
     "Version [config.version!t]\\n": "版本 [config.version!t]\\n",
     "{#auto_page}A": "{#auto_page}自",
     "{#quick_page}Q": "{#quick_page}快",
+    "empty slot": "空存档位",
+    "Page {}": "第 {} 页",
+    "Automatic saves": "自动存档",
+    "Quick saves": "快速存档",
+    "{#file_time}%A, %B %d %Y, %H:%M": "{#file_time}%Y年%m月%d日 %A %H:%M",
 }
 
 # single-line say:  [who] "text"  /  "text"  (quotes already escaped on one line)
@@ -499,12 +504,14 @@ def compile_translated_rpyc(game_dir: str, language: str = "chinese") -> str:
                             old_literal = f"_({quote}{inner}{quote})"
                             new_literal = f"_({quote}{translated}{quote})"
                             result[old_literal] = new_literal
-                    elif len(value) > 512:
-                        # PyCode.source blobs embed several `_("...")` calls in
-                        # one big string (e.g. x-00library.rpyc holds the About
-                        # page license text). Build the translated whole blob
-                        # so _patch_bindata_strings can swap the BINUNICODE
-                        # token in place, keeping every other opcode intact.
+                    elif "_(" in value:
+                        # PyExpr / PyCode strings embed several `_("...")` calls
+                        # in one bigger string, e.g.
+                        #   FileTime(..., empty=_("empty slot"))
+                        #   or the About page license text. The whole-string
+                        # match above never fires for those, so locate every
+                        # literal inside and swap the whole string via the
+                        # byte-level token patch (other opcodes stay intact).
                         translated_blob = value
                         for inner_match in re.finditer(r'_\((["\'])((?:[^"\\]|\\.)*)\1\)', value):
                             inner = inner_match.group(2)

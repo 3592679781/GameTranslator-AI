@@ -82,6 +82,49 @@ class RenpyRpycCompilerTests(unittest.TestCase):
             _, nodes = pickle.loads(c._read_slot_bindata(rpyc.read_bytes(), 2))
             self.assertEqual(nodes[0].items[0][0], "继续序章。")
 
+    def test_ui_strings_inside_long_pyexpr_are_translated(self):
+        """UI literals embedded in a longer PyExpr string (e.g.
+        ``FileTime(..., empty=_("empty slot"))``) are missed by the exact
+        ``_("...")`` whole-string match. They must be found by substring
+        scanning and rewritten in place, otherwise the Save/Load screen
+        keeps showing English labels next to the Chinese dialogue.
+        """
+        expression = (
+            'FilePageNameInputValue(pattern=_("Page {}"), '
+            'auto=_("Automatic saves"), quick=_("Quick saves"))'
+        )
+        filetime = (
+            'FileTime(slot, format=_("{#file_time}%A, %B %d %Y, %H:%M"), '
+            'empty=_("empty slot"))'
+        )
+        with tempfile.TemporaryDirectory() as temporary:
+            game = Path(temporary) / "game"
+            tl = game / "tl" / "chinese"
+            tl.mkdir(parents=True)
+            # A template is required to enter the baking path; the built-in UI
+            # table is then applied on top of it.
+            (tl / "strings.rpy").write_text(
+                'translate chinese strings:\n'
+                '\n'
+                '    old "Continue with the prologue."\n'
+                '    new "继续序章。"\n',
+                encoding="utf-8",
+            )
+            meta = {"version": 5003000, "key": "unlocked"}
+            node = StubNode(expr=expression, code=filetime)
+            rpyc = game / "script.rpyc"
+            rpyc.write_bytes(
+                _make_rpyc(_make_slot(meta, []), _make_slot(meta, [node]))
+            )
+            result = json.loads(c.compile_translated_rpyc(str(game), "chinese"))
+            self.assertEqual(result["errors"], [])
+            self.assertGreaterEqual(result["filesRewritten"], 1)
+            _, nodes = pickle.loads(c._read_slot_bindata(rpyc.read_bytes(), 2))
+            self.assertIn("第 {} 页", nodes[0].expr)
+            self.assertIn("自动存档", nodes[0].expr)
+            self.assertIn("快速存档", nodes[0].expr)
+            self.assertIn("空存档位", nodes[0].code)
+
     def test_bakes_both_slot1_say_and_slot2_translate_say(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
