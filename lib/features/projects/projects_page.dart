@@ -440,6 +440,20 @@ class _ProjectsPageState extends ConsumerState<ProjectsPage> {
         translatedEntries,
         targetLanguage: 'chinese',
       );
+      // Ren'Py Android only loads compiled .rpyc from the APK; source .rpy is
+      // skipped. Bake the translated text into slot 2 of the existing compiled
+      // scripts so the rebuilt APK actually shows Chinese at runtime.
+      setState(() => renpyApkReport = '正在把译文烘焙进 .rpyc 编译脚本…');
+      final bakeStats = await ref.read(safGameProjectServiceProvider)
+          .bakeRenpyTranslations(imported.directory, language: 'chinese');
+      final bakeErrors = (bakeStats['errors'] as List?)?.whereType<String>().toList() ?? const <String>[];
+      final bakedScripts = (bakeStats['filesRewritten'] as num?)?.toInt() ?? 0;
+      if (bakedScripts == 0 || bakeErrors.isNotEmpty) {
+        throw StateError(
+          '译文烘焙失败：改写脚本 $bakedScripts 个；'
+          '${bakeErrors.isEmpty ? '没有检测到可写入的译文。' : bakeErrors.join('；')}',
+        );
+      }
       final rebuilt = await ref.read(safGameProjectServiceProvider).rebuildRenpyApk(
         imported: imported,
         onProgress: (completed, total, path) {
@@ -451,9 +465,9 @@ class _ProjectsPageState extends ConsumerState<ProjectsPage> {
         renpyUnsignedApk = rebuilt.outputApk;
         renpyApkReport = [
           'APK 重建完成，正在使用手机本地密钥签名…',
-          '翻译脚本：${rebuilt.translationsAdded} 个',
-          '启动语言：中文（已写入 Ren’Py config.language）',
-          '已移除旧版编译译文：${rebuilt.compiledTranslationsRemoved} 个（首次启动时由 Ren’Py 重新编译）',
+          '译文已烘焙进 .rpyc 脚本：${rebuilt.translationsAdded} 个',
+          '对白替换：${bakeStats['dialoguesReplaced'] ?? 0} 条；字符串替换：${bakeStats['stringsReplaced'] ?? 0} 条',
+          '启动即中文：译文直接写入 slot 2，无需游戏内切换语言',
           '原生库：${rebuilt.nativeLibraryCount} 个',
           ...rebuilt.nativeLibraryReports,
           rebuilt.note,
@@ -476,7 +490,7 @@ class _ProjectsPageState extends ConsumerState<ProjectsPage> {
           'APK 已完成重建、签名和签名验证。',
           '输出文件：$signedPath',
           '目标游戏包名：${signing['packageName'] ?? '未知'}',
-          '译文目录：tl/chinese；若游戏未自动显示中文，请在游戏内语言设置选择 Chinese / 简体中文。',
+          '译文已写入原有 .rpyc 的 slot 2，启动即为中文，无需语言设置。',
           '签名验证：通过',
           'V1：${signing['v1Verified'] == true ? '通过' : '未启用/未验证'}',
           'V2：${signing['v2Verified'] == true ? '通过' : '未启用/未验证'}',

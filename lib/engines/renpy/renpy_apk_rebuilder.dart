@@ -1,4 +1,3 @@
-import 'dart:convert';
 import 'dart:io';
 
 import 'package:archive/archive.dart';
@@ -7,15 +6,24 @@ import 'package:path/path.dart' as p;
 
 import 'elf_16kb_alignment_checker.dart';
 
-/// Rebuilds a Ren'Py APK ZIP with generated translation scripts.
+/// Rebuilds a Ren'Py APK ZIP by replacing its compiled scripts with the
+/// translated copies produced in the workspace.
+///
+/// Ren'Py Android loads only compiled `.rpyc`/`.rpymc` from the APK, and every
+/// APK entry is transparently looked up with an `x-` prefix on each path
+/// component. Writing new source `.rpy` files into the APK would never take
+/// effect, so instead the translation bridge bakes the translated text into
+/// slot 2 of the *existing* compiled scripts in place, and this rebuilder
+/// copies those scripts back over the exact same APK entries. Paths match
+/// one-for-one because the extractor keeps the original `x-` file names.
 ///
 /// This deliberately produces an *unsigned* APK. Android will not install it
 /// until a separate signing step has completed and the resulting signature has
 /// been verified. The input APK is never modified.
 class RenpyApkRebuilder {
   static const int maxApkBytes = 2 * 1024 * 1024 * 1024;
-  static const int maxTranslationFiles = 20000;
-  static const int maxTranslationBytes = 256 * 1024 * 1024;
+  static const int maxScriptFiles = 20000;
+  static const int maxScriptBytes = 256 * 1024 * 1024;
 
   Future<RenpyApkRebuildResult> rebuild({
     required File sourceApk,
@@ -38,51 +46,35 @@ class RenpyApkRebuilder {
       throw FileSystemException('Ren’Py 工作目录不存在', workspace.path);
     }
 
-    final gameRoot = Directory(p.join(workspace.path, 'game')).existsSync()
-        ? Directory(p.join(workspace.path, 'game'))
-        : workspace;
-    final translations = Directory(p.join(gameRoot.path, 'tl', 'chinese'));
-    if (!await translations.exists()) {
-      throw StateError('没有找到 tl/chinese 翻译目录。请先提取并完成翻译。');
-    }
-
-    final translationFiles = <File>[];
-    final translationArchivePaths = <String>{};
-    final compiledTranslationArchivePaths = <String>{};
-    final gameRelative = p.relative(gameRoot.path, from: workspace.path).replaceAll('\\\\', '/');
-    final languageBootstrapPath = '${assetRoot}${gameRelative.isEmpty ? '' : '$gameRelative/'}zzzz_game_translator_language.rpy';
-    final languageBootstrapCompiledPath = '${languageBootstrapPath.substring(0, languageBootstrapPath.length - 4)}.rpyc';
-    var translationBytes = 0;
-    await for (final entity in translations.list(recursive: true, followLinks: false)) {
-      if (entity is! File || !(entity.path.toLowerCase().endsWith('.rpy') || entity.path.toLowerCase().endsWith('.rpym'))) continue;
-      final relative = p.relative(entity.path, from: workspace.path).replaceAll('\\\\', '/');
+    // Collect every compiled script in the workspace. These are the exact
+    // files extracted from the APK (including their `x-` name prefix) after
+    // the Python bridge baked translations into slot 2. A file that was not
+    // translated still appears here, but its bytes equal the APK original and
+    // the replace step below skips it, so untouched scripts stay byte-identical.
+    final replacementBytes = <String, List<int>>{};
+    var scriptBytes = 0;
+    await for (final entity in workspace.list(recursive: true, followLinks: false)) {
+      if (entity is! File) continue;
+      final lower = entity.path.toLowerCase();
+      if (!lower.endsWith('.rpyc') && !lower.endsWith('.rpymc')) continue;
+      final relative = p.relative(entity.path, from: workspace.path).replaceAll(r'\', '/');
       if (relative.startsWith('../') || p.isAbsolute(relative)) {
-        throw FormatException('翻译文件路径越界：$relative');
+        throw FormatException('编译脚本路径越界：$relative');
       }
       final archivePath = '$assetRoot$relative';
       _validateArchivePath(archivePath);
-      if (!translationArchivePaths.add(archivePath)) {
-        throw FormatException('翻译目录中存在重复 APK 路径：$archivePath');
+      if (replacementBytes.containsKey(archivePath)) {
+        throw FormatException('编译脚本对应重复的 APK 路径：$archivePath');
       }
       final length = await entity.length();
-      translationBytes += length;
-      if (translationFiles.length >= maxTranslationFiles ||
-          translationBytes > maxTranslationBytes) {
-        throw const FormatException('翻译文件数量或总大小超过安全上限。');
+      scriptBytes += length;
+      if (replacementBytes.length >= maxScriptFiles || scriptBytes > maxScriptBytes) {
+        throw const FormatException('编译脚本数量或总大小超过安全上限。');
       }
-      translationFiles.add(entity);
-      // Ren'Py prefers an existing compiled translation (.rpyc/.rpymc)
-      // over a newly-added source script in some archive/timestamp layouts.
-      // Remove only the exact compiled counterpart under tl/chinese so the
-      // game recompiles the translated .rpy/.rpym on first launch.
-      if (archivePath.toLowerCase().endsWith('.rpym')) {
-        compiledTranslationArchivePaths.add('${archivePath.substring(0, archivePath.length - 5)}.rpymc');
-      } else if (archivePath.toLowerCase().endsWith('.rpy')) {
-        compiledTranslationArchivePaths.add('${archivePath.substring(0, archivePath.length - 4)}.rpyc');
-      }
+      replacementBytes[archivePath] = await entity.readAsBytes();
     }
-    if (translationFiles.isEmpty) {
-      throw StateError('tl/chinese 中没有可写入 APK 的 .rpy 翻译文件。');
+    if (replacementBytes.isEmpty) {
+      throw StateError('工作区没有可用于覆盖的 .rpyc/.rpymc 编译脚本。请先提取 APK 并完成翻译。');
     }
 
     await outputApk.parent.create(recursive: true);
@@ -91,9 +83,8 @@ class RenpyApkRebuilder {
     final input = InputFileStream(sourceApk.path);
     final output = OutputFileStream(outputApk.path);
     Archive? archive;
-    var added = 0;
+    var rewritten = 0;
     var removedSignatures = 0;
-    var removedCompiledTranslations = 0;
     final nativeReports = <String>[];
     var nativeLibCount = 0;
     var nativeLibCompatible = 0;
@@ -102,7 +93,7 @@ class RenpyApkRebuilder {
       final originalFiles = archive.files.toList(growable: false);
       final elfChecker = Elf16KbAlignmentChecker();
       for (final entry in originalFiles) {
-        final entryName = entry.name.replaceAll('\\\\', '/');
+        final entryName = entry.name.replaceAll(r'\', '/');
         if (entryName.startsWith('lib/') && entryName.toLowerCase().endsWith('.so')) {
           nativeLibCount++;
           final report = elfChecker.inspect(entry.content as List<int>);
@@ -113,43 +104,24 @@ class RenpyApkRebuilder {
             ((entry.rawContent as ZipFile).flags & 0x1) != 0) {
           throw FormatException('APK 包含加密 ZIP 条目，无法安全重建：${entry.name}');
         }
-        final normalizedEntryName = entryName.replaceAll('\\\\', '/');
         if (_isSignatureEntry(entry.name)) {
           archive.removeFile(entry);
           removedSignatures++;
-        } else if (translationArchivePaths.contains(normalizedEntryName)) {
-          // Replace an existing source translation instead of appending a duplicate.
-          archive.removeFile(entry);
-        } else if (normalizedEntryName == languageBootstrapPath ||
-            normalizedEntryName == languageBootstrapCompiledPath) {
-          archive.removeFile(entry);
-        } else if (compiledTranslationArchivePaths.contains(normalizedEntryName)) {
-          // Drop stale compiled translation bytecode so Ren'Py cannot keep
-          // loading an older .rpyc/.rpymc instead of the newly-added source.
-          archive.removeFile(entry);
-          removedCompiledTranslations++;
+          continue;
+        }
+        final replacement = replacementBytes[entryName];
+        if (replacement != null) {
+          final original = entry.content as List<int>;
+          if (!_sameBytes(original, replacement)) {
+            archive.removeFile(entry);
+            archive.addFile(ArchiveFile(entryName, replacement.length, replacement));
+            rewritten++;
+            onProgress?.call(rewritten, replacementBytes.length, entryName);
+          }
         }
       }
-
-      // Select the generated language at startup. config.language intentionally
-      // overrides a stale saved preference so the rebuilt APK actually opens in
-      // the language whose translation files were embedded.
-      // Run after the game's normal init blocks so a late game default cannot reset the selected language.
-      final languageBootstrap = utf8.encode('init 999 python:\n    config.language = "chinese"\n');
-      archive.addFile(ArchiveFile(languageBootstrapPath, languageBootstrap.length, languageBootstrap));
-
-      // Materialize each bounded translation file before adding it. Stream-backed
-      // ArchiveFile entries are not reliably readable through content after a
-      // second ZIP decode, which also made validation and CRC checks ambiguous.
-      for (var i = 0; i < translationFiles.length; i++) {
-        final file = translationFiles[i];
-        final relative = p.relative(file.path, from: workspace.path).replaceAll('\\\\', '/');
-        final archivePath = '$assetRoot$relative';
-        _validateArchivePath(archivePath);
-        final bytes = await file.readAsBytes();
-        archive.addFile(ArchiveFile(archivePath, bytes.length, bytes));
-        added++;
-        onProgress?.call(i + 1, translationFiles.length, relative);
+      if (rewritten == 0) {
+        throw StateError('没有检测到任何被译文改写的编译脚本；不会生成无变化的 APK。请先完成翻译并烘焙。');
       }
 
       ZipEncoder().encodeStream(archive, output, autoClose: false);
@@ -160,15 +132,15 @@ class RenpyApkRebuilder {
         outputApk: outputApk,
         originalBytes: sourceLength,
         rebuiltBytes: outputLength,
-        translationsAdded: added,
-        languageBootstrapAdded: true,
+        translationsAdded: rewritten,
+        languageBootstrapAdded: false,
         signaturesRemoved: removedSignatures,
-        compiledTranslationsRemoved: removedCompiledTranslations,
+        compiledTranslationsRemoved: 0,
         installable: false,
         nativeLibraryCount: nativeLibCount,
         nativeLibrary16KbCompatible: nativeLibCount > 0 && nativeLibCount == nativeLibCompatible,
         nativeLibraryReports: nativeReports,
-        note: '已生成未签名 APK。还需执行 ZIP 对齐、APK 签名和签名验证，当前文件不能直接安装。\\nAPK 内原生库：$nativeLibCount 个；通过 16 KB ELF 对齐筛查：$nativeLibCompatible 个。该筛查不能替代 Android 官方工具和真机验证。',
+        note: '已生成未签名 APK。译文已直接烘焙进原有 .rpyc 的 slot 2，游戏加载编译脚本时即为中文，无需语言切换。还需执行 ZIP 对齐、APK 签名和签名验证，当前文件不能直接安装。\nAPK 内原生库：$nativeLibCount 个；通过 16 KB ELF 对齐筛查：$nativeLibCompatible 个。该筛查不能替代 Android 官方工具和真机验证。',
       );
     } catch (_) {
       try {
@@ -182,8 +154,16 @@ class RenpyApkRebuilder {
     }
   }
 
+  static bool _sameBytes(List<int> a, List<int> b) {
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      if (a[i] != b[i]) return false;
+    }
+    return true;
+  }
+
   bool _isSignatureEntry(String name) {
-    final normalized = name.replaceAll('\\\\', '/');
+    final normalized = name.replaceAll(r'\', '/');
     if (!normalized.toUpperCase().startsWith('META-INF/')) return false;
     final leaf = normalized.substring('META-INF/'.length);
     if (leaf.contains('/')) return false;
@@ -197,11 +177,11 @@ class RenpyApkRebuilder {
   }
 
   void _validateArchivePath(String path) {
-    final normalized = path.replaceAll('\\\\', '/');
+    final normalized = path.replaceAll(r'\', '/');
     if (normalized.isEmpty ||
         normalized.startsWith('/') ||
         normalized.split('/').contains('..') ||
-        normalized.contains('\\\\')) {
+        normalized.contains(r'\')) {
       throw FormatException('拒绝写入不安全的 APK 路径：$path');
     }
   }

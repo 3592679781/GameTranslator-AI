@@ -111,6 +111,7 @@ jobs:
           cp -R /tmp/rpycdec/src/. build_app/android/app/src/main/python/
           cp /tmp/rpycdec/LICENSE build_app/android/app/src/main/assets/licenses/rpycdec-MIT.txt
           cp tool/renpy/renpy_bridge.py build_app/android/app/src/main/python/renpy_bridge.py
+          cp tool/renpy/renpy_rpyc_compiler.py build_app/android/app/src/main/python/renpy_rpyc_compiler.py
           python -m compileall -q build_app/android/app/src/main/python
           PYTHONPATH=tool/renpy python -m unittest discover -s tool/renpy -p 'test_*.py' -v
       - name: Configure embedded Python runtime
@@ -234,6 +235,25 @@ jobs:
                                           runOnUiThread { result.success(output) }
                                       } catch (error: Throwable) {
                                           runOnUiThread { result.error("RPA_INSPECTION_FAILED", error.message, error.stackTraceToString()) }
+                                      }
+                                  }
+                              }
+                              "bakeTranslations" -> {
+                                  val workspace = call.argument<String>("workspace")
+                                  val language = call.argument<String>("language") ?: "chinese"
+                                  if (workspace.isNullOrBlank()) {
+                                      result.error("INVALID_WORKSPACE", "Ren'Py workspace is empty", null)
+                                      return@setMethodCallHandler
+                                  }
+                                  renpyExecutor.execute {
+                                      try {
+                                          if (!Python.isStarted()) Python.start(AndroidPlatform(this))
+                                          val output = Python.getInstance().getModule("renpy_bridge")
+                                              .callAttr("bake_translations", workspace, language)
+                                              .toJava(String::class.java)
+                                          runOnUiThread { result.success(output) }
+                                      } catch (error: Throwable) {
+                                          runOnUiThread { result.error("RPYC_BAKE_FAILED", error.message, error.stackTraceToString()) }
                                       }
                                   }
                               }

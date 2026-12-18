@@ -55,15 +55,14 @@ void main() {
       if (await temp.exists()) await temp.delete(recursive: true);
     });
 
-    test('keeps original APK entries, removes signature metadata and adds translations', () async {
+    test('overwrites compiled scripts with baked translations and removes signatures', () async {
+      final originalScript = Uint8List.fromList(utf8.encode('ORIGINAL-ENGLISH-rpyc'));
+      final bakedScript = Uint8List.fromList(utf8.encode('BAKED-CHINESE-rpyc'));
       final sourceArchive = Archive()
         ..add(ArchiveFile.string('AndroidManifest.xml', 'manifest'))
         ..add(ArchiveFile.string('classes.dex', 'dex-binary-placeholder'))
-        ..add(ArchiveFile.string('assets/x-game/game/script.rpyc', 'compiled-script'))
-        // Existing translation files must be replaced, not duplicated.
-        ..add(ArchiveFile.string('assets/x-game/game/tl/chinese/script.rpy', 'stale translation'))
-        ..add(ArchiveFile.string('assets/x-game/game/tl/chinese/script.rpyc', 'stale compiled translation'))
-        ..add(ArchiveFile.string('assets/x-game/game/zzzz_game_translator_language.rpyc', 'stale language bootstrap'))
+        ..add(ArchiveFile('assets/x-game/game/x-script.rpyc', originalScript.length, originalScript))
+        ..add(ArchiveFile('assets/x-game/game/x-untouched.rpyc', 12, utf8.encode('SAME-BYTES!!')))
         ..add(ArchiveFile('lib/arm64-v8a/libsample.so', fakeElf64(4096).length, fakeElf64(4096)))
         ..add(ArchiveFile.string('META-INF/MANIFEST.MF', 'old manifest'))
         ..add(ArchiveFile.string('META-INF/CERT.SF', 'old signature file'))
@@ -73,11 +72,11 @@ void main() {
       await sourceApk.writeAsBytes(originalBytes);
 
       final workspace = Directory('${temp.path}/workspace');
-      final translationDir = Directory('${workspace.path}/game/tl/chinese');
-      await translationDir.create(recursive: true);
-      await File('${translationDir.path}/script.rpy').writeAsString(
-        'translate chinese strings:\n    old "Hello"\n    new "你好"\n',
-      );
+      await Directory('${workspace.path}/game').create(recursive: true);
+      // Baked translation (differs from APK original) -> must be overwritten.
+      await File('${workspace.path}/game/x-script.rpyc').writeAsBytes(bakedScript);
+      // Untouched script (identical bytes) -> must stay byte-identical.
+      await File('${workspace.path}/game/x-untouched.rpyc').writeAsBytes(utf8.encode('SAME-BYTES!!'));
       final outputApk = File('${temp.path}/out/translated-unsigned.apk');
 
       final result = await RenpyApkRebuilder().rebuild(
@@ -88,9 +87,8 @@ void main() {
       );
 
       expect(result.translationsAdded, 1);
-      expect(result.languageBootstrapAdded, isTrue);
+      expect(result.languageBootstrapAdded, isFalse);
       expect(result.signaturesRemoved, 3);
-      expect(result.compiledTranslationsRemoved, 1);
       expect(result.installable, isFalse);
       expect(result.nativeLibraryCount, 1);
       expect(result.nativeLibrary16KbCompatible, isFalse);
@@ -99,26 +97,39 @@ void main() {
       final rebuilt = ZipDecoder().decodeBytes(await outputApk.readAsBytes());
       expect(rebuilt.find('AndroidManifest.xml')?.content, 'manifest'.codeUnits);
       expect(rebuilt.find('classes.dex')?.content, 'dex-binary-placeholder'.codeUnits);
-      expect(rebuilt.find('assets/x-game/game/script.rpyc')?.content, 'compiled-script'.codeUnits);
-      expect(rebuilt.find('assets/x-game/game/tl/chinese/script.rpyc'), isNull);
-      expect(rebuilt.find('assets/x-game/game/zzzz_game_translator_language.rpyc'), isNull);
+      // x- prefix path preserved; baked translation replaced the compiled script.
       expect(
-        utf8.decode(rebuilt.find('assets/x-game/game/zzzz_game_translator_language.rpy')!.content as List<int>),
-        contains('init 999 python:'),
+        utf8.decode(rebuilt.find('assets/x-game/game/x-script.rpyc')!.content as List<int>),
+        'BAKED-CHINESE-rpyc',
       );
+      // Untouched script byte-identical.
       expect(
-        utf8.decode(rebuilt.find('assets/x-game/game/zzzz_game_translator_language.rpy')!.content as List<int>),
-        contains('config.language = "chinese"'),
+        utf8.decode(rebuilt.find('assets/x-game/game/x-untouched.rpyc')!.content as List<int>),
+        'SAME-BYTES!!',
       );
-      final translationEntries = rebuilt.files
-          .where((entry) => entry.name == 'assets/x-game/game/tl/chinese/script.rpy')
-          .toList();
-      expect(translationEntries, hasLength(1));
-      expect(utf8.decode(translationEntries.single.content as List<int>), contains('你好'));
-      expect(utf8.decode(translationEntries.single.content as List<int>), isNot(contains('stale translation')));
+      // No source .rpy or language bootstrap is added to the APK.
+      expect(rebuilt.files.any((entry) => entry.name.endsWith('.rpy')), isFalse);
+      expect(rebuilt.files.any((entry) => entry.name.contains('zzzz_game_translator')), isFalse);
       expect(rebuilt.find('META-INF/MANIFEST.MF'), isNull);
       expect(rebuilt.find('META-INF/CERT.SF'), isNull);
       expect(rebuilt.find('META-INF/CERT.RSA'), isNull);
+    });
+
+    test('refuses to rebuild when no compiled script was changed', () async {
+      final script = Uint8List.fromList(utf8.encode('SAME'));
+      final sourceArchive = Archive()
+        ..add(ArchiveFile('assets/game/game/script.rpyc', script.length, script));
+      final sourceApk = File('${temp.path}/source.apk');
+      await sourceApk.writeAsBytes(ZipEncoder().encodeBytes(sourceArchive));
+      final workspace = Directory('${temp.path}/workspace');
+      await Directory('${workspace.path}/game').create(recursive: true);
+      await File('${workspace.path}/game/script.rpyc').writeAsBytes(script);
+      final outputApk = File('${temp.path}/out/unsigned.apk');
+      await expectLater(
+        RenpyApkRebuilder().rebuild(sourceApk: sourceApk, workspace: workspace, assetRoot: 'assets/game/', outputApk: outputApk),
+        throwsA(isA<StateError>()),
+      );
+      expect(await outputApk.exists(), isFalse);
     });
 
     test('refuses to rebuild when there are no translation scripts', () async {

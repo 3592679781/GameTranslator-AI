@@ -101,3 +101,23 @@ def inspect_rpa_archives(archive_paths: list[str]) -> str:
             report["error"] = f"{type(error).__name__}: {error}"
         reports.append(report)
     return json.dumps(reports, ensure_ascii=False)
+
+
+def bake_translations(game_dir: str, language: str = "chinese") -> str:
+    """Bake tl/<language> translations into the AST of existing .rpyc files.
+
+    Returns a JSON stats string. The game directory's compiled scripts are
+    modified in place; the source .rpy templates and other files are untouched.
+    """
+    try:
+        from renpy_rpyc_compiler import compile_translated_rpyc
+
+        return compile_translated_rpyc(game_dir, language)
+    except Exception as error:
+        return json.dumps({
+            "filesScanned": 0,
+            "filesRewritten": 0,
+            "dialoguesReplaced": 0,
+            "stringsReplaced": 0,
+            "errors": [f"{type(error).__name__}: {error}"],
+        }, ensure_ascii=False)

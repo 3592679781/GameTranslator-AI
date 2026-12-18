@@ -84,6 +84,33 @@ class TranslationPageState extends ConsumerState<TranslationPage> {
   String? _activeProjectName;
   TranslationExport? _lastExport;
 
+  // Throttle UI refresh: with large text volumes the translation pipeline
+  // reports stats/progress on every batch and every API request. Rebuilding the
+  // whole page that often blocked the main isolate and caused visible stutter.
+  DateTime? _lastUiRefresh;
+  bool _uiRefreshScheduled = false;
+  static const _uiRefreshInterval = Duration(milliseconds: 80);
+
+  void _scheduleUiRefresh() {
+    if (!mounted) return;
+    final now = DateTime.now();
+    final last = _lastUiRefresh;
+    if (last == null || now.difference(last) >= _uiRefreshInterval) {
+      _lastUiRefresh = now;
+      setState(() {});
+      return;
+    }
+    if (_uiRefreshScheduled) return;
+    _uiRefreshScheduled = true;
+    final wait = _uiRefreshInterval - now.difference(last);
+    Future<void>.delayed(wait).then((_) {
+      if (!mounted) return;
+      _uiRefreshScheduled = false;
+      _lastUiRefresh = DateTime.now();
+      setState(() {});
+    });
+  }
+
   Future<void> _recordTaskEvent({
     required String taskId,
     required String projectId,
@@ -527,19 +554,20 @@ class TranslationPageState extends ConsumerState<TranslationPage> {
         maxConcurrentBatches: settings.maxConcurrentBatches,
         filterGlossaryPerBatch: settings.filterGlossaryPerBatch,
         onStats: (stats) {
-          if (mounted) setState(() {
-            _glossaryHits = stats.glossaryHits;
-            _cacheHits = stats.cacheHits;
-            _deduplicatedHits = stats.deduplicatedHits;
-            _requestBatches = stats.apiRequests;
-            _cacheWrites = stats.cacheWrites;
-            _cacheWriteFailures = stats.cacheWriteFailures;
-            _cacheWriteSkipped = stats.cacheWriteSkipped;
-            _cacheWriteError = stats.cacheWriteError;
-          });
+          _glossaryHits = stats.glossaryHits;
+          _cacheHits = stats.cacheHits;
+          _deduplicatedHits = stats.deduplicatedHits;
+          _requestBatches = stats.apiRequests;
+          _cacheWrites = stats.cacheWrites;
+          _cacheWriteFailures = stats.cacheWriteFailures;
+          _cacheWriteSkipped = stats.cacheWriteSkipped;
+          _cacheWriteError = stats.cacheWriteError;
+          _scheduleUiRefresh();
         },
         onProgress: (done, count) {
-          if (mounted) setState(() { completed = done; total = count; });
+          completed = done;
+          total = count;
+          _scheduleUiRefresh();
           unawaited(ForegroundTranslationService.updateProgress(done, count).catchError((_) {}));
         },
         onBatchCompleted: (updated) async {

@@ -8,7 +8,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from renpy_bridge import extract_rpyc_translations, inspect_rpa_archives
+from renpy_bridge import bake_translations, extract_rpyc_translations, inspect_rpa_archives
 
 
 class RenpyBridgeTests(unittest.TestCase):
@@ -92,6 +92,28 @@ class RenpyBridgeTests(unittest.TestCase):
             result = json.loads(inspect_rpa_archives([str(archive)]))
             self.assertIsNone(result[0]["format"])
             self.assertEqual(result[0]["scriptCount"], 0)
+
+    def test_bake_translations_reports_stats(self):
+        fake = types.ModuleType("renpy_rpyc_compiler")
+        fake.compile_translated_rpyc = lambda game_dir, language: json.dumps({
+            "filesScanned": 3, "filesRewritten": 2,
+            "dialoguesReplaced": 10, "stringsReplaced": 4, "errors": [],
+        })
+        with patch.dict(sys.modules, {"renpy_rpyc_compiler": fake}):
+            result = json.loads(bake_translations("/tmp/game", "chinese"))
+        self.assertEqual(result["filesScanned"], 3)
+        self.assertEqual(result["dialoguesReplaced"], 10)
+        self.assertEqual(result["stringsReplaced"], 4)
+
+    def test_bake_translations_wraps_compiler_errors(self):
+        fake = types.ModuleType("renpy_rpyc_compiler")
+        def boom(game_dir, language):
+            raise RuntimeError("bad rpyc")
+        fake.compile_translated_rpyc = boom
+        with patch.dict(sys.modules, {"renpy_rpyc_compiler": fake}):
+            result = json.loads(bake_translations("/tmp/game", "chinese"))
+        self.assertEqual(result["filesRewritten"], 0)
+        self.assertTrue(any("bad rpyc" in error for error in result["errors"]))
 
     def test_rejects_missing_workspace(self):
         with self.assertRaisesRegex(ValueError, "workspace does not exist"):

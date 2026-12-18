@@ -667,6 +667,25 @@ class SafGameProjectService {
     }
   }
 
+  /// Bakes translated text from tl/chinese/*.rpy into the AST (slot 2) of the
+  /// workspace's existing .rpyc/.rpymc files via the embedded Python bridge.
+  /// These compiled scripts are what Ren'Py actually loads from the APK.
+  Future<Map<String, dynamic>> bakeRenpyTranslations(
+    Directory workspace, {
+    String language = 'chinese',
+  }) async {
+    final raw = await const MethodChannel('game_translator_ai/renpy')
+        .invokeMethod<String>('bakeTranslations', {
+      'workspace': workspace.path,
+      'language': language,
+    });
+    final decoded = raw == null ? null : jsonDecode(raw);
+    if (decoded is! Map) {
+      throw const FormatException('rpycdec 烘焙返回内容不是有效的统计 JSON。');
+    }
+    return Map<String, dynamic>.from(decoded);
+  }
+
   Future<RenpyApkRebuildResult> rebuildRenpyApk({
     required RenpyApkImportResult imported,
     void Function(int completed, int total, String path)? onProgress,
