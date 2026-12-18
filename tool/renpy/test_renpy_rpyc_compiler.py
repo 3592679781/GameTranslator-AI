@@ -102,6 +102,24 @@ class RenpyRpycCompilerTests(unittest.TestCase):
             self.assertEqual(dialog, {"script_abc123": "你好世界"})
             self.assertEqual(source, {"Hello world": "你好世界"})
 
+    def test_patch_preserves_pickle_structure_and_frame(self):
+        """Substitution must not change node layout (else Ren'Py crashes)."""
+        import pickletools
+        import io
+        meta = {"version": 5003000, "key": "unlocked"}
+        slot1 = _make_slot(meta, [Say(what="Hello world")])
+        patched, count = c._patch_bindata_strings(slot1, {"Hello world": "你好世界"})
+        self.assertEqual(count, 1)
+        before = io.StringIO()
+        after = io.StringIO()
+        pickletools.dis(slot1, out=before)
+        pickletools.dis(patched, out=after)
+        self.assertEqual(before.getvalue().count("NEWOBJ"), after.getvalue().count("NEWOBJ"))
+        self.assertEqual(before.getvalue().count("MEMOIZE"), after.getvalue().count("MEMOIZE"))
+        # Must still load (FRAME length corrected after length change).
+        _, nodes = pickle.loads(patched)
+        self.assertEqual(nodes[0].what, "你好世界")
+
     def test_rebuild_rpyc_preserves_slot1_when_replacing_slot2(self):
         with tempfile.TemporaryDirectory() as temporary:
             raw = _make_rpyc(b"slot1", b"slot2")

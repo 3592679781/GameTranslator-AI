@@ -22,6 +22,7 @@ import io
 import json
 import os
 import pickle
+import pickletools
 import re
 import struct
 import zlib
@@ -80,6 +81,53 @@ def _read_slot_bindata(data: bytes, slot: int) -> bytes | None:
         return None
     start, length = slots[slot]
     return zlib.decompress(data[start : start + length])
+
+
+def _patch_bindata_strings(bindata: bytes, replacements: dict[str, str]) -> tuple[bytes, int]:
+    """Replace string literals in a pickle WITHOUT changing node structure.
+
+    Re-serializing with the vendored stub changes the AST node layout (NEWOBJ
+    count), which breaks Ren'Py when it loads slot 1 and runs static_transforms.
+    Patching the raw SHORT_BINUNICODE/BINUNICODE tokens in place keeps every
+    opcode, memo index and node field byte-for-byte identical except the text.
+
+    Replacements are applied from the highest byte offset to the lowest so
+    earlier offsets stay valid when a replacement changes the length.
+    """
+    edits: list[tuple[int, int, bytes]] = []
+    for op, arg, pos in pickletools.genops(bindata):
+        if op.name not in ("SHORT_BINUNICODE", "BINUNICODE"):
+            continue
+        if not isinstance(arg, str) or arg not in replacements:
+            continue
+        new_text = replacements[arg]
+        if new_text == arg:
+            continue
+        encoded = new_text.encode("utf-8")
+        if op.name == "SHORT_BINUNICODE":
+            if len(encoded) > 255:
+                continue  # would need a different opcode; skip safely
+            token = b"\x8c" + bytes([len(encoded)]) + encoded
+        else:
+            token = b"X" + struct.pack("<I", len(encoded)) + encoded
+        old_len = 2 + len(arg.encode("utf-8")) if op.name == "SHORT_BINUNICODE" else 5 + len(arg.encode("utf-8"))
+        edits.append((pos, old_len, token))
+    edits.sort(key=lambda item: item[0], reverse=True)
+    out = bytearray(bindata)
+    for pos, old_len, token in edits:
+        out[pos:pos + old_len] = token
+    # Protocol 5 wraps the payload in one FRAME whose length is a fixed
+    # 8-byte little-endian field right after the FRAME opcode. Every string
+    # substitution changes the total byte count, so the frame length must be
+    # adjusted or pickle.loads reports "pickle data was truncated".
+    delta = len(out) - len(bindata)
+    if delta:
+        for op, arg, pos in pickletools.genops(bytes(out)):
+            if op.name == "FRAME":
+                frame_len = struct.unpack("<Q", bytes(out[pos + 1:pos + 9]))[0]
+                struct.pack_into("<Q", out, pos + 1, frame_len + delta)
+                break
+    return bytes(out), len(edits)
 
 
 def _rebuild_rpyc(data: bytes, slot: int, new_bindata: bytes) -> bytes:
@@ -236,40 +284,43 @@ def compile_translated_rpyc(game_dir: str, language: str = "chinese") -> str:
 
     compiled = [f for f in root.rglob("*") if f.is_file() and f.suffix.lower() in (".rpyc", ".rpymc")]
 
-    def make_visit(slot_num: int, changed: list[int]):
+    def collect_replacements(nodes, slot_num: int) -> dict[str, str]:
+        """Map original English strings -> translated text for this slot.
+
+        Slot 2 nodes carry an identifier; slot 1 plain Say nodes use the
+        source-text map. Only dialogue text is mapped here; menu/string tables
+        are handled the same way through string_map.
+        """
+        result: dict[str, str] = {}
+
         def visit(node):
             cls = type(node).__name__
             if cls in ("TranslateSay", "Say"):
-                # Slot 2 nodes carry an identifier; slot 1 plain Say nodes do
-                # not, so for those fall back to the source-text map.
                 ident = getattr(node, "identifier", None)
+                what = getattr(node, "what", None)
+                if not isinstance(what, str):
+                    return
                 new_text = None
                 if ident and ident in dialog_map:
                     new_text = dialog_map[ident]
-                elif slot_num == 1:
-                    what = getattr(node, "what", None)
-                    if what in source_map:
-                        new_text = source_map[what]
-                if new_text and getattr(node, "what", None) != new_text:
-                    node.what = new_text
-                    changed[0] += 1
+                elif slot_num == 1 and what in source_map:
+                    new_text = source_map[what]
+                if new_text and new_text != what:
+                    result[what] = new_text
             elif cls == "Menu":
-                items = getattr(node, "items", None) or []
-                for item in items:
+                for item in getattr(node, "items", None) or []:
                     if isinstance(item, list) and len(item) >= 3:
                         caption = item[0]
-                        if isinstance(caption, str) and caption in string_map:
-                            new_text = string_map[caption]
-                            if caption != new_text:
-                                item[0] = new_text
-                                changed[1] += 1
+                        if isinstance(caption, str) and caption in string_map and string_map[caption] != caption:
+                            result[caption] = string_map[caption]
             elif cls == "TranslateString":
                 if getattr(node, "language", None) == language:
                     old = getattr(node, "old", None)
-                    if old in string_map and getattr(node, "new", None) != string_map[old]:
-                        node.new = string_map[old]
-                        changed[1] += 1
-        return visit
+                    if isinstance(old, str) and old in string_map and string_map[old] != old:
+                        result[old] = string_map[old]
+
+        _walk_nodes(nodes, visit)
+        return result
 
     for path in compiled:
         files_scanned += 1
@@ -281,10 +332,11 @@ def compile_translated_rpyc(game_dir: str, language: str = "chinese") -> str:
             continue
 
         file_changed = False
-        # Bake every slot present. Modern Ren'Py stores pre-transform AST in
-        # slot 1 and post-transform (TranslateSay) in slot 2. A game may load
-        # either depending on version/flags; rewriting both is the only way to
-        # guarantee the translated text is what actually renders.
+        # Patch EVERY slot present, but only by rewriting string literals in
+        # place. Re-serializing with the vendored stub changes the AST node
+        # layout (NEWOBJ count 41 -> 54); Ren'Py calls static_transforms() on
+        # slot 1 nodes and crashes on those stub nodes. Byte-level patching
+        # keeps every opcode, memo index and node field identical except text.
         for slot_num in sorted(s for s in slots.keys() if s in (1, 2)):
             try:
                 bindata = _read_slot_bindata(raw, slot_num)
@@ -295,17 +347,20 @@ def compile_translated_rpyc(game_dir: str, language: str = "chinese") -> str:
                 errors.append(f"{path.name} slot{slot_num}: {type(exc).__name__}: {exc}")
                 continue
 
-            changed = [0, 0]
-            _walk_nodes(nodes, make_visit(slot_num, changed))
-            if changed[0] or changed[1]:
-                try:
-                    new_bindata = pickle.dumps((meta, nodes), 5)
+            replacements = collect_replacements(nodes, slot_num)
+            if not replacements:
+                continue
+            try:
+                new_bindata, patched = _patch_bindata_strings(bindata, replacements)
+                if patched:
                     raw = _rebuild_rpyc(raw, slot_num, new_bindata)
                     file_changed = True
-                    dialogues_replaced += changed[0]
-                    strings_replaced += changed[1]
-                except Exception as exc:  # noqa: BLE001
-                    errors.append(f"{path.name} slot{slot_num}: write: {type(exc).__name__}: {exc}")
+                    # patched counts string tokens; dialogue vs string split is
+                    # reported approximately by which map produced the value.
+                    dialogues_replaced += sum(1 for v in replacements.values() if v in dialog_map.values() or v in source_map.values())
+                    strings_replaced += sum(1 for v in replacements.values() if v in string_map.values())
+            except Exception as exc:  # noqa: BLE001
+                errors.append(f"{path.name} slot{slot_num}: write: {type(exc).__name__}: {exc}")
         if file_changed:
             try:
                 path.write_bytes(raw)
